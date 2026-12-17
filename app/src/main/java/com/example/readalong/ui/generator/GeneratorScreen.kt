@@ -195,10 +195,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             enabled = payloadKey.isNotBlank(),
                             onClick = {
                                 scope.launch {
-                                    runCatching { app.generatorPayloadKeyVault.save(payloadKey.trim()) }
-                                        .onSuccess {
+                                    runCatching {
+                                        val normalized = app.generatorPayloadKeyVault.normalizeBase64Key(payloadKey.trim())
+                                        app.generatorPayloadKeyVault.save(normalized)
+                                        normalized
+                                    }.onSuccess { normalized ->
                                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                                .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", payloadKey.trim()))
+                                                .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", normalized))
                                             payloadKey = ""
                                             payloadKeySaved = true
                                             message = "Payload key saved encrypted and copied. Add the copied value to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
