@@ -18,6 +18,7 @@ interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertJobIfAbsent(value: GeneratorJobEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJob(value: GeneratorJobEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun appendEvent(value: GeneratorEventEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putExport(value: GeneratorExportEntity)
 
     @Query("SELECT * FROM generator_projects ORDER BY updatedAt DESC")
     fun observeProjects(): Flow<List<GeneratorProjectEntity>>
@@ -75,6 +76,18 @@ interface GeneratorDao {
 
     @Query("SELECT * FROM generator_segments WHERE id = :id LIMIT 1")
     suspend fun segment(id: String): GeneratorSegmentEntity?
+
+    @Query("UPDATE generator_segments SET alignmentJson = :alignmentJson, status = 'aligned', updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NOT NULL AND audioSha256 IS NOT NULL")
+    suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String, updatedAt: Long): Int
+
+    @Query("SELECT * FROM generator_exports WHERE projectId = :projectId ORDER BY createdAt DESC")
+    fun observeExports(projectId: String): Flow<List<GeneratorExportEntity>>
+
+    @Query("SELECT * FROM generator_exports WHERE id = :id LIMIT 1")
+    suspend fun export(id: String): GeneratorExportEntity?
+
+    @Query("DELETE FROM generator_exports WHERE id = :id")
+    suspend fun deleteExport(id: String): Int
 
     @Query("SELECT * FROM generator_events WHERE projectId = :projectId ORDER BY createdAt DESC")
     fun observeEvents(projectId: String): Flow<List<GeneratorEventEntity>>
