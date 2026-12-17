@@ -38,18 +38,8 @@ def validate_dispatch(project_id: str, job_id: str, operation: str,
         raise JobContractError("payload_sha256 must be a SHA-256 hex digest")
 
 
-def load_payload(path: str | Path, expected_sha256: str,
-                 expected_project_id: str, expected_job_id: str,
-                 expected_operation: str) -> dict[str, Any]:
-    raw = Path(path).read_bytes()
-    if len(raw) > MAX_PAYLOAD_BYTES:
-        raise JobContractError("Payload exceeds the 2 MiB limit")
-    if sha256_bytes(raw).lower() != expected_sha256.lower():
-        raise JobContractError("Payload checksum mismatch")
-    try:
-        payload = json.loads(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise JobContractError("Payload is not valid UTF-8 JSON") from exc
+def validate_payload(payload: Any, expected_project_id: str,
+                     expected_job_id: str, expected_operation: str) -> dict[str, Any]:
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise JobContractError("Unsupported payload schema")
     if payload.get("project_id") != expected_project_id:
@@ -70,3 +60,18 @@ def load_payload(path: str | Path, expected_sha256: str,
         if not ID_RE.fullmatch(str(segment.get("voice_profile_id", ""))):
             raise JobContractError("Invalid voice_profile_id")
     return payload
+
+
+def load_payload(path: str | Path, expected_sha256: str,
+                 expected_project_id: str, expected_job_id: str,
+                 expected_operation: str) -> dict[str, Any]:
+    raw = Path(path).read_bytes()
+    if len(raw) > MAX_PAYLOAD_BYTES:
+        raise JobContractError("Payload exceeds the 2 MiB limit")
+    if sha256_bytes(raw).lower() != expected_sha256.lower():
+        raise JobContractError("Payload checksum mismatch")
+    try:
+        payload = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise JobContractError("Payload is not valid UTF-8 JSON") from exc
+    return validate_payload(payload, expected_project_id, expected_job_id, expected_operation)
