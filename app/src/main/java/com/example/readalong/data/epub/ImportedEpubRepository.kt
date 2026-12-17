@@ -362,7 +362,23 @@ class ImportedEpubRepository(private val context: Context, private val database:
                     endMs = anchors.maxOfOrNull { it.endMs } ?: -1,
                     confidence = if (block.manualStartMs >= 0) 1f else block.automaticConfidence ?: 0f)
             }
-            dao.putBlocks(updated)
+            // Retain the existing conservative sentence estimates for short gaps, without
+            // building cues or paragraph objects for the entire EPUB at once.
+            val paragraphs = updated.map { it.toReadingSegment() }
+            val cues = paragraphs.chunked(40).flatMap { batch ->
+                val ids = batch.flatMap { it.anchors }.filterNot { it.estimated }.map { it.id }.distinct()
+                val sources = ids.chunked(400).flatMap { database.readingDao().sourceSegments(first.bookId, it) }
+                    .associate { it.id to it.toSegment() }
+                batch.map { com.example.readalong.domain.reading.sentenceCues(it, sources) }
+            }
+            val estimates = com.example.readalong.domain.reading.estimatedGapAnchors(paragraphs, cues)
+            val finalRows = updated.mapIndexed { index, block ->
+                val anchors = paragraphs[index].anchors + estimates[paragraphs[index].id].orEmpty()
+                block.copy(anchorsJson = encodeAnchors(anchors),
+                    startMs = anchors.minOfOrNull { it.startMs } ?: -1,
+                    endMs = anchors.maxOfOrNull { it.endMs } ?: -1)
+            }
+            dao.putBlocks(finalRows)
         }
 
         val aligner = EpubAligner()
