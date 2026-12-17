@@ -70,6 +70,7 @@ class QwenModelStore(private val root: File) {
                 val destination = File(root, file.name)
                 val partial = File(root, "${file.name}.partial")
                 if (destination.exists()) destination.delete()
+                markerFor(file).delete()
                 var offset = partial.takeIf { it.isFile }?.length() ?: 0L
                 val connection = (URL("$baseUrl/${file.name}").openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = true
@@ -118,6 +119,7 @@ class QwenModelStore(private val root: File) {
                     "Downloaded model ${file.name} failed SHA-256 verification."
                 }
                 check(partial.renameTo(destination)) { "Could not atomically install model ${file.name}." }
+                markerFor(file).writeText(file.sha256)
                 onProgress(QwenDownloadProgress(file.name, actualSize, file.exactBytes ?: actualSize))
             }
         }
@@ -127,8 +129,16 @@ class QwenModelStore(private val root: File) {
         val target = File(root, file.name)
         if (!target.isFile || target.length() < file.minimumBytes) return false
         if (file.exactBytes != null && target.length() != file.exactBytes) return false
-        return runCatching { sha256(target).equals(file.sha256, ignoreCase = true) }.getOrDefault(false)
+        val marker = markerFor(file)
+        if (marker.isFile && runCatching { marker.readText().trim().equals(file.sha256, ignoreCase = true) }.getOrDefault(false)) {
+            return true
+        }
+        val valid = runCatching { sha256(target).equals(file.sha256, ignoreCase = true) }.getOrDefault(false)
+        if (valid) runCatching { marker.writeText(file.sha256) }
+        return valid
     }
+
+    private fun markerFor(file: ModelFile) = File(root, ".${file.name}.verified-sha256")
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
