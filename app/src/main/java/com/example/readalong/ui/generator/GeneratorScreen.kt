@@ -64,7 +64,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
     var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
     var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
-    var qwenBaseReady by remember { mutableStateOf(false) }
+    var qwenSpeechReady by remember { mutableStateOf(false) }
     var qwenVoiceDesignReady by remember { mutableStateOf(false) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -72,7 +72,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
 
     LaunchedEffect(Unit) {
-        qwenBaseReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isBaseModelReady() }
+        qwenBaseReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
@@ -156,7 +156,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("On-device Qwen speech", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Speech can run locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. Download the 0.6B Base model (~884 MB) for character speech and the 1.7B VoiceDesign model (~1.4 GB) to create original synthetic character voices. Both share the tokenizer.",
+                        "Speech can run locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. Download the 0.6B CustomVoice model (~860 MB) for character speech and the 1.7B VoiceDesign model (~1.4 GB) to create original synthetic character voices. Both share the tokenizer.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text("Base model: ${if (qwenBaseReady) "verified and ready" else "not downloaded"} · VoiceDesign: ${if (qwenVoiceDesignReady) "verified and ready" else "not downloaded"}", style = MaterialTheme.typography.bodySmall)
@@ -166,7 +166,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             qwenProgress = "Preparing Base model download…"
                             scope.launch {
                                 try {
-                                    app.generatorQwenSpeechGenerator.downloadBaseModel { progress ->
+                                    app.generatorQwenSpeechGenerator.downloadSpeechModel { progress ->
                                         scope.launch {
                                             val total = progress.totalBytes?.let { " / ${it / (1024 * 1024)} MB" }.orEmpty()
                                             qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB$total"
@@ -181,7 +181,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     qwenProgress = null
                                 }
                             }
-                        }) { Text(if (qwenBaseReady) "Base ready" else "Download Base") }
+                        }) { Text(if (qwenBaseReady) "Speech model ready" else "Download speech model") }
                         Button(enabled = !loading && !qwenVoiceDesignReady, onClick = {
                             loading = true
                             qwenProgress = "Preparing VoiceDesign download…"
