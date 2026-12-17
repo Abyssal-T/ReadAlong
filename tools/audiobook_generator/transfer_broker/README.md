@@ -15,12 +15,13 @@ This optional Worker is the short-lived encrypted payload transport used by the 
    `wrangler secret put BROKER_API_TOKEN`.
 7. Deploy from this directory:
    `wrangler deploy`.
-8. In ReadAlong's audiobook generator screen, enter the deployed Worker HTTPS base URL (for example, `https://readalong-generator-transfer.<your-account>.workers.dev`) and the same broker token.
+8. Add the same token to this repository's Settings → Secrets and variables → Actions as `GENERATOR_TRANSFER_BROKER_TOKEN`.
+9. In ReadAlong's audiobook generator screen, enter the deployed Worker HTTPS base URL (for example, `https://readalong-generator-transfer.<your-account>.workers.dev`) and the same broker token.
 
 The Worker exposes:
 - `POST /v1/payloads` — authenticated request for a one-hour upload/download URL pair.
 - `PUT /v1/objects/{id}?token=...` — one-time upload; exact byte count and SHA-256 are checked.
-- `GET /v1/objects/{id}?token=...` — one-time-token download for the GitHub runner.
+- `GET /v1/objects/{id}` — authenticated download for the GitHub runner (the bearer token is an Actions secret, not a workflow input).
 - `DELETE /v1/payloads/{id}` — authenticated manual cleanup.
 
 A scheduled hourly task removes expired R2 objects and their KV metadata. The Worker rejects oversized payloads (3 MiB by default), invalid job IDs, unsupported operations, duplicate uploads, expired links, and checksum mismatches. It does not log payload content or credentials.
@@ -30,7 +31,7 @@ A scheduled hourly task removes expired R2 objects and their KV metadata. The Wo
 - Keep the R2 bucket private; do not enable public bucket access.
 - Store `BROKER_API_TOKEN` only as a Wrangler secret and in ReadAlong's Android Keystore-backed credential vault.
 - The Worker stores ciphertext, never the plaintext book text or AES key.
-- Upload and download tokens are random, separate, single-purpose, and expire after one hour.
+- The upload URL contains a random one-time upload token and expires after one hour. The download URL contains only an opaque object ID; the runner authenticates with the Actions secret, so the broker bearer token is not exposed in workflow inputs.
 - The current Android encrypted job payload limit is 2 MiB plaintext / 3 MiB encrypted transfer.
 - The GitHub runner must download the payload before the one-hour URL expires.
 - The phone remains the permanent store for EPUBs, generated audio, alignments, and exported M4B files. R2 is only a temporary transfer hop.
