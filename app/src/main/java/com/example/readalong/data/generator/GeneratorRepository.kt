@@ -1,0 +1,143 @@
+package com.example.readalong.data.generator
+
+import androidx.room.withTransaction
+import java.security.MessageDigest
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Small domain boundary for the phone-owned production state. Stable source keys make parsing
+ * and retries idempotent; existing completed audio is never replaced by a newly planned segment.
+ */
+class GeneratorRepository(private val database: GeneratorDatabase) {
+    private val dao get() = database.generatorDao()
+
+    fun observeProjects(): Flow<List<GeneratorProjectEntity>> = dao.observeProjects()
+    fun observeChapters(projectId: String) = dao.observeChapters(projectId)
+    fun observeCast(projectId: String) = dao.observeCast(projectId)
+    fun observeVoices(projectId: String) = dao.observeVoiceProfiles(projectId)
+    fun observeSegments(projectId: String) = dao.observeSegments(projectId)
+    fun observeJobs(projectId: String) = dao.observeJobs(projectId)
+
+    suspend fun createProject(
+        id: String,
+        title: String,
+        sourceFingerprint: String,
+        sourceEpubPath: String,
+    ): GeneratorProjectEntity = database.withTransaction {
+        require(id.isNotBlank() && title.isNotBlank())
+        require(sourceFingerprint.matches(Regex("[a-fA-F0-9]{64}"))) { "EPUB fingerprint must be SHA-256" }
+        val existing = dao.project(id)
+        if (existing != null) {
+            require(existing.sourceFingerprint.equals(sourceFingerprint, ignoreCase = true)) {
+                "Project ID already belongs to a different EPUB"
+            }
+            return@withTransaction existing
+        }
+        val now = System.currentTimeMillis()
+        GeneratorProjectEntity(
+            id = id,
+            title = title.trim(),
+            sourceFingerprint = sourceFingerprint.lowercase(),
+            sourceEpubPath = sourceEpubPath,
+            createdAt = now,
+            updatedAt = now,
+        ).also {
+            dao.putProject(it)
+            event(it.id, "project_created", "Project created on this device.")
+        }
+    }
+
+    suspend fun saveChapter(chapter: GeneratorChapterEntity) = database.withTransaction {
+        require(dao.project(chapter.projectId) != null) { "Unknown project" }
+        dao.putChapter(chapter)
+    }
+
+    suspend fun saveCastMember(member: GeneratorCastEntity) = database.withTransaction {
+        require(dao.project(member.projectId) != null) { "Unknown project" }
+        dao.putCastMember(member)
+    }
+
+    suspend fun saveVoiceProfile(profile: GeneratorVoiceProfileEntity) = database.withTransaction {
+        require(dao.project(profile.projectId) != null) { "Unknown project" }
+        dao.putVoiceProfile(profile)
+    }
+
+    suspend fun ensureSegment(
+        projectId: String,
+        chapterId: String,
+        stableKey: String,
+        ordinal: Int,
+        sourceText: String,
+        speakerId: String?,
+        voiceProfileId: String?,
+    ): GeneratorSegmentEntity = database.withTransaction {
+        require(stableKey.isNotBlank() && sourceText.isNotBlank())
+        require(dao.project(projectId) != null) { "Unknown project" }
+        val existing = dao.segmentByStableKey(projectId, stableKey)
+        if (existing != null) return@withTransaction existing
+        val id = stableId("$projectId:$stableKey")
+        val now = System.currentTimeMillis()
+        val planned = GeneratorSegmentEntity(
+            id = id,
+            projectId = projectId,
+            chapterId = chapterId,
+            stableKey = stableKey,
+            ordinal = ordinal,
+            sourceText = sourceText,
+            speakerId = speakerId,
+            voiceProfileId = voiceProfileId,
+            updatedAt = now,
+        )
+        dao.insertSegmentIfAbsent(planned)
+        dao.segmentByStableKey(projectId, stableKey) ?: error("Could not create segment checkpoint")
+    }
+
+    suspend fun enqueueJob(job: GeneratorJobEntity): GeneratorJobEntity = database.withTransaction {
+        require(dao.project(job.projectId) != null) { "Unknown project" }
+        val existing = dao.jobByIdempotencyKey(job.projectId, job.idempotencyKey)
+        if (existing != null) return@withTransaction existing
+        dao.putJob(job)
+        event(job.projectId, "job_queued", "Queued ${job.operation}.", job.id)
+        job
+    }
+
+    suspend fun recordJobResult(jobId: String, status: String, remoteRunId: Long? = null, error: String? = null) {
+        require(status in setOf("queued", "running", "succeeded", "failed", "cancelled", "awaiting_result"))
+        database.withTransaction {
+            val job = dao.job(jobId) ?: error("Unknown job")
+            dao.updateJob(jobId, status, remoteRunId, error?.take(2_000), System.currentTimeMillis())
+            event(job.projectId, "job_$status", error ?: "Job status changed to $status.", jobId, job.segmentId)
+        }
+    }
+
+    suspend fun appendEvent(projectId: String, type: String, message: String, jobId: String? = null, segmentId: String? = null) {
+        require(dao.project(projectId) != null) { "Unknown project" }
+        event(projectId, type, message, jobId, segmentId)
+    }
+
+    private suspend fun event(
+        projectId: String,
+        type: String,
+        message: String,
+        jobId: String? = null,
+        segmentId: String? = null,
+    ) {
+        dao.appendEvent(
+            GeneratorEventEntity(
+                id = UUID.randomUUID().toString(),
+                projectId = projectId,
+                jobId = jobId,
+                segmentId = segmentId,
+                level = "info",
+                eventType = type,
+                message = message.take(2_000),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    private fun stableId(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            .take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}
