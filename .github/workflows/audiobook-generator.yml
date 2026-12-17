@@ -1,4 +1,5 @@
 name: Audiobook generator
+run-name: "ReadAlong ${{ inputs.job_id || github.event_name }}"
 run-name: Audiobook ${{ inputs.project_id || 'CI' }} / ${{ inputs.job_id || github.sha }}
 
 on:
