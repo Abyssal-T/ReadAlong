@@ -36,8 +36,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        if: ${{ github.event.inputs.unit_tests != '' }}
-        run: ./gradlew --no-configuration-cache testGithubDebugUnitTest --tests "${{ github.event.inputs.unit_tests }}"
+        run: ./gradlew --no-configuration-cache testGithubDebugUnitTest
 
       - name: Build app and tests
         run: ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest
@@ -77,5 +76,7 @@ jobs:
         with:
           name: reader-check
           path: |
+            app/build/outputs/apk/github/debug/app-github-debug.apk
+            app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
             instrument.txt
             verification/
