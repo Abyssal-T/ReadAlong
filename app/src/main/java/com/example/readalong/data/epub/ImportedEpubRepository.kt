@@ -327,7 +327,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
         val totalSpeechTokens = speechTokenCounts.sum()
         val speechIndex = segments.withIndex().associate { it.value.id to it.index }
         val matchedSegmentIds = mutableSetOf<String>()
-        val matchedSpeechWordKeys = mutableSetOf<String>()
+        val matchedSpeechWordKeys = mutableSetOf<Long>()
         var speechCursor = 0
 
         database.withTransaction {
@@ -439,7 +439,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                             val from = anchor.sourceStart ?: 0
                             val until = anchor.sourceEnd ?: source.text.length
                             tokenPattern.findAll(source.text).filter { it.range.first >= from && it.range.last + 1 <= until }
-                                .forEach { matchedSpeechWordKeys += "${anchor.id}:${it.range.first}" }
+                                .forEach { matchedSpeechWordKeys += (sourceIndex.toLong() shl 32) or (it.range.first.toLong() and 0xffffffffL) }
                         }
                     }
                     val lastMatched = selected!!.blocks.flatMap { it.anchors }.mapNotNull { speechIndex[it.id] }.maxOrNull()
