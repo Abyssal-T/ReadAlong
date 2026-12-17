@@ -26,6 +26,16 @@ class GeneratorChapterSegmentPlanner(
         require(maxSegmentCharacters in 200..2_000)
     }
 
+    suspend fun planProject(projectId: String): List<GeneratorChapterPlanResult> {
+        val chapters = repository.getChapters(projectId).sortedBy { it.ordinal }
+        require(chapters.isNotEmpty()) { "This project has no indexed chapters." }
+        val complete = chapters.filter { chapter ->
+            chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true
+        }
+        require(complete.isNotEmpty()) { "Analyze at least one chapter before planning speech." }
+        return complete.map { chapter -> planChapter(projectId, chapter.id) }
+    }
+
     suspend fun planChapter(projectId: String, chapterId: String): GeneratorChapterPlanResult {
         val chapter = repository.getChapter(chapterId) ?: error("Unknown chapter.")
         require(chapter.projectId == projectId) { "Chapter belongs to another project." }
