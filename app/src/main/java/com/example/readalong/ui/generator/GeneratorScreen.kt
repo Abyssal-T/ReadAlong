@@ -60,6 +60,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
         payloadKeySaved = app.generatorPayloadKeyVault.read() != null
+        val broker = app.generatorTransferBrokerVault.read()
+        brokerEndpoint = broker?.endpoint.orEmpty()
+        brokerSaved = broker != null
         if (tokenSaved) runs = runCatching { app.generatorGitHubActions.recentRuns(10) }.getOrDefault(emptyList())
     }
 
@@ -192,6 +195,58 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Encrypted job transfer", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = brokerEndpoint,
+                onValueChange = { brokerEndpoint = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Transfer broker HTTPS endpoint") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            OutlinedTextField(
+                value = brokerToken,
+                onValueChange = { brokerToken = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Transfer broker API token") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = brokerEndpoint.isNotBlank() && brokerToken.isNotBlank() && !loading,
+                    onClick = {
+                        scope.launch {
+                            loading = true
+                            try {
+                                app.generatorTransferBrokerVault.save(brokerEndpoint, brokerToken)
+                                brokerToken = ""
+                                brokerSaved = true
+                                message = "Transfer broker credentials saved in Android Keystore."
+                            } catch (failure: Exception) {
+                                message = failure.message ?: "Could not save transfer broker."
+                            } finally { loading = false }
+                        }
+                    },
+                ) { Text("Save broker") }
+                OutlinedButton(
+                    enabled = brokerSaved && !loading,
+                    onClick = {
+                        scope.launch {
+                            app.generatorTransferBrokerVault.clear()
+                            brokerEndpoint = ""
+                            brokerToken = ""
+                            brokerSaved = false
+                            message = "Transfer broker credentials cleared."
+                        }
+                    },
+                ) { Text("Clear") }
+            }
+            Text(
+                "Deploy the optional Cloudflare Worker template in tools/audiobook_generator/transfer_broker, then enter its HTTPS URL and broker token. Payloads are encrypted before upload and expire after one hour.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
                     Text(
                         if (payloadKeySaved) "An AES-256 payload key is encrypted on this device."
                         else "Generate a shared AES-256 key. The phone encrypts each job before upload; GitHub Actions decrypts it only after download.",
