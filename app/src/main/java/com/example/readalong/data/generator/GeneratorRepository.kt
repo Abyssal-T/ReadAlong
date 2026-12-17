@@ -19,6 +19,26 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     fun observeChapters(projectId: String) = dao.observeChapters(projectId)
     suspend fun getChapters(projectId: String) = dao.chapters(projectId)
     suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
+    suspend fun getProject(projectId: String) = dao.project(projectId)
+    suspend fun getSegment(segmentId: String) = dao.segment(segmentId)
+
+    suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String) = database.withTransaction {
+        val segment = dao.segment(segmentId) ?: error("Unknown generator segment.")
+        require(segment.audioPath != null && segment.audioSha256 != null) {
+            "Cannot save alignment before audio is stored."
+        }
+        val alignment = JSONObject(alignmentJson)
+        require(alignment.optString("audio_sha256").equals(segment.audioSha256, ignoreCase = true)) {
+            "Alignment belongs to a different audio file."
+        }
+        require(alignment.optJSONArray("words")?.length()?.let { it > 0 } == true) {
+            "Alignment contains no word timestamps."
+        }
+        check(dao.saveSegmentAlignment(segmentId, alignmentJson, System.currentTimeMillis()) == 1) {
+            "Could not persist segment alignment."
+        }
+        event(segment.projectId, "segment_aligned", "Saved verified word-level alignment.", segmentId = segmentId)
+    }
 
     suspend fun saveChapterAnalysis(projectId: String, chapterId: String, analysisJson: String) = database.withTransaction {
         val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter")
@@ -259,7 +279,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         )
         dao.putCastMember(member)
         event(projectId, "provisional_speaker_created", "Added provisional speaker $displayName.")
-        dao.castMember(id) ?: error("Could not persist provisional speaker.")
+        return dao.castMember(id) ?: error("Could not persist provisional speaker.")
     }
 
     private fun normalizeCastName(value: String): String =
