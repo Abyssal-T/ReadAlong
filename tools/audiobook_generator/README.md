@@ -2,9 +2,11 @@
 
 This directory contains the first worker-side contract layer. It does **not** synthesize speech yet.
 
-## Encrypted transfer
+## Encrypted GitHub transfer
 
-The Android app's `GeneratorJobSubmission` coordinator validates job identity, persists the local job checkpoint, encrypts a bounded JSON payload with AES-256-GCM, uploads the envelope to a broker-provided pre-signed HTTPS PUT URL, then dispatches only metadata to GitHub Actions. Duplicate submissions for an already submitted job are suppressed. The broker must also provide a separate, short-lived HTTPS GET URL for the GitHub runner.
+The Android app's `GeneratorJobSubmission` coordinator validates job identity, persists the local checkpoint, encrypts a bounded JSON payload with AES-256-GCM, and stages only ciphertext in a temporary branch in this GitHub repository. GitHub Actions downloads the file from `raw.githubusercontent.com`, checks SHA-256, decrypts/authenticates it, and validates project/job/operation identity. A cleanup step deletes the temporary branch after the workflow job, including failed jobs.
+
+This default path needs no Cloudflare account, object-storage account, or separate broker. The phone's fine-grained GitHub token needs **Actions: read/write** and **Contents: read/write** on this repository. The workflow token receives Contents: write solely to delete the temporary payload branch.
 
 - Plaintext JSON limit: 2 MiB.
 - Encrypted envelope limit: 3 MiB.
@@ -12,16 +14,15 @@ The Android app's `GeneratorJobSubmission` coordinator validates job identity, p
 - Associated data: `readalong-audiobook-generator:v1`.
 - Envelope fields: `schema_version=1`, `encryption=AES-256-GCM`, Base64 `nonce`, Base64 `ciphertext`.
 - Dispatch SHA-256 is calculated over the complete encrypted envelope, not the plaintext.
+- The worker accepts only the exact raw GitHub URL for the dispatched job's deterministic temporary branch.
 
-The AES key is generated/stored by the Android app's Keystore-backed vault. Copy the same Base64 key into the repository Actions secret named `GENERATOR_PAYLOAD_KEY_B64`. Do not commit it, put it in workflow inputs, or include it in logs.
+The AES key is generated/stored by the Android app's Keystore-backed vault. Copy the same Base64 key into the repository Actions secret named `GENERATOR_PAYLOAD_KEY_B64`. Do not commit it, put it in workflow inputs, or include it in logs. Only ciphertext is committed to the temporary branch.
 
 ## GitHub worker execution
 
-The `Audiobook generator` workflow downloads the encrypted object without echoing its signed URL, checks the supplied SHA-256, decrypts/authenticates it, and validates the project/job/operation identity. The worker never prints decrypted source text.
+The `Audiobook generator` workflow validates and downloads the encrypted payload. For `analyze-chapter`, it calls the Gemini Interactions API using the `GEMINI_API_KEY` repository secret. The model defaults to `gemini-3.8-flash`; optionally set the `GEMINI_MODEL` repository variable to override it. Requests use structured JSON output and `store=false`. The result is uploaded as a seven-day GitHub Actions artifact named `generator-result-<job_id>`. The Android app downloads that artifact, saves the JSON into its local Room chapter record, then attempts to delete the temporary artifact.
 
-For `analyze-chapter`, the worker also calls the Gemini Interactions API using the `GEMINI_API_KEY` repository secret. The model defaults to `gemini-3.8-flash`; optionally set the `GEMINI_MODEL` repository variable to override it. Requests use structured JSON output and `store=false`. The result is uploaded as a seven-day GitHub Actions artifact named `generator-result-<job_id>`. The Android app downloads that artifact after the run succeeds, saves the JSON into its local Room chapter record, then attempts to delete the temporary artifact.
-
-Only `validate-project` and `analyze-chapter` are executable today. `design-voice`, `generate-segment`, `align-segment`, and `assemble-m4b` are recognized by the dispatch contract but the worker now fails closed for them instead of reporting a misleading success. The Qwen adapter itself is implemented and tested without loading model weights, but it still needs a configured CUDA worker and a complete artifact round-trip before those operations can be enabled.
+Only `validate-project` and `analyze-chapter` are executable in the remote worker today. `design-voice`, `generate-segment`, `align-segment`, and `assemble-m4b` fail closed rather than report fake success. Speech synthesis is being moved onto the Android device using the Qwen native CPU runtime.
 
 Local test command:
 
@@ -29,27 +30,6 @@ Local test command:
 python -m pip install -r requirements.txt
 python -m unittest -v
 ```
-
-Worker entry point:
-
-```sh
-GENERATOR_PAYLOAD_KEY_B64='<same repository secret>' \
-python worker.py \
-  --payload-file job.encrypted.json \
-  --sha256 '<sha256-of-encrypted-file>' \
-  --project-id '<project-id>' \
-  --job-id '<job-id>' \
-  --operation generate-segment
-```
-
-## Broker contract still required
-
-The Android uploader deliberately does not assume a particular cloud vendor. A broker must authenticate the phone and issue:
-1. A pre-signed HTTPS PUT URL for one encrypted payload object.
-2. A distinct pre-signed HTTPS GET URL for the workflow runner.
-3. An expiry timestamp long enough for the workflow to start.
-
-The broker/object store is temporary transport only. The phone remains the permanent project/audio store. Configure automatic deletion/short retention on the broker side. Do not send unencrypted EPUBs or audiobook audio through this path.
 
 ## M4B assembly
 
