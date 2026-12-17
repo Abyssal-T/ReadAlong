@@ -67,7 +67,7 @@ class GeneratorJobSubmission(
     ): GeneratorSubmissionResult {
         require(job.projectId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid project ID." }
         require(job.id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid job ID." }
-        require(job.operation in setOf("validate-project", "analyze-chapter", "design-voice", "generate-segment", "align-segment", "assemble-m4b")) {
+        require(job.operation in setOf("validate-project", "analyze-chapter", "assemble-m4b")) {
             "Unsupported generator job operation."
         }
         val payload = try {
