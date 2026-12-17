@@ -36,6 +36,8 @@ class GeneratorJobMonitor(
         val chapterId = result.optString("chapter_id")
         require(chapterId.matches(CHAPTER_ID_PATTERN)) { "Gemini result has an invalid chapter ID." }
         repository.saveChapterAnalysis(job.projectId, chapterId, resultJson)
+        // The phone has the durable copy now; remove the short-lived GitHub transfer artifact.
+        runCatching { artifactSource.deleteArtifact(artifact.id) }
         return GeneratorChapterAnalysisResult(
             chapterId = chapterId,
             entityCount = result.optJSONArray("entities")?.length() ?: 0,
