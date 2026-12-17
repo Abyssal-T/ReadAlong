@@ -281,7 +281,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             if (loading) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
             Text(
-                "Speech generation is not enabled yet. The secure transfer service and Gemini/Qwen worker adapters must be configured before jobs can be sent.",
+                "Speech generation is not enabled yet. The secure transfer broker and Gemini/Qwen worker adapters must be configured before jobs can be sent. The current EPUB import path also retains ReadAlong's existing 128 MiB archive and 48 MiB extracted-text limits.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
