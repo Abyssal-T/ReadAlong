@@ -52,7 +52,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: audiobook-${{ inputs.project_id || github.ref_name }}-${{ inputs.job_id || github.sha }}
@@ -147,8 +147,27 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Record scaffold status
+        if: always()
+        run: |
+          {
+            echo "## Audiobook generator contract checks"
+            echo "- Event: \`${{ github.event_name }}\`"
+            echo "- Project: \`${{ inputs.project_id || 'not-dispatched' }}\`"
+            echo "- Job: \`${{ inputs.job_id || 'not-dispatched' }}\`"
+            echo "- Operation: \`${{ inputs.operation || 'contract-tests-only' }}\`"
+            echo ""
+            echo "This workflow validates encrypted payloads. The analyze-chapter operation calls Gemini and returns a seven-day temporary artifact. On-device Qwen synthesis is available in the Android app; production forced alignment and M4B worker execution remain pending."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup-payload:
+    if: always() && github.event_name == 'workflow_dispatch'
+    needs: [validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - name: Remove encrypted GitHub payload branch
-        if: always() && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           JOB_ID: ${{ inputs.job_id }}
@@ -164,19 +183,6 @@ jobs:
           if [ "$status" != "204" ] && [ "$status" != "404" ]; then
             echo "::warning::Could not delete temporary encrypted payload branch (HTTP $status)."
           fi
-
-      - name: Record scaffold status
-        if: always()
-        run: |
-          {
-            echo "## Audiobook generator contract checks"
-            echo "- Event: \`${{ github.event_name }}\`"
-            echo "- Project: \`${{ inputs.project_id || 'not-dispatched' }}\`"
-            echo "- Job: \`${{ inputs.job_id || 'not-dispatched' }}\`"
-            echo "- Operation: \`${{ inputs.operation || 'contract-tests-only' }}\`"
-            echo ""
-            echo "This workflow validates encrypted payloads. The analyze-chapter operation calls Gemini and returns a seven-day temporary artifact. On-device Qwen synthesis is available in the Android app; production forced alignment and M4B worker execution remain pending."
-          } >> "$GITHUB_STEP_SUMMARY"
 
   android-build:
     needs: validate
