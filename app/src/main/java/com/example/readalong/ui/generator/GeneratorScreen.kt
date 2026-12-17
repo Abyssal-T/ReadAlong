@@ -204,7 +204,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     }
                     qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text(
-                        "Model files stay in private phone storage. The first download is large; interrupted downloads resume, and each completed file is checksum-verified before use.",
+                        "Model files stay in private phone storage. The first download is large; interrupted downloads resume and each file is checksum-verified. VoiceDesign needs roughly 4.5 GB of free RAM while loading; close background apps if it reports low memory.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
