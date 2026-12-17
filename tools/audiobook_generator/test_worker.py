@@ -12,6 +12,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from payload_crypto import AAD
+from job_contract import JobContractError
 from worker import main
 
 
@@ -65,9 +66,8 @@ class WorkerTests(unittest.TestCase):
                 "--operation", "validate-project",
             ]
             with patch("sys.argv", argv), patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}):
-                with self.assertRaises(SystemExit) as result:
+                with self.assertRaises(JobContractError):
                     main()
-                self.assertEqual(result.exception.code, 2)
 
 
 if __name__ == "__main__":
