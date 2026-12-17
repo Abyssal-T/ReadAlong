@@ -84,7 +84,7 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
     if not isinstance(chunks, list) or not chunks or len(chunks) > 32:
         raise JobContractError("M4B export archive chunk list is invalid")
     expected_total = int(archive.get("bytes", 0))
-    if expected_total <= 32 or expected_total > 8 * 1024 * 1024 * 1024:
+    if expected_total <= 32 or expected_total > 4 * 1024 * 1024 * 1024:
         raise JobContractError("M4B export archive size is outside the supported limit")
 
     result_file = Path(args.result_file or Path(tempfile.gettempdir()) / "generator-export.json")
@@ -135,6 +135,8 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
                 with bundle.open(info, "r") as source, target.open("wb") as output:
                     shutil.copyfileobj(source, output, length=1024 * 1024)
 
+        encrypted_path.unlink(missing_ok=True)
+        zip_path.unlink(missing_ok=True)
         manifest = json.loads((extract_root / "manifest.json").read_text(encoding="utf-8"))
         if manifest.get("schema_version") != 1 or manifest.get("project_id") != args.project_id:
             raise JobContractError("M4B export archive manifest identity does not match the job")
