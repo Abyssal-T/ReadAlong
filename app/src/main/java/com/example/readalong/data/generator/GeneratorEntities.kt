@@ -17,7 +17,7 @@ data class GeneratorProjectEntity(
     val schemaVersion: Int = 1,
 )
 
-@Entity(tableName = "generator_chapters", indices = [Index("projectId"), Index(value = ["projectId", "ordinal"], unique = true)])
+@Entity(tableName = "generator_chapters", indices = [Index(value = ["projectId"]), Index(value = ["projectId", "ordinal"], unique = true)])
 data class GeneratorChapterEntity(
     @PrimaryKey val id: String,
     val projectId: String,
@@ -42,7 +42,7 @@ data class GeneratorCastEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "generator_voice_profiles", indices = [Index("projectId"), Index("castMemberId")])
+@Entity(tableName = "generator_voice_profiles", indices = [Index("projectId"), Index(value = ["castMemberId"])])
 data class GeneratorVoiceProfileEntity(
     @PrimaryKey val id: String,
     val projectId: String,
@@ -59,7 +59,7 @@ data class GeneratorVoiceProfileEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "generator_segments", indices = [Index("projectId"), Index("chapterId"), Index("voiceProfileId"), Index(value = ["projectId", "stableKey"], unique = true)])
+@Entity(tableName = "generator_segments", indices = [Index("projectId"), Index(value = ["chapterId"]), Index(value = ["voiceProfileId"]), Index(value = ["projectId", "stableKey"], unique = true)])
 data class GeneratorSegmentEntity(
     @PrimaryKey val id: String,
     val projectId: String,
@@ -77,7 +77,7 @@ data class GeneratorSegmentEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "generator_jobs", indices = [Index("projectId"), Index("segmentId"), Index("status")])
+@Entity(tableName = "generator_jobs", indices = [Index("projectId"), Index(value = ["segmentId"]), Index(value = ["status"])])
 data class GeneratorJobEntity(
     @PrimaryKey val id: String,
     val projectId: String,
@@ -91,7 +91,7 @@ data class GeneratorJobEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "generator_events", indices = [Index("projectId"), Index("createdAt")])
+@Entity(tableName = "generator_events", indices = [Index("projectId"), Index(value = ["createdAt"])])
 data class GeneratorEventEntity(
     @PrimaryKey val id: String,
     val projectId: String,
