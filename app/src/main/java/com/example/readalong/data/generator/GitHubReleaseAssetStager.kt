@@ -66,7 +66,9 @@ class GitHubReleaseAssetStager(
                 val length = minOf(MAX_ASSET_BYTES, totalBytes - offset)
                 val name = "archive-${index.toString().padStart(3, '0')}.enc"
                 val digest = sha256Range(encryptedArchive, offset, length)
-                val uploaded = uploadChunk(uploadUrl, encryptedArchive, offset, length, name, token)
+                val uploaded = uploadChunk(uploadUrl, encryptedArchive, offset, length, name, token) { sent ->
+                    onProgress(index + 1, totalChunks, offset + sent)
+                }
                 chunks += GeneratorReleaseAssetChunk(name, uploaded, digest, length)
                 offset += length
                 onProgress(index + 1, totalChunks, offset)
@@ -108,13 +110,14 @@ class GitHubReleaseAssetStager(
         length: Long,
         name: String,
         token: String,
+        onBytesSent: (Long) -> Unit,
     ): String {
         val url = URL("$uploadUrl?name=${URLEncoder.encode(name, "UTF-8")}")
         val connection = url.openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 30_000
-            connection.readTimeout = 15 * 60_000
+            connection.readTimeout = 60 * 60_000
             connection.doOutput = true
             connection.setFixedLengthStreamingMode(length)
             connection.setRequestProperty("Accept", "application/vnd.github+json")
@@ -126,12 +129,20 @@ class GitHubReleaseAssetStager(
                 connection.outputStream.use { output ->
                     val buffer = ByteArray(1024 * 1024)
                     var remaining = length
+                    var sent = 0L
+                    var lastReported = 0L
                     while (remaining > 0L) {
                         val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
                         if (count < 0) error("Encrypted archive changed during release upload.")
                         output.write(buffer, 0, count)
                         remaining -= count
+                        sent += count
+                        if (sent - lastReported >= 16L * 1024L * 1024L) {
+                            onBytesSent(sent)
+                            lastReported = sent
+                        }
                     }
+                    onBytesSent(sent)
                 }
             }
             val status = connection.responseCode
