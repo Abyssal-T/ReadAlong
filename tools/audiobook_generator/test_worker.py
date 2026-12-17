@@ -13,10 +13,13 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from payload_crypto import AAD
 from job_contract import JobContractError
-from worker import main
+from worker import main, require_implemented_operation
 
 
 class WorkerTests(unittest.TestCase):
+    def test_m4b_assembly_is_a_supported_worker_operation(self):
+        require_implemented_operation("assemble-m4b")
+
     def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
         key = bytes(range(32))
         key_b64 = base64.b64encode(key).decode("ascii")
