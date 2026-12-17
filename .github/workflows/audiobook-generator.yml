@@ -63,6 +63,7 @@ jobs:
         run: python -m unittest -v
 
       - name: Validate dispatch metadata
+        if: github.event_name == 'workflow_dispatch'
         env:
           PROJECT_ID: ${{ inputs.project_id }}
           JOB_ID: ${{ inputs.job_id }}
@@ -90,10 +91,11 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Audiobook job"
-            echo "- Project: \`${{ inputs.project_id }}\`"
-            echo "- Job: \`${{ inputs.job_id }}\`"
-            echo "- Operation: \`${{ inputs.operation }}\`"
+            echo "## Audiobook generator contract checks"
+            echo "- Event: \`${{ github.event_name }}\`"
+            echo "- Project: \`${{ inputs.project_id || 'not-dispatched' }}\`"
+            echo "- Job: \`${{ inputs.job_id || 'not-dispatched' }}\`"
+            echo "- Operation: \`${{ inputs.operation || 'contract-tests-only' }}\`"
             echo ""
             echo "This first-stage workflow validates the job contract. Provider execution is not enabled yet."
           } >> "$GITHUB_STEP_SUMMARY"
