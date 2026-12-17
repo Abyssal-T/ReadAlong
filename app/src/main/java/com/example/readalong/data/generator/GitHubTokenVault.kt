@@ -16,9 +16,10 @@ import kotlinx.coroutines.withContext
  * Stores a GitHub fine-grained token as AES-GCM ciphertext. The AES key is non-exportable
  * in Android Keystore; only ciphertext is written to app-private preferences.
  */
-class GitHubTokenVault(context: Context) {
-    private val preferences = context.getSharedPreferences("generator_github_auth", Context.MODE_PRIVATE)
-    private val alias = "readalong.generator.github-token.v1"
+class GitHubTokenVault(context: Context, namespace: String = "github") {
+    init { require(namespace.matches(Regex("[a-z0-9-]{1,32}"))) }
+    private val preferences = context.getSharedPreferences("generator_${namespace}_auth", Context.MODE_PRIVATE)
+    private val alias = "readalong.generator.${namespace}-token.v1"
     private val lock = Any()
 
     suspend fun save(token: String) = withContext(Dispatchers.IO) {
