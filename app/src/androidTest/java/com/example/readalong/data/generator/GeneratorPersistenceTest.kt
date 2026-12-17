@@ -9,7 +9,6 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,9 +45,13 @@ class GeneratorPersistenceTest {
         val store = GeneratorAudioStore(context, db)
 
         assertFalse(store.verifySegment(segment.id))
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { store.commitSegmentAudio(segment.id, bytes, "0".repeat(64)) }
+        var rejected = false
+        try {
+            store.commitSegmentAudio(segment.id, bytes, "0".repeat(64))
+        } catch (_: IllegalArgumentException) {
+            rejected = true
         }
+        assertTrue(rejected)
         assertFalse(store.verifySegment(segment.id))
 
         store.commitSegmentAudio(segment.id, bytes, digest)
