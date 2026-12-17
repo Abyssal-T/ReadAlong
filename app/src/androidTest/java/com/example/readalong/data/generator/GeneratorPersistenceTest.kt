@@ -195,7 +195,7 @@ class GeneratorPersistenceTest {
         val prompt = store.saveReusablePrompt(profile.id, promptBytes, promptSha)
         assertTrue(store.verify(reference.relativePath, reference.sha256))
         assertTrue(store.verify(prompt.relativePath, prompt.sha256))
-        val committed = repository.commitVoiceProfileAssets(profile.id, reference, prompt)
+        val committed = repository.commitVoiceProfileAssets(profile.id, reference, prompt, store)
         assertTrue(committed.status == "ready")
         assertTrue(committed.referenceAudioSha256 == referenceSha)
         assertTrue(committed.reusablePromptSha256 == promptSha)
