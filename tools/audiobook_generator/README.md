@@ -38,7 +38,7 @@ python -m unittest -v
 ## Current implementation boundaries
 
 - `analyze-chapter`: connected to Gemini and returns a temporary artifact that the phone imports and persists.
-- Qwen3-TTS: Android now builds the native CPU runtime and includes on-device VoiceDesign (1.7B Q4_K_M) plus Base speech generation (0.6B Q4_K_M) using synthetic reference WAVs. Device-level audio quality and speed still need validation.
+- Qwen3-TTS: Android now builds the native CPU runtime and includes on-device VoiceDesign (1.7B Q4_K_M) plus CustomVoice speech generation (0.6B Q4_K_M) using synthetic reference WAVs. Device-level audio quality and speed still need validation.
 - Word alignment: the Android app can use the existing offline Whistle recognizer's actual word timestamps and the extended EPUB aligner; this is ASR-assisted timing, not a dedicated forced-alignment model.
 - M4B: the FFmpeg assembler and real two-chapter integration tests are implemented, but the worker does not yet download segment audio and invoke it.
 - The default transfer path uses encrypted temporary GitHub branches and requires only GitHub Contents/Actions permissions. The Cloudflare transfer broker remains optional.
