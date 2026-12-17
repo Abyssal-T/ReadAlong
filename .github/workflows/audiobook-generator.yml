@@ -82,6 +82,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install FFmpeg for M4B integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
       - name: Install payload crypto dependency
         run: python -m pip install --disable-pip-version-check -r tools/audiobook_generator/requirements.txt
 
