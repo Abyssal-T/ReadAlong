@@ -215,4 +215,13 @@ class ReadAlongApplication : Application() {
             generatorGitHubPayloadStager,
         )
     }
+    val generatorReleaseAssetStager by lazy {
+        com.example.readalong.data.generator.GitHubReleaseAssetStager(generatorGitHubTokenVault)
+    }
+    val generatorM4BExportCoordinator by lazy {
+        com.example.readalong.data.generator.GeneratorM4BExportCoordinator(
+            this, generatorRepository, generatorAudioStore, generatorPayloadKeyVault,
+            generatorReleaseAssetStager, generatorJobSubmission,
+        )
+    }
 }
