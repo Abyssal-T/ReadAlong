@@ -1,5 +1,6 @@
 package com.example.readalong.data.generator
 
+import android.os.StatFs
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -97,6 +98,16 @@ class GeneratorM4BArchiveBuilder(
             .toString()
             .toByteArray(Charsets.UTF_8)
 
+        val audioBytes = audioFiles.sumOf { it.second.length() }
+        require(audioBytes in 1L..(8L * 1024L * 1024L * 1024L - 64L * 1024L * 1024L)) {
+            "This audiobook archive exceeds the 8 GB GitHub transfer limit."
+        }
+        val parentForSpace = destination.parentFile ?: error("Export archive destination has no parent folder.")
+        val requiredFree = audioBytes + 64L * 1024L * 1024L
+        require(StatFs(parentForSpace.absolutePath).availableBytes >= requiredFree) {
+            "Not enough free phone storage to stage the encrypted export archive. Free at least " +
+                (requiredFree / (1024L * 1024L)) + " MB."
+        }
         val keyBase64 = keyVault.read() ?: error("Generate and save the AES-256 payload key before exporting.")
         val key = Base64.decode(keyBase64, Base64.DEFAULT)
         require(key.size == 32) { "Stored payload key is not a valid AES-256 key." }
