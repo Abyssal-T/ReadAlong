@@ -13,6 +13,15 @@ from job_contract import JobContractError, MAX_PAYLOAD_BYTES, validate_payload
 from payload_crypto import PayloadCryptoError, decrypt_envelope
 from gemini_adapter import GeminiAnalysisError, GeminiChapterAnalyzer
 
+IMPLEMENTED_OPERATIONS = {"validate-project", "analyze-chapter"}
+
+
+def require_implemented_operation(operation: str) -> None:
+    if operation not in IMPLEMENTED_OPERATIONS:
+        raise JobContractError(
+            f"Operation {operation!r} is not connected to a worker yet; refusing to report a false success."
+        )
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -42,8 +51,9 @@ def main() -> int:
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise JobContractError("Decrypted payload is not valid UTF-8 JSON") from exc
     validate_payload(payload, args.project_id, args.job_id, args.operation)
+    require_implemented_operation(args.operation)
 
-    result_summary: dict[str, Any] = {}
+    result_summary: dict[str, Any] = {"payload_validated": True} if args.operation == "validate-project" else {}
     if args.operation == "analyze-chapter":
         if not args.result_file:
             raise JobContractError("analyze-chapter requires --result-file")
