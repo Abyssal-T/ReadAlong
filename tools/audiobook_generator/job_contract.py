@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,11 @@ def validate_dispatch(project_id: str, job_id: str, operation: str,
         raise JobContractError("Unsupported operation")
     if not payload_url.startswith("https://") or len(payload_url) > 2048:
         raise JobContractError("payload_url must be a bounded HTTPS URL")
+    parsed = urlsplit(payload_url)
+    expected_branch = "generator-payload-" + hashlib.sha256(job_id.encode("utf-8")).hexdigest()[:20]
+    expected_path = f"/Abyssal-T/ReadAlong/{expected_branch}/.generator-payloads/payload.enc"
+    if parsed.netloc != "raw.githubusercontent.com" or parsed.path != expected_path or parsed.query or parsed.fragment:
+        raise JobContractError("payload_url must point to the expected encrypted GitHub mailbox")
     if not re.fullmatch(r"[a-fA-F0-9]{64}", payload_sha256 or ""):
         raise JobContractError("payload_sha256 must be a SHA-256 hex digest")
 
