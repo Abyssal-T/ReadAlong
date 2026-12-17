@@ -7,12 +7,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
-import java.util.UUID
 
 /**
  * CPU-only, phone-local Qwen3-TTS adapter. VoiceDesign creates an original reference clip;
@@ -67,8 +65,10 @@ class QwenLocalSpeechGenerator(
             val now = System.currentTimeMillis()
             val existing = repository.getVoiceProfile(profileId)
             if (existing?.status == "ready" && existing.referenceAudioPath != null &&
-                existing.referenceAudioSha256 != null &&
-                voiceAssets.verify(existing.referenceAudioPath, existing.referenceAudioSha256)
+                existing.referenceAudioSha256 != null && existing.reusablePromptPath != null &&
+                existing.reusablePromptSha256 != null &&
+                voiceAssets.verify(existing.referenceAudioPath, existing.referenceAudioSha256) &&
+                voiceAssets.verify(existing.reusablePromptPath, existing.reusablePromptSha256)
             ) {
                 if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
                 return@withContext existing
@@ -106,6 +106,7 @@ class QwenLocalSpeechGenerator(
                 val wav = PcmWav.encode(samples, result.sampleRate)
                 val referenceAsset = voiceAssets.saveReferenceAudio(profileId, wav, sha256(wav))
                 val referenceFile = voiceAssets.resolve(referenceAsset.relativePath)
+                requireAvailableMemory(2_000L * 1024L * 1024L, "CustomVoice prompt extraction")
                 val customVoice = engineFor(modelStore.customVoiceTalker.name)
                 require(customVoice.getModelCapabilities()?.supportsCloning == true) {
                     "The downloaded Qwen CustomVoice model does not support reference-voice prompts."
