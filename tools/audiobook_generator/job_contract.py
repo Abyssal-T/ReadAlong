@@ -1,7 +1,7 @@
 """Validation helpers for the GitHub audiobook worker's v1 job payload.
 
 This module deliberately has no provider SDK dependencies. It validates bounded,
-untrusted job metadata before a later worker invokes Gemini or Qwen.
+untrusted job metadata before the worker invokes Gemini or the FFmpeg M4B assembler.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
-OPERATIONS = {"validate-project", "analyze-chapter", "design-voice", "generate-segment", "align-segment", "assemble-m4b"}
+OPERATIONS = {"validate-project", "analyze-chapter", "assemble-m4b"}
 MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
 MAX_TEXT_CHARS = 4_000
 
