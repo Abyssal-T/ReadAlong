@@ -98,6 +98,57 @@ class JobContractTests(unittest.TestCase):
         with self.assertRaises(JobContractError):
             validate_payload(payload, "book-1", "job-1", "analyze-chapter")
 
+    def test_assemble_m4b_accepts_valid_temporary_release_manifest(self):
+        job_id = "m4b-job-1"
+        tag = "readalong-export-" + hashlib.sha256(job_id.encode()).hexdigest()[:20]
+        name = "archive-000.enc"
+        payload = {
+            "schema_version": 1,
+            "project_id": "book-1",
+            "job_id": job_id,
+            "operation": "assemble-m4b",
+            "archive": {
+                "format": "zip",
+                "encryption": "AES-256-GCM",
+                "magic": "RLA1",
+                "aad": "readalong-audiobook-generator:asset:v1",
+                "sha256": "a" * 64,
+                "bytes": 128,
+                "release_id": 42,
+                "release_tag": tag,
+                "chapter_count": 1,
+                "segment_count": 1,
+                "chunks": [{
+                    "name": name,
+                    "url": f"https://github.com/Abyssal-T/ReadAlong/releases/download/{tag}/{name}",
+                    "sha256": "b" * 64,
+                    "bytes": 128,
+                }],
+            },
+        }
+        self.assertEqual(validate_payload(payload, "book-1", job_id, "assemble-m4b")["archive"]["release_tag"], tag)
+
+    def test_assemble_m4b_rejects_external_asset_url(self):
+        job_id = "m4b-job-1"
+        tag = "readalong-export-" + hashlib.sha256(job_id.encode()).hexdigest()[:20]
+        payload = {
+            "schema_version": 1, "project_id": "book-1", "job_id": job_id,
+            "operation": "assemble-m4b",
+            "archive": {
+                "format": "zip", "encryption": "AES-256-GCM", "magic": "RLA1",
+                "aad": "readalong-audiobook-generator:asset:v1", "sha256": "a" * 64,
+                "bytes": 128, "release_id": 42, "release_tag": tag,
+                "chapter_count": 1, "segment_count": 1,
+                "chunks": [{
+                    "name": "archive-000.enc",
+                    "url": "https://attacker.example/archive-000.enc",
+                    "sha256": "b" * 64, "bytes": 128,
+                }],
+            },
+        }
+        with self.assertRaises(JobContractError):
+            validate_payload(payload, "book-1", job_id, "assemble-m4b")
+
     def test_generate_segment_requires_voice_and_text(self):
         payload = {"schema_version": 1, "project_id": "book-1",
                    "job_id": "job-1", "operation": "generate-segment",
