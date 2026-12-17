@@ -47,6 +47,12 @@ interface GeneratorDao {
     @Query("UPDATE generator_segments SET audioPath = :path, audioSha256 = :sha256, status = 'audio_ready', updatedAt = :updatedAt WHERE id = :segmentId")
     suspend fun markSegmentAudioReady(segmentId: String, path: String, sha256: String, updatedAt: Long): Int
 
+    @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId AND idempotencyKey = :key LIMIT 1")
+    suspend fun jobByIdempotencyKey(projectId: String, key: String): GeneratorJobEntity?
+
+    @Query("SELECT * FROM generator_jobs WHERE id = :jobId LIMIT 1")
+    suspend fun job(jobId: String): GeneratorJobEntity?
+
     @Query("UPDATE generator_jobs SET status = :status, remoteRunId = :runId, lastError = :error, updatedAt = :updatedAt WHERE id = :jobId")
     suspend fun updateJob(jobId: String, status: String, runId: Long?, error: String?, updatedAt: Long): Int
 }
