@@ -1,10 +1,15 @@
 import base64
+import hashlib
 import json
+import tempfile
 import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from payload_crypto import AAD, PayloadCryptoError, decrypt_envelope
+from payload_crypto import AAD, ASSET_AAD, ASSET_MAGIC, PayloadCryptoError, decrypt_envelope, decrypt_asset_file
 
 
 class PayloadCryptoTests(unittest.TestCase):
@@ -44,6 +49,39 @@ class PayloadCryptoTests(unittest.TestCase):
     def test_rejects_unsupported_envelope(self):
         with self.assertRaises(PayloadCryptoError):
             decrypt_envelope(b'{"schema_version":2}', self.key_b64)
+
+    def test_stream_decrypts_android_asset_format(self):
+        nonce = bytes(range(12, 24))
+        plaintext = b"zip-like export payload" * 100
+        encryptor = Cipher(algorithms.AES(self.key), modes.GCM(nonce)).encryptor()
+        encryptor.authenticate_additional_data(ASSET_AAD)
+        ciphertext = encryptor.update(plaintext) + encryptor.finalize() + encryptor.tag
+        encrypted = ASSET_MAGIC + nonce + ciphertext
+        with tempfile.TemporaryDirectory() as directory:
+            encrypted_path = Path(directory) / "archive.enc"
+            output_path = Path(directory) / "archive.zip"
+            encrypted_path.write_bytes(encrypted)
+            result = decrypt_asset_file(
+                encrypted_path, output_path, self.key_b64, hashlib.sha256(encrypted).hexdigest()
+            )
+            self.assertEqual(output_path.read_bytes(), plaintext)
+            self.assertEqual(result["plain_bytes"], len(plaintext))
+
+    def test_stream_decrypt_rejects_wrong_aad_or_tag(self):
+        nonce = bytes(range(12, 24))
+        encryptor = Cipher(algorithms.AES(self.key), modes.GCM(nonce)).encryptor()
+        encryptor.authenticate_additional_data(b"wrong context")
+        ciphertext = encryptor.update(b"private audio") + encryptor.finalize() + encryptor.tag
+        encrypted = ASSET_MAGIC + nonce + ciphertext
+        with tempfile.TemporaryDirectory() as directory:
+            encrypted_path = Path(directory) / "archive.enc"
+            output_path = Path(directory) / "archive.zip"
+            encrypted_path.write_bytes(encrypted)
+            with self.assertRaises(Exception):
+                decrypt_asset_file(
+                    encrypted_path, output_path, self.key_b64, hashlib.sha256(encrypted).hexdigest()
+                )
+            self.assertFalse(output_path.exists())
 
 
 if __name__ == "__main__":
