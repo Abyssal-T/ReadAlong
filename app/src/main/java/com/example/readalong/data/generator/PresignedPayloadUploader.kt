@@ -17,7 +17,7 @@ data class StagedGeneratorPayload(
  * The broker must return a separate, short-lived HTTPS GET URL for the runner.
  */
 fun interface GeneratorPayloadUploader {
-    override suspend fun upload(
+    suspend fun upload(
         encryptedPayload: ByteArray,
         uploadUrl: String,
         downloadUrl: String,
@@ -26,7 +26,7 @@ fun interface GeneratorPayloadUploader {
 }
 
 class PresignedPayloadUploader : GeneratorPayloadUploader {
-    suspend fun upload(
+    override suspend fun upload(
         encryptedPayload: ByteArray,
         uploadUrl: String,
         downloadUrl: String,
