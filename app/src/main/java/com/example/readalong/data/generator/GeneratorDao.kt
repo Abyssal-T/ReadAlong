@@ -52,6 +52,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_cast WHERE projectId = :projectId ORDER BY createdAt")
     fun observeCast(projectId: String): Flow<List<GeneratorCastEntity>>
 
+    @Query("SELECT * FROM generator_cast WHERE projectId = :projectId ORDER BY createdAt")
+    suspend fun castMembers(projectId: String): List<GeneratorCastEntity>
+
     @Query("SELECT * FROM generator_voice_profiles WHERE id = :id LIMIT 1")
     suspend fun voiceProfile(id: String): GeneratorVoiceProfileEntity?
 
