@@ -13,6 +13,8 @@ import com.example.readalong.data.processing.*
 import com.example.readalong.data.reading.toEntity
 import com.example.readalong.data.reading.TranscriptRepository
 import com.example.readalong.data.transcription.SpeechModelStore
+import com.example.readalong.domain.model.TranscriptSegment
+import com.example.readalong.domain.model.TranscriptWord
 import com.example.readalong.ui.reading.ReadingViewModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
