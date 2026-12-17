@@ -60,6 +60,7 @@ class QwenLocalSpeechGenerator(
                 require(castMember.projectId == project.id) { "Cast member belongs to another project." }
             }
             modelStore.downloadVoiceDesign(onProgress)
+            modelStore.downloadSpeechModel(onProgress)
             requireAvailableMemory(4_500L * 1024L * 1024L, "VoiceDesign")
             val fingerprint = sha256("$projectId|$castMemberId|$designPrompt|$sampleText|$VOICE_DESIGN_MODEL")
             val profileId = "qwen-${fingerprint.take(32)}"
@@ -103,10 +104,28 @@ class QwenLocalSpeechGenerator(
                     result.errorMsg ?: "Qwen VoiceDesign did not return audio."
                 }
                 val wav = PcmWav.encode(samples, result.sampleRate)
-                val stored = voiceAssets.saveReferenceAudio(profileId, wav, sha256(wav))
-                val ready = repository.commitVoiceProfileReferenceOnly(profileId, stored, voiceAssets)
-                if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
-                ready
+                val referenceAsset = voiceAssets.saveReferenceAudio(profileId, wav, sha256(wav))
+                val referenceFile = voiceAssets.resolve(referenceAsset.relativePath)
+                val customVoice = engineFor(modelStore.customVoiceTalker.name)
+                require(customVoice.getModelCapabilities()?.supportsCloning == true) {
+                    "The downloaded Qwen CustomVoice model does not support reference-voice prompts."
+                }
+                val promptFile = File(appContext.cacheDir, "qwen-icl-$profileId.tmp")
+                try {
+                    check(customVoice.extractIclPrompt(referenceFile.absolutePath, sampleText, promptFile.absolutePath)) {
+                        customVoice.getLastError() ?: "Could not create a reusable Qwen voice prompt."
+                    }
+                    require(promptFile.isFile && promptFile.length() in 1..(128L * 1024L * 1024L)) {
+                        "Qwen returned an invalid reusable voice prompt."
+                    }
+                    val promptBytes = promptFile.readBytes()
+                    val promptAsset = voiceAssets.saveReusablePrompt(profileId, promptBytes, sha256(promptBytes))
+                    val ready = repository.commitVoiceProfileAssets(profileId, referenceAsset, promptAsset, voiceAssets)
+                    if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
+                    ready
+                } finally {
+                    promptFile.delete()
+                }
             } catch (failure: Throwable) {
                 runCatching { repository.updateVoiceProfileStatus(profileId, "failed") }
                 throw failure
@@ -130,21 +149,21 @@ class QwenLocalSpeechGenerator(
             val profileId = segment.voiceProfileId ?: error("Segment has no assigned voice profile.")
             val profile = repository.getVoiceProfile(profileId) ?: error("Assigned voice profile is missing.")
             require(profile.projectId == segment.projectId) { "Voice profile belongs to another project." }
-            val referencePath = profile.referenceAudioPath ?: error("Voice profile has no generated reference audio.")
-            val referenceSha = profile.referenceAudioSha256 ?: error("Voice profile reference checksum is missing.")
-            require(voiceAssets.verify(referencePath, referenceSha)) { "Voice reference failed checksum verification." }
+            val promptPath = profile.reusablePromptPath ?: error("Voice profile has no reusable Qwen prompt.")
+            val promptSha = profile.reusablePromptSha256 ?: error("Voice profile prompt checksum is missing.")
+            require(voiceAssets.verify(promptPath, promptSha)) { "Reusable Qwen voice prompt failed checksum verification." }
             modelStore.downloadSpeechModel()
-            requireAvailableMemory(2_000L * 1024L * 1024L, "Base speech")
+            requireAvailableMemory(2_000L * 1024L * 1024L, "CustomVoice speech")
             val native = engineFor(modelStore.customVoiceTalker.name)
             require(native.getModelCapabilities()?.supportsCloning == true) {
                 "The downloaded Qwen CustomVoice model does not expose reference-voice cloning."
             }
-            val reference = voiceAssets.resolve(referencePath)
+            val reusablePrompt = voiceAssets.resolve(promptPath)
             native.setProgressCallback(onProgress)
             try {
-                val result = native.synthesize(
+                val result = native.synthesizeWithIclPrompt(
                     text = segment.sourceText,
-                    referenceWav = reference.absolutePath,
+                    iclPromptPath = reusablePrompt.absolutePath,
                     params = QwenEngine.NativeParams(
                         languageId = ENGLISH_LANGUAGE_ID,
                         maxAudioTokens = (segment.sourceText.length * 2).coerceIn(256, 4_096),
