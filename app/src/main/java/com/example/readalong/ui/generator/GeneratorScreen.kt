@@ -76,7 +76,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 }
                 val id = "epub-${fingerprint.take(40)}"
                 val project = app.generatorRepository.createProject(id, edition.title, fingerprint, source.absolutePath)
-                message = "Project ready: ${project.title}. Your EPUB remains on this phone."
+                val chapters = com.example.readalong.data.generator.GeneratorEpubIndexer(
+                    app.database,
+                    app.generatorRepository,
+                ).index(project.id, edition.bookId, edition.editionId)
+                message = "Project ready: ${project.title}. Indexed ${chapters.size} chapter sections in bounded pages. Your EPUB remains on this phone."
             } catch (failure: Exception) {
                 message = failure.message ?: "Could not create the project."
             } finally {
