@@ -1,6 +1,11 @@
 package com.example.readalong.data.generator
 
 import androidx.room.Room
+import com.example.readalong.data.local.BookEntity
+import com.example.readalong.data.local.ImportedEpubBlockEntity
+import com.example.readalong.data.local.ImportedEpubEntity
+import com.example.readalong.data.local.LibraryMetadataEntity
+import com.example.readalong.data.local.ReadAlongDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
@@ -71,6 +76,52 @@ class GeneratorPersistenceTest {
         assertTrue(vault.read() == token)
         vault.clear()
         assertTrue(vault.read() == null)
+    }
+
+
+    @Test fun epubChapterIndexUsesBoundedPagesAndSpineFallback() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val library = Room.inMemoryDatabaseBuilder(context, ReadAlongDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val generator = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val bookId = "index-book-${UUID.randomUUID()}"
+            val editionId = "edition-1"
+            library.bookDao().insertBooks(
+                listOf(BookEntity(bookId, "Indexed book", null, null, null, null, 0L, false, 0))
+            )
+            library.importedEpubDao().put(
+                ImportedEpubEntity(bookId, editionId, "file:///tmp/test.epub", "Indexed book",
+                    "READY", "Ready", "EPUB", 0, 0, 0, 0, 0, System.currentTimeMillis())
+            )
+            library.importedEpubDao().putBlocks((0 until 60).map { ordinal ->
+                val spine = when {
+                    ordinal < 20 -> 0
+                    ordinal < 45 -> 1
+                    else -> 2
+                }
+                ImportedEpubBlockEntity(
+                    bookId, editionId, ordinal, spine, "chapter-$spine.xhtml#p$ordinal",
+                    "Text block $ordinal", "P", "[]", false, "[]", -1, -1, 0f,
+                )
+            })
+            val projectId = "index-${UUID.randomUUID()}"
+            val repository = GeneratorRepository(generator)
+            repository.createProject(projectId, "Indexed book", "c".repeat(64), "/private/book.epub")
+            val progress = mutableListOf<Int>()
+            val chapters = GeneratorEpubIndexer(library, repository, pageSize = 25)
+                .index(projectId, bookId, editionId) { done, _ -> progress += done }
+
+            assertTrue(chapters.size == 3)
+            assertTrue(chapters.map { it.sourceStart to it.sourceEnd } == listOf(0 to 20, 20 to 45, 45 to 60))
+            assertTrue(progress == listOf(25, 50, 60))
+        } finally {
+            library.close()
+            generator.close()
+        }
     }
 
     @Test fun stableSegmentPlanningDoesNotResetCompletedAudioCheckpoint() = runBlocking {
