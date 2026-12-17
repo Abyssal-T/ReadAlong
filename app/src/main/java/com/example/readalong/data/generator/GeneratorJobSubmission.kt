@@ -22,8 +22,8 @@ data class GeneratorSubmissionResult(
 class GeneratorJobSubmission(
     private val repository: GeneratorRepository,
     private val payloadKeyVault: GeneratorPayloadKeyVault,
-    private val uploader: PresignedPayloadUploader,
-    private val actions: GitHubActionsClient,
+    private val uploader: GeneratorPayloadUploader,
+    private val actions: GeneratorActionsClient,
 ) {
     suspend fun submit(
         job: GeneratorJobEntity,
