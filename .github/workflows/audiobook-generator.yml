@@ -17,6 +17,10 @@ on:
       - 'app/src/androidTest/java/com/example/readalong/data/generator/**'
       - 'app/src/test/java/com/example/readalong/domain/alignment/**'
       - 'app/build.gradle.kts'
+      - 'app/src/main/cpp/**'
+      - 'app/src/main/java/com/qwen/tts/studio/engine/**'
+      - '.gitmodules'
+      - 'external/**'
       - 'gradle/**'
   pull_request:
     branches: [main]
@@ -77,6 +81,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Set up Python
         uses: actions/setup-python@v5
