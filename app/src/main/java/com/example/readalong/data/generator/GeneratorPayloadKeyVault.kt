@@ -21,15 +21,20 @@ class GeneratorPayloadKeyVault(context: Context) {
 
     fun generateBase64Key(): String = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
 
-    suspend fun save(base64Key: String) = withContext(Dispatchers.IO) {
+    fun normalizeBase64Key(base64Key: String): String {
         val decoded = try { Base64.decode(base64Key, Base64.DEFAULT) } catch (_: IllegalArgumentException) {
             throw IllegalArgumentException("Payload key must be Base64-encoded.")
         }
         require(decoded.size == 32) { "Payload encryption key must decode to exactly 32 bytes (AES-256)." }
+        return Base64.encodeToString(decoded, Base64.NO_WRAP)
+    }
+
+    suspend fun save(base64Key: String) = withContext(Dispatchers.IO) {
+        val normalizedKey = normalizeBase64Key(base64Key)
         synchronized(lock) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, secretKey())
-            val encrypted = cipher.doFinal(base64Key.trim().toByteArray(Charsets.UTF_8))
+            val encrypted = cipher.doFinal(normalizedKey.toByteArray(Charsets.UTF_8))
             val stored = cipher.iv + encrypted
             check(preferences.edit().putString(KEY, Base64.encodeToString(stored, Base64.NO_WRAP)).commit()) {
                 "Could not save the encrypted payload key."
