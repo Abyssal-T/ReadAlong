@@ -327,7 +327,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
         val totalSpeechTokens = speechTokenCounts.sum()
         val speechIndex = segments.withIndex().associate { it.value.id to it.index }
         val matchedSegmentIds = mutableSetOf<String>()
-        var matchedTokens = 0
+        val matchedSpeechWordKeys = mutableSetOf<String>()
         var speechCursor = 0
 
         database.withTransaction {
@@ -431,8 +431,17 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 }
 
                 if (selected != null) {
-                    selected!!.blocks.flatMap { it.anchors }.forEach { matchedSegmentIds += it.id }
-                    matchedTokens += selected!!.matchedTokens
+                    selected!!.blocks.flatMap { it.anchors }.forEach { anchor ->
+                        matchedSegmentIds += anchor.id
+                        val sourceIndex = speechIndex[anchor.id]
+                        if (sourceIndex != null) {
+                            val source = segments[sourceIndex]
+                            val from = anchor.sourceStart ?: 0
+                            val until = anchor.sourceEnd ?: source.text.length
+                            tokenPattern.findAll(source.text).filter { it.range.first >= from && it.range.last + 1 <= until }
+                                .forEach { matchedSpeechWordKeys += "${anchor.id}:${it.range.first}" }
+                        }
+                    }
                     val lastMatched = selected!!.blocks.flatMap { it.anchors }.mapNotNull { speechIndex[it.id] }.maxOrNull()
                     if (lastMatched != null) speechCursor = maxOf(speechCursor, lastMatched)
                 }
@@ -452,6 +461,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 dao.clearAutomaticAlignment(bookId)
                 return@withTransaction false
             }
+            val matchedTokens = matchedSpeechWordKeys.size
             val coverage = if (totalSpeechTokens == 0) 0f else matchedTokens.toFloat() / totalSpeechTokens
             val state = when {
                 segments.isEmpty() -> "WAITING_TRANSCRIPT"
