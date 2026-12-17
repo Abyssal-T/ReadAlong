@@ -110,7 +110,7 @@ def validate_payload(payload: Any, expected_project_id: str,
         if not re.fullmatch(r"[a-fA-F0-9]{64}", str(archive.get("sha256", ""))):
             raise JobContractError("Export archive requires a SHA-256 checksum")
         total_bytes = archive.get("bytes")
-        if not isinstance(total_bytes, int) or total_bytes <= 32 or total_bytes > 8 * 1024 * 1024 * 1024:
+        if not isinstance(total_bytes, int) or total_bytes <= 32 or total_bytes > 4 * 1024 * 1024 * 1024:
             raise JobContractError("Export archive byte count is invalid")
         if not isinstance(archive.get("release_id"), int) or archive["release_id"] <= 0:
             raise JobContractError("Export archive release ID is invalid")
