@@ -83,7 +83,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 }
                 val id = "epub-${fingerprint.take(40)}"
-                val project = app.generatorRepository.createProject(id, edition.title, fingerprint, source.absolutePath)
+                val project = app.generatorRepository.createProject(id, edition.title, fingerprint, source.absolutePath, edition.bookId, edition.editionId)
                 val chapters = com.example.readalong.data.generator.GeneratorEpubIndexer(
                     app.database,
                     app.generatorRepository,
