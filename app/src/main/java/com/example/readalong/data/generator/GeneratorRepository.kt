@@ -26,6 +26,41 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val incoming = JSONObject(analysisJson)
         require(incoming.optString("chapter_id") == chapterId) { "Gemini result chapter ID does not match the local chapter." }
         val chunk = incoming.optJSONObject("chunk") ?: error("Gemini result is missing its resumable chunk cursor.")
+        val now = System.currentTimeMillis()
+        val entityArray = incoming.optJSONArray("entities") ?: JSONArray()
+        for (index in 0 until entityArray.length()) {
+            val entity = entityArray.optJSONObject(index) ?: continue
+            if (!entity.optBoolean("is_character") && !entity.optBoolean("is_possible_speaker")) continue
+            val canonicalName = entity.optString("canonical_name").trim()
+            if (canonicalName.isBlank()) continue
+            val evidence = listOf(entity.optString("description_evidence"), entity.optString("voice_notes"))
+                .filter { it.isNotBlank() }.joinToString(" | ").take(2_000)
+            val member = ensureProvisionalCastMemberInternal(projectId, canonicalName, evidence)
+            val rawGender = entity.optString("gender_presentation").lowercase()
+            val gender = rawGender.takeIf { it in setOf("feminine", "masculine", "androgynous", "neutral") } ?: "neutral"
+            dao.updateProvisionalCastDetails(member.id, gender, evidence, now)
+        }
+        val castByName = dao.castMembers(projectId).associateBy { normalizeCastName(it.displayName) }
+        val dialogueArray = incoming.optJSONArray("dialogue") ?: JSONArray()
+        for (index in 0 until dialogueArray.length()) {
+            val dialogue = dialogueArray.optJSONObject(index) ?: continue
+            val matchedId = dialogue.optString("matched_speaker_id")
+            val matchedMember = matchedId.takeIf { it.isNotBlank() }?.let { dao.castMember(it) }
+            if (matchedMember != null && matchedMember.projectId == projectId) {
+                dialogue.put("resolved_speaker_id", matchedMember.id)
+                continue
+            }
+            val speakerName = dialogue.optString("speaker_name").trim()
+            val confidence = dialogue.optDouble("confidence", 0.0)
+            if (speakerName.isBlank() || confidence < 0.75) continue
+            val normalized = normalizeCastName(speakerName)
+            val member = castByName[normalized] ?: ensureProvisionalCastMemberInternal(
+                projectId,
+                speakerName,
+                dialogue.optString("attribution_evidence"),
+            )
+            dialogue.put("resolved_speaker_id", member.id)
+        }
         val existing = chapter.analysisJson?.let { JSONObject(it) }
         val chunks = existing?.optJSONArray("chunks") ?: JSONArray()
         val chunkIndex = chunk.optInt("chunk_index", -1)
@@ -33,7 +68,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val chunkRecord = JSONObject()
             .put("chunk", chunk)
             .put("entities", incoming.optJSONArray("entities") ?: JSONArray())
-            .put("dialogue", incoming.optJSONArray("dialogue") ?: JSONArray())
+            .put("dialogue", dialogueArray)
             .put("unresolved_references", incoming.optJSONArray("unresolved_references") ?: JSONArray())
         val mergedChunks = (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }
             .filter { it.optJSONObject("chunk")?.optInt("chunk_index", -1) != chunkIndex }
@@ -43,7 +78,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             it.optString("canonical_name", it.optString("name")).trim().lowercase()
         }
         val mergedDialogue = mergeAnalysisArray(existing?.optJSONArray("dialogue"), incoming.optJSONArray("dialogue")) {
-            it.optString("speaker_id") + "|" + it.optString("quote").trim().lowercase()
+            it.optString("resolved_speaker_id", it.optString("matched_speaker_id")) + "|" + it.optString("quote").trim().lowercase()
         }
         val mergedReferences = mergeAnalysisArray(existing?.optJSONArray("unresolved_references"), incoming.optJSONArray("unresolved_references")) {
             it.optString("reference").trim().lowercase() + "|" + it.optString("context").trim().lowercase()
