@@ -54,6 +54,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var tokenSaved by remember { mutableStateOf(false) }
     var payloadKey by remember { mutableStateOf("") }
     var payloadKeySaved by remember { mutableStateOf(false) }
+    var brokerEndpoint by remember { mutableStateOf("") }
+    var brokerToken by remember { mutableStateOf("") }
+    var brokerSaved by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
