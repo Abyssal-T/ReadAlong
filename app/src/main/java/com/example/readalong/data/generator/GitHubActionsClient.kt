@@ -29,6 +29,12 @@ data class GeneratorArtifact(
 interface GeneratorArtifactSource {
     suspend fun listArtifacts(runId: Long): List<GeneratorArtifact>
     suspend fun downloadArtifactZip(artifactId: Long): ByteArray
+    suspend fun downloadArtifactZipToFile(artifactId: Long, destination: java.io.File, maxBytes: Long) {
+        val bytes = downloadArtifactZip(artifactId)
+        require(bytes.size.toLong() <= maxBytes) { "Artifact download exceeds the size limit." }
+        destination.parentFile?.let { it.mkdirs() }
+        destination.writeBytes(bytes)
+    }
     suspend fun deleteArtifact(artifactId: Long)
 }
 
@@ -134,6 +140,65 @@ class GitHubActionsClient(
         require(artifactId > 0)
         request("DELETE", "/actions/artifacts/$artifactId", null, expected = setOf(204))
         Unit
+    }
+
+    override suspend fun downloadArtifactZipToFile(
+        artifactId: Long,
+        destination: java.io.File,
+        maxBytes: Long,
+    ) = withContext(Dispatchers.IO) {
+        require(artifactId > 0 && maxBytes > 0L)
+        val token = tokenVault.read() ?: error("Add a GitHub token with Actions: read permission first.")
+        val apiConnection = URL("$apiRoot/actions/artifacts/$artifactId/zip").openConnection() as HttpURLConnection
+        apiConnection.instanceFollowRedirects = false
+        apiConnection.requestMethod = "GET"
+        apiConnection.connectTimeout = 15_000
+        apiConnection.readTimeout = 60_000
+        apiConnection.setRequestProperty("Accept", "application/vnd.github+json")
+        apiConnection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        apiConnection.setRequestProperty("Authorization", "Bearer $token")
+        apiConnection.setRequestProperty("User-Agent", "ReadAlong-Audiobook-Generator")
+        val location: String
+        try {
+            val status = apiConnection.responseCode
+            location = apiConnection.getHeaderField("Location").orEmpty()
+            if (status !in setOf(301, 302, 303, 307, 308) || location.isBlank()) {
+                error("GitHub artifact download failed (HTTP $status).")
+            }
+        } finally {
+            apiConnection.disconnect()
+        }
+        val signedUrl = URL(location)
+        require(signedUrl.protocol == "https") { "GitHub returned a non-HTTPS artifact redirect." }
+        val downloadConnection = signedUrl.openConnection() as HttpURLConnection
+        downloadConnection.instanceFollowRedirects = true
+        downloadConnection.requestMethod = "GET"
+        downloadConnection.connectTimeout = 15_000
+        downloadConnection.readTimeout = 15 * 60_000
+        try {
+            val status = downloadConnection.responseCode
+            if (status != 200) error("Artifact storage download failed (HTTP $status).")
+            destination.parentFile?.let { check(it.exists() || it.mkdirs()) }
+            downloadConnection.inputStream.use { input ->
+                destination.outputStream().use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        if (copied > maxBytes) error("Artifact download exceeds the size limit.")
+                        output.write(buffer, 0, count)
+                    }
+                    output.flush()
+                }
+            }
+        } catch (failure: Exception) {
+            destination.delete()
+            throw failure
+        } finally {
+            downloadConnection.disconnect()
+        }
     }
 
     override suspend fun downloadArtifactZip(artifactId: Long): ByteArray = withContext(Dispatchers.IO) {
