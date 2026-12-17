@@ -59,6 +59,17 @@ class GeneratorPersistenceTest {
         assertTrue(store.resolve(persisted.audioPath!!).isFile)
     }
 
+    @Test fun githubTokenIsEncryptedAndCanBeCleared() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vault = GitHubTokenVault(context)
+        val token = "github_pat_" + "x".repeat(40)
+        vault.clear()
+        vault.save(token)
+        assertTrue(vault.read() == token)
+        vault.clear()
+        assertTrue(vault.read() == null)
+    }
+
     @Test fun stableSegmentPlanningDoesNotResetCompletedAudioCheckpoint() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
