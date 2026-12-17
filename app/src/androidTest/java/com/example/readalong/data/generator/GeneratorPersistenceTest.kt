@@ -231,6 +231,7 @@ class GeneratorPersistenceTest {
                 )
             )
             override suspend fun downloadArtifactZip(artifactId: Long) = zipBytes
+            override suspend fun deleteArtifact(artifactId: Long) { }
         }
         val runs = object : GeneratorWorkflowRunSource {
             override suspend fun recentRuns(limit: Int) = emptyList<GeneratorWorkflowRun>()
