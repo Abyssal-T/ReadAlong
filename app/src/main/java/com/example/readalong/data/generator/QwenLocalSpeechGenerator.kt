@@ -190,12 +190,7 @@ class QwenLocalSpeechGenerator(
     ): Int {
         val segments = repository.getChapterSegments(projectId, chapterId)
         require(segments.isNotEmpty()) { "Plan this chapter's segments before generating speech." }
-        val missingVoices = segments.filter { segment ->
-            !(segment.audioPath != null && audioStore.verifySegment(segment.id)) && segment.voiceProfileId == null
-        }
-        require(missingVoices.isEmpty()) {
-            "${missingVoices.size} chapter segments have no voice. Create a synthetic voice for the narrator and every attributed character, then re-plan."
-        }
+        requireReadyVoices(segments, "chapter")
         var completed = 0
         segments.forEachIndexed { index, segment ->
             generateSegment(segment.id)
@@ -214,12 +209,7 @@ class QwenLocalSpeechGenerator(
             compareBy<GeneratorSegmentEntity> { chapters[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
         )
         require(segments.isNotEmpty()) { "Plan speech segments for the analyzed chapters first." }
-        val missingVoices = segments.filter { segment ->
-            !(segment.audioPath != null && audioStore.verifySegment(segment.id)) && segment.voiceProfileId == null
-        }
-        require(missingVoices.isEmpty()) {
-            "${missingVoices.size} project segments have no voice. Create synthetic voices for the narrator and all attributed characters, then re-plan analyzed chapters."
-        }
+        requireReadyVoices(segments, "project")
         var completed = 0
         segments.forEach { segment ->
             generateSegment(segment.id)
@@ -227,6 +217,26 @@ class QwenLocalSpeechGenerator(
             onSegment(completed, segments.size, segment.id)
         }
         return completed
+    }
+
+    private suspend fun requireReadyVoices(segments: List<GeneratorSegmentEntity>, scope: String) {
+        val pending = segments.filterNot { segment ->
+            segment.audioPath != null && audioStore.verifySegment(segment.id)
+        }
+        val missing = pending.filter { it.voiceProfileId == null }
+        require(missing.isEmpty()) {
+            "${missing.size} $scope segments have no assigned voice. Create synthetic voices for the narrator and every attributed character, then re-plan."
+        }
+        val profileIds = pending.mapNotNull { it.voiceProfileId }.distinct()
+        val profiles = profileIds.associateWith { repository.getVoiceProfile(it) }
+        val notReady = profileIds.filter { id ->
+            val profile = profiles[id]
+            profile == null || profile.status != "ready" ||
+                profile.reusablePromptPath.isNullOrBlank() || profile.reusablePromptSha256.isNullOrBlank()
+        }
+        require(notReady.isEmpty()) {
+            "${notReady.size} assigned voice profiles are not ready. Finish synthetic voice creation for the narrator and every character before generating speech."
+        }
     }
 
     private fun requireAvailableMemory(minimumBytes: Long, modelLabel: String) {
