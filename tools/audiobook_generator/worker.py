@@ -5,15 +5,21 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import shutil
 import sys
+import tempfile
+import urllib.parse
+import urllib.request
+import zipfile
 from typing import Any
 
 from job_contract import JobContractError, MAX_PAYLOAD_BYTES, validate_payload
-from payload_crypto import PayloadCryptoError, decrypt_envelope
+from payload_crypto import PayloadCryptoError, decrypt_envelope, decrypt_asset_file
 from gemini_adapter import GeminiAnalysisError, GeminiChapterAnalyzer
+from m4b_assembler import M4BAssemblyError, assemble_m4b
 
-IMPLEMENTED_OPERATIONS = {"validate-project", "analyze-chapter"}
+IMPLEMENTED_OPERATIONS = {"validate-project", "analyze-chapter", "assemble-m4b"}
 
 
 def require_implemented_operation(operation: str) -> None:
@@ -21,6 +27,148 @@ def require_implemented_operation(operation: str) -> None:
         raise JobContractError(
             f"Operation {operation!r} is not connected to a worker yet; refusing to report a false success."
         )
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _safe_archive_path(root: Path, relative: str) -> Path:
+    candidate = PurePosixPath(relative)
+    if candidate.is_absolute() or not candidate.parts or any(part in ("", ".", "..") for part in candidate.parts):
+        raise JobContractError("Export archive contains an unsafe file path")
+    resolved_root = root.resolve()
+    resolved = (root.joinpath(*candidate.parts)).resolve()
+    if resolved_root not in resolved.parents:
+        raise JobContractError("Export archive path escaped its extraction folder")
+    return resolved
+
+
+def _download_release_chunk(url: str, destination: Path, expected_sha256: str, expected_bytes: int) -> None:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "github.com" or parsed.query or parsed.fragment:
+        raise JobContractError("Export archive chunk URL is not an approved GitHub release URL")
+    digest = hashlib.sha256()
+    received = 0
+    request = urllib.request.Request(url, headers={"User-Agent": "ReadAlong-Audiobook-Generator"})
+    with urllib.request.urlopen(request, timeout=900) as response, destination.open("ab") as output:
+        while True:
+            chunk = response.read(1024 * 1024)
+            if not chunk:
+                break
+            received += len(chunk)
+            if received > expected_bytes:
+                raise JobContractError("Export archive chunk exceeded its declared size")
+            digest.update(chunk)
+            output.write(chunk)
+    if received != expected_bytes or digest.hexdigest().lower() != expected_sha256.lower():
+        raise JobContractError("Export archive chunk size or checksum did not match the job manifest")
+
+
+def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    archive = payload.get("archive")
+    if not isinstance(archive, dict):
+        raise JobContractError("M4B export payload is missing its encrypted archive manifest")
+    expected_tag = "readalong-export-" + hashlib.sha256(args.job_id.encode("utf-8")).hexdigest()[:20]
+    if archive.get("release_tag") != expected_tag or archive.get("format") != "zip":
+        raise JobContractError("M4B export release tag or archive format is invalid")
+    if archive.get("encryption") != "AES-256-GCM" or archive.get("magic") != "RLA1":
+        raise JobContractError("M4B export encryption format is unsupported")
+    if archive.get("aad") != "readalong-audiobook-generator:asset:v1":
+        raise JobContractError("M4B export authentication context is invalid")
+    chunks = archive.get("chunks")
+    if not isinstance(chunks, list) or not chunks or len(chunks) > 32:
+        raise JobContractError("M4B export archive chunk list is invalid")
+    expected_total = int(archive.get("bytes", 0))
+    if expected_total <= 32 or expected_total > 8 * 1024 * 1024 * 1024:
+        raise JobContractError("M4B export archive size is outside the supported limit")
+
+    result_file = Path(args.result_file or Path(tempfile.gettempdir()) / "generator-export.json")
+    work_root = Path(tempfile.mkdtemp(prefix="readalong-m4b-"))
+    encrypted_path = work_root / "archive.enc"
+    zip_path = work_root / "archive.zip"
+    extract_root = work_root / "extracted"
+    extract_root.mkdir()
+    try:
+        total = 0
+        for chunk in chunks:
+            if not isinstance(chunk, dict):
+                raise JobContractError("M4B export chunk entry is invalid")
+            url = str(chunk.get("url", ""))
+            name = str(chunk.get("name", ""))
+            expected_bytes = int(chunk.get("bytes", 0))
+            expected_sha = str(chunk.get("sha256", ""))
+            if not name.startswith("archive-") or not name.endswith(".enc") or expected_bytes <= 0 or len(expected_sha) != 64:
+                raise JobContractError("M4B export chunk metadata is invalid")
+            parsed = urllib.parse.urlsplit(url)
+            expected_prefix = f"/Abyssal-T/ReadAlong/releases/download/{expected_tag}/"
+            if parsed.path != expected_prefix + name:
+                raise JobContractError("M4B export chunk URL does not match the temporary release")
+            _download_release_chunk(url, encrypted_path, expected_sha, expected_bytes)
+            total += expected_bytes
+        if total != expected_total or encrypted_path.stat().st_size != expected_total:
+            raise JobContractError("M4B export archive total size does not match its manifest")
+
+        key = os.environ.get("GENERATOR_PAYLOAD_KEY_B64", "")
+        decrypt_asset_file(encrypted_path, zip_path, key, str(archive.get("sha256", "")))
+        with zipfile.ZipFile(zip_path, "r") as bundle:
+            if "manifest.json" not in bundle.namelist():
+                raise JobContractError("M4B export ZIP is missing its manifest")
+            for info in bundle.infolist():
+                if info.is_dir():
+                    continue
+                target = _safe_archive_path(extract_root, info.filename)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with bundle.open(info, "r") as source, target.open("wb") as output:
+                    shutil.copyfileobj(source, output, length=1024 * 1024)
+
+        manifest = json.loads((extract_root / "manifest.json").read_text(encoding="utf-8"))
+        if manifest.get("schema_version") != 1 or manifest.get("project_id") != args.project_id:
+            raise JobContractError("M4B export archive manifest identity does not match the job")
+        metadata = manifest.get("metadata")
+        manifest_segments = manifest.get("segments")
+        if not isinstance(metadata, dict) or not isinstance(manifest_segments, list) or not manifest_segments:
+            raise JobContractError("M4B export manifest is missing metadata or audio segments")
+        if len(manifest_segments) != int(archive.get("segment_count", -1)):
+            raise JobContractError("M4B export segment count does not match its archive metadata")
+
+        segments: list[dict[str, Any]] = []
+        for item in manifest_segments:
+            if not isinstance(item, dict):
+                raise JobContractError("M4B export segment manifest entry is invalid")
+            path = _safe_archive_path(extract_root, str(item.get("path", "")))
+            expected_sha = str(item.get("sha256", ""))
+            if not path.is_file() or len(expected_sha) != 64 or _sha256_file(path).lower() != expected_sha.lower():
+                raise JobContractError("M4B export audio segment failed checksum verification")
+            segments.append({
+                "path": str(path),
+                "sha256": expected_sha,
+                "chapter_id": str(item["chapter_id"]),
+                "chapter_title": str(item["chapter_title"]),
+                "chapter_ordinal": int(item["chapter_ordinal"]),
+                "segment_ordinal": int(item["segment_ordinal"]),
+            })
+
+        result_file.parent.mkdir(parents=True, exist_ok=True)
+        output_path = result_file.with_name("audiobook.m4b")
+        assembly = assemble_m4b(segments, {str(k): str(v) for k, v in metadata.items()}, output_path)
+        result = {
+            "status": "success",
+            "operation": "assemble-m4b",
+            "project_id": args.project_id,
+            "job_id": args.job_id,
+            "export": assembly,
+        }
+        result_file.write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
+        return result
+    except (OSError, ValueError, zipfile.BadZipFile, M4BAssemblyError, PayloadCryptoError) as exc:
+        raise JobContractError(f"M4B export failed validation or assembly: {exc}") from exc
+    finally:
+        shutil.rmtree(work_root, ignore_errors=True)
 
 
 def main() -> int:
@@ -79,6 +227,11 @@ def main() -> int:
             "dialogue_count": len(analysis["dialogue"]),
         }
 
+    elif args.operation == "assemble-m4b":
+        if not args.result_file:
+            raise JobContractError("assemble-m4b requires --result-file")
+        result_summary = _assemble_export(payload, args)
+
     # Never print decrypted text, signed URLs, keys, or provider data.
     print(json.dumps({
         "valid": True,
@@ -96,6 +249,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (JobContractError, PayloadCryptoError, GeminiAnalysisError) as exc:
+    except (JobContractError, PayloadCryptoError, GeminiAnalysisError, M4BAssemblyError) as exc:
         print(f"Job payload rejected: {exc}", file=sys.stderr)
         raise SystemExit(2)
