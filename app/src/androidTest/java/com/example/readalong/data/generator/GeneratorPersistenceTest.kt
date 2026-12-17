@@ -203,7 +203,11 @@ class GeneratorPersistenceTest {
             projectId, chapter.id, "chapter-1-segment-1", 0,
             "The quick brown fox jumps.", null, null,
         )
-        repository.markSegmentAudioReady(segment.id, "segments/test.wav", "a".repeat(64))
+        val audioStore = GeneratorAudioStore(context, db)
+        val audioBytes = "verified-generated-audio".toByteArray()
+        val audioSha = MessageDigest.getInstance("SHA-256").digest(audioBytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        audioStore.commitSegmentAudio(segment.id, audioBytes, audioSha)
         val transcriptText = "The quick brown fox jumps."
         val words = listOf(
             TranscriptWord("The", 0L, 170L, 0.99f),
@@ -227,9 +231,8 @@ class GeneratorPersistenceTest {
                 )
             )
         }
-        val summary = GeneratorSegmentAligner(engine, repository).alignAndSave(
+        val summary = GeneratorSegmentAligner(engine, repository, audioStore).alignAndSave(
             segmentId = segment.id,
-            audioUri = "file:///private/generated.wav",
             durationMs = 1_500L,
         )
         val saved = repository.getSegment(segment.id)!!
