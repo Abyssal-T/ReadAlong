@@ -353,6 +353,14 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     TextButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Abyssal-T/ReadAlong/settings/secrets/actions")))
                     }) { Text("Open repository Actions secrets") }
+                    Text(
+                        "Chapter analysis uses Gemini. Creating an API key in Google AI Studio can be done in your phone browser; free-tier quotas apply. Add the key as GEMINI_API_KEY in the repository Actions secrets.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/api-keys")))
+                    }) { Text("Get Gemini API key") }
                 }
             }
 
