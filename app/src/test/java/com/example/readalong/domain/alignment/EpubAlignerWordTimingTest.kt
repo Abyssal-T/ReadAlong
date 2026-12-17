@@ -22,6 +22,8 @@ class EpubAlignerWordTimingTest {
             segments = listOf(
                 TranscriptSegment(
                     id = "generated-segment-1",
+                    bookId = "generated-book",
+                    chapterId = "generated-chapter",
                     text = text,
                     startMs = 0L,
                     endMs = 1_500L,
