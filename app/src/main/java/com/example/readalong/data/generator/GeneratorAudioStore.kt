@@ -81,6 +81,10 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
         val expected = segment.audioSha256 ?: return@withContext false
         val file = resolve(path)
         if (!file.isFile) return@withContext false
+        sha256(file).equals(expected, ignoreCase = true)
+    }
+
+    private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -90,6 +94,6 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
                 digest.update(buffer, 0, count)
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }.equals(expected, ignoreCase = true)
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 }
