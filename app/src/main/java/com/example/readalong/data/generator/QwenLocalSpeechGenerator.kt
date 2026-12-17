@@ -1,6 +1,7 @@
 package com.example.readalong.data.generator
 
 import android.content.Context
+import android.app.ActivityManager
 import com.qwen.tts.studio.engine.QwenEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -24,7 +25,8 @@ class QwenLocalSpeechGenerator(
     private val voiceAssets: GeneratorVoiceAssetStore,
     private val audioStore: GeneratorAudioStore,
 ) : AutoCloseable {
-    private val modelStore = QwenModelStore(File(context.filesDir, "qwen3-tts-models"))
+    private val appContext = context.applicationContext
+    private val modelStore = QwenModelStore(File(appContext.filesDir, "qwen3-tts-models"))
     private val operationMutex = Mutex()
     private var engine: QwenEngine? = null
     private var loadedTalker: String? = null
@@ -58,6 +60,7 @@ class QwenLocalSpeechGenerator(
                 require(castMember.projectId == project.id) { "Cast member belongs to another project." }
             }
             modelStore.downloadVoiceDesign(onProgress)
+            requireAvailableMemory(4_500L * 1024L * 1024L, "VoiceDesign")
             val fingerprint = sha256("$projectId|$castMemberId|$designPrompt|$sampleText|$VOICE_DESIGN_MODEL")
             val profileId = "qwen-${fingerprint.take(32)}"
             val now = System.currentTimeMillis()
@@ -128,6 +131,7 @@ class QwenLocalSpeechGenerator(
             val referenceSha = profile.referenceAudioSha256 ?: error("Voice profile reference checksum is missing.")
             require(voiceAssets.verify(referencePath, referenceSha)) { "Voice reference failed checksum verification." }
             modelStore.downloadBase()
+            requireAvailableMemory(2_000L * 1024L * 1024L, "Base speech")
             val native = engineFor(modelStore.baseTalker.name)
             val reference = voiceAssets.resolve(referencePath)
             native.setProgressCallback(onProgress)
@@ -166,6 +170,15 @@ class QwenLocalSpeechGenerator(
             onSegment(completed, segments.size, segment.id)
         }
         return completed
+    }
+
+    private fun requireAvailableMemory(minimumBytes: Long, modelLabel: String) {
+        val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        require(memory.availMem >= minimumBytes) {
+            "$modelLabel needs about ${minimumBytes / (1024L * 1024L)} MB of free RAM. Close other apps and try again."
+        }
     }
 
     private fun engineFor(talkerName: String): QwenEngine {
