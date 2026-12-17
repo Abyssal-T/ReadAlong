@@ -3,6 +3,8 @@ package com.example.readalong.data.generator
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
 import java.util.zip.ZipInputStream
 
 /** Reconciles locally checkpointed jobs with temporary GitHub Actions run state. */
@@ -70,6 +72,90 @@ class GeneratorJobMonitor(
         }
     }
 
+
+    suspend fun downloadM4BExport(
+        jobId: String,
+        destinationZip: File,
+        exportStore: GeneratorM4BExportStore,
+    ): GeneratorExportEntity {
+        val artifactSource = artifacts ?: error("GitHub artifact downloads are not configured.")
+        val job = repository.getJob(jobId) ?: error("Unknown generator job.")
+        require(job.operation == "assemble-m4b") { "This job is not an M4B export." }
+        require(job.status == "succeeded") { "The M4B assembly job has not completed successfully." }
+        val runId = job.remoteRunId ?: error("The completed export job has no linked GitHub run.")
+        val artifactName = "generator-export-$jobId"
+        val artifact = artifactSource.listArtifacts(runId).firstOrNull { it.name == artifactName }
+            ?: error("M4B export artifact is not available yet.")
+        require(!artifact.expired) { "M4B export artifact has expired; submit the export job again." }
+        require(artifact.sizeBytes in 1..MAX_EXPORT_ARTIFACT_BYTES) { "M4B export artifact exceeds the supported size." }
+
+        val workDir = File(destinationZip.parentFile ?: destinationZip.absoluteFile.parentFile, "export-$jobId")
+        check(workDir.exists() || workDir.mkdirs()) { "Could not create temporary export folder." }
+        val m4bFile = File(workDir, "audiobook.m4b")
+        val resultFile = File(workDir, "generator-result.json")
+        try {
+            artifactSource.downloadArtifactZipToFile(artifact.id, destinationZip, MAX_EXPORT_ARTIFACT_BYTES)
+            var foundM4b = false
+            var foundResult = false
+            ZipInputStream(FileInputStream(destinationZip)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val baseName = entry.name.substringAfterLast('/')
+                    when (baseName) {
+                        "audiobook.m4b" -> {
+                            check(!foundM4b) { "Artifact contains multiple M4B files." }
+                            copyZipEntry(zip, m4bFile, MAX_M4B_BYTES)
+                            foundM4b = true
+                        }
+                        "generator-result.json" -> {
+                            check(!foundResult) { "Artifact contains multiple export result files." }
+                            copyZipEntry(zip, resultFile, MAX_RESULT_BYTES.toLong())
+                            foundResult = true
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+            require(foundM4b && foundResult) { "M4B artifact is missing its audio file or verification manifest." }
+            val result = JSONObject(resultFile.readText(Charsets.UTF_8))
+            require(result.optString("operation") == "assemble-m4b" &&
+                result.optString("job_id") == jobId &&
+                result.optString("project_id") == job.projectId
+            ) { "M4B result manifest does not match the local export job." }
+            val export = result.optJSONObject("export") ?: error("M4B result manifest is missing export metadata.")
+            val sha = export.optString("sha256")
+            val bytes = export.optLong("bytes")
+            val durationMs = export.optLong("duration_ms")
+            val chapterCount = export.optInt("chapter_count")
+            require(sha.matches(Regex("[a-fA-F0-9]{64}")) && bytes > 0 && durationMs > 0 && chapterCount > 0) {
+                "M4B result manifest contains invalid verification metadata."
+            }
+            require(m4bFile.length() == bytes) { "Downloaded M4B size does not match its verification manifest." }
+            val saved = exportStore.commitExport(job.projectId, m4bFile, sha, durationMs, chapterCount)
+            repository.recordJobResult(jobId, "result_saved")
+            runCatching { artifactSource.deleteArtifact(artifact.id) }
+            return saved
+        } finally {
+            destinationZip.delete()
+            workDir.deleteRecursively()
+        }
+    }
+
+    private fun copyZipEntry(zip: ZipInputStream, destination: File, maxBytes: Long) {
+        destination.outputStream().use { output ->
+            val buffer = ByteArray(256 * 1024)
+            var copied = 0L
+            while (true) {
+                val count = zip.read(buffer)
+                if (count < 0) break
+                copied += count
+                require(copied <= maxBytes) { "M4B artifact entry exceeds its size limit." }
+                output.write(buffer, 0, count)
+            }
+            output.flush()
+        }
+    }
+
     suspend fun sync(projectId: String): List<GeneratorJobEntity> {
         val jobs = repository.getJobs(projectId)
         if (jobs.isEmpty()) return emptyList()
@@ -103,6 +189,8 @@ class GeneratorJobMonitor(
         private const val RESULT_FILE_NAME = "generator-result.json"
         private const val MAX_RESULT_BYTES = 2 * 1024 * 1024
         private const val MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
+        private const val MAX_EXPORT_ARTIFACT_BYTES = 4L * 1024L * 1024L * 1024L
+        private const val MAX_M4B_BYTES = 3L * 1024L * 1024L * 1024L
         private val CHAPTER_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
     }
 }
