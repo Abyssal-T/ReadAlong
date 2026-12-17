@@ -2,6 +2,7 @@ package com.example.readalong.data.generator
 
 import androidx.room.withTransaction
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -98,6 +99,38 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     suspend fun saveCastMember(member: GeneratorCastEntity) = database.withTransaction {
         require(dao.project(member.projectId) != null) { "Unknown project" }
         dao.putCastMember(member)
+    }
+
+    suspend fun ensureProvisionalCastMember(
+        projectId: String,
+        canonicalName: String,
+        evidence: String = "",
+    ): GeneratorCastEntity = database.withTransaction {
+        require(dao.project(projectId) != null) { "Unknown project" }
+        val displayName = canonicalName.trim().take(200)
+        require(displayName.isNotBlank()) { "A provisional speaker needs a name." }
+        val normalized = Normalizer.normalize(displayName, Normalizer.Form.NFKC)
+            .lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+        require(normalized.isNotBlank()) { "The provisional speaker name has no usable characters." }
+        val id = stableId("$projectId:provisional:$normalized")
+        dao.castMember(id)?.let { return@withTransaction it }
+        val now = System.currentTimeMillis()
+        val member = GeneratorCastEntity(
+            id = id,
+            projectId = projectId,
+            displayName = displayName,
+            identityKind = "provisional",
+            genderPresentation = "neutral",
+            voiceProfileId = null,
+            notes = evidence.take(2_000),
+            createdAt = now,
+            updatedAt = now,
+        )
+        dao.putCastMember(member)
+        event(projectId, "provisional_speaker_created", "Added provisional speaker $displayName.")
+        dao.castMember(id) ?: error("Could not persist provisional speaker.")
     }
 
     suspend fun saveVoiceProfile(profile: GeneratorVoiceProfileEntity) = database.withTransaction {
