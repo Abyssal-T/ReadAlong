@@ -21,6 +21,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
     suspend fun getProject(projectId: String) = dao.project(projectId)
     suspend fun getSegment(segmentId: String) = dao.segment(segmentId)
+    suspend fun getSegments(projectId: String) = dao.segments(projectId)
+    suspend fun getChapterSegments(projectId: String, chapterId: String) = dao.segmentsForChapter(projectId, chapterId)
 
     suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String) = database.withTransaction {
         val segment = dao.segment(segmentId) ?: error("Unknown generator segment.")
@@ -388,7 +390,17 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(stableKey.isNotBlank() && sourceText.isNotBlank())
         require(dao.project(projectId) != null) { "Unknown project" }
         val existing = dao.segmentByStableKey(projectId, stableKey)
-        if (existing != null) return@withTransaction existing
+        if (existing != null) {
+            if (existing.audioPath == null &&
+                (existing.speakerId != speakerId || existing.voiceProfileId != voiceProfileId)
+            ) {
+                check(dao.updateSegmentVoiceAssignment(
+                    existing.id, speakerId, voiceProfileId, System.currentTimeMillis()
+                ) == 1) { "Could not update the planned segment voice assignment." }
+                return@withTransaction dao.segment(existing.id) ?: existing
+            }
+            return@withTransaction existing
+        }
         val id = stableId("$projectId:$stableKey")
         val now = System.currentTimeMillis()
         val planned = GeneratorSegmentEntity(
