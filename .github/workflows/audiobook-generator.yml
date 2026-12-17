@@ -1,6 +1,10 @@
 name: Audiobook generator
 run-name: Audiobook ${{ inputs.project_id || 'CI' }} / ${{ inputs.job_id || github.sha }}
 
+concurrency:
+  group: audiobook-generator-${{ github.ref }}-${{ github.event_name == 'push' && 'ci' || inputs.job_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 on:
   push:
     branches:
