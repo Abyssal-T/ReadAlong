@@ -50,6 +50,7 @@ interface ImportedEpubDao {
     @Query("SELECT MAX(b.ordinal) FROM imported_epub_blocks b INNER JOIN imported_epubs e ON e.bookId = b.bookId AND e.editionId = b.editionId WHERE b.bookId = :bookId AND b.startMs >= 0")
     suspend fun lastMapped(bookId: String): Int?
     @Query("DELETE FROM imported_epub_blocks WHERE bookId = :bookId AND editionId != :editionId") suspend fun prune(bookId: String, editionId: String)
+    @Query("DELETE FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId") suspend fun clearEditionBlocks(bookId: String, editionId: String)
     @Query("DELETE FROM imported_epub_blocks WHERE bookId = :bookId") suspend fun clearBlocks(bookId: String)
     @Query("DELETE FROM imported_epubs WHERE bookId = :bookId") suspend fun remove(bookId: String)
     @Query("UPDATE imported_epub_blocks SET anchorsJson = '[]', startMs = -1, endMs = -1, confidence = 0, automaticAnchorsJson = '[]', automaticConfidence = 0, manualStartMs = -1, manualEndMs = -1 WHERE bookId = :bookId")
