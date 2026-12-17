@@ -16,6 +16,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     fun observeProjects(): Flow<List<GeneratorProjectEntity>> = dao.observeProjects()
     fun observeChapters(projectId: String) = dao.observeChapters(projectId)
     fun observeCast(projectId: String) = dao.observeCast(projectId)
+    suspend fun getCastMember(castMemberId: String) = dao.castMember(castMemberId)
     fun observeVoices(projectId: String) = dao.observeVoiceProfiles(projectId)
     fun observeSegments(projectId: String) = dao.observeSegments(projectId)
     fun observeJobs(projectId: String) = dao.observeJobs(projectId)
