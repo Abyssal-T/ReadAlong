@@ -134,8 +134,10 @@ class GeneratorJobMonitor(
             val expectedChapters = repository.getChapters(job.projectId).size
             require(chapterCount == expectedChapters) { "Downloaded M4B chapter count does not match the phone's indexed EPUB." }
             val saved = exportStore.commitExport(job.projectId, m4bFile, sha, durationMs, chapterCount)
-            repository.recordJobResult(jobId, "result_saved")
-            runCatching { artifactSource.deleteArtifact(artifact.id) }
+            withContext(NonCancellable) {
+                runCatching { repository.recordJobResult(jobId, "result_saved") }
+                runCatching { artifactSource.deleteArtifact(artifact.id) }
+            }
             return saved
         } finally {
             destinationZip.delete()
