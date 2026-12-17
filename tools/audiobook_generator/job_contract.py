@@ -14,7 +14,7 @@ from typing import Any
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 OPERATIONS = {"validate-project", "analyze-chapter", "design-voice", "generate-segment", "align-segment", "assemble-m4b"}
 MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
-MAX_TEXT_CHARS = 20_000
+MAX_TEXT_CHARS = 4_000
 
 
 class JobContractError(ValueError):
@@ -56,7 +56,7 @@ def validate_payload(payload: Any, expected_project_id: str,
             raise JobContractError("Invalid segment_id")
         text = segment.get("text")
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT_CHARS:
-            raise JobContractError("Segment text must be non-empty and at most 20,000 characters")
+            raise JobContractError("Segment text must be non-empty and at most 4,000 characters")
         if not ID_RE.fullmatch(str(segment.get("voice_profile_id", ""))):
             raise JobContractError("Invalid voice_profile_id")
     return payload
