@@ -424,7 +424,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         },
                                                     )
                                                     castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
-                                                    message = "Created and saved an original synthetic voice for ${castMember.displayName}."
+                                                    qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
+                                                    message = "Created an original synthetic voice and reusable Qwen prompt for ${castMember.displayName}."
                                                 } catch (failure: Exception) {
                                                     message = failure.message ?: "Could not create the character voice."
                                                 } finally {
