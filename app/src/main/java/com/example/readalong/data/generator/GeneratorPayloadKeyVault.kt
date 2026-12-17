@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -17,6 +18,8 @@ class GeneratorPayloadKeyVault(context: Context) {
     private val preferences = context.getSharedPreferences("generator_payload_key", Context.MODE_PRIVATE)
     private val alias = "readalong.generator.payload-key.v1"
     private val lock = Any()
+
+    fun generateBase64Key(): String = Base64.encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) }, Base64.NO_WRAP)
 
     suspend fun save(base64Key: String) = withContext(Dispatchers.IO) {
         val decoded = try { Base64.decode(base64Key, Base64.DEFAULT) } catch (_: IllegalArgumentException) {
