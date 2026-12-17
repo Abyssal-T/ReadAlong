@@ -65,6 +65,12 @@ interface GeneratorDao {
     @Query("UPDATE generator_voice_profiles SET referenceAudioPath = :referencePath, referenceAudioSha256 = :referenceSha, reusablePromptPath = :promptPath, reusablePromptSha256 = :promptSha, status = :status, updatedAt = :updatedAt WHERE id = :profileId")
     suspend fun updateVoiceProfileAssets(profileId: String, referencePath: String, referenceSha: String, promptPath: String, promptSha: String, status: String, updatedAt: Long): Int
 
+    @Query("UPDATE generator_voice_profiles SET referenceAudioPath = :referencePath, referenceAudioSha256 = :referenceSha, reusablePromptPath = NULL, reusablePromptSha256 = NULL, status = 'ready', updatedAt = :updatedAt WHERE id = :profileId")
+    suspend fun updateVoiceProfileReferenceOnly(profileId: String, referencePath: String, referenceSha: String, updatedAt: Long): Int
+
+    @Query("UPDATE generator_voice_profiles SET status = :status, updatedAt = :updatedAt WHERE id = :profileId")
+    suspend fun updateVoiceProfileStatus(profileId: String, status: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM generator_voice_profiles WHERE projectId = :projectId ORDER BY createdAt")
     fun observeVoiceProfiles(projectId: String): Flow<List<GeneratorVoiceProfileEntity>>
 
