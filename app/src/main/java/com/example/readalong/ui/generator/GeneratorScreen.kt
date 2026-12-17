@@ -57,9 +57,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var tokenSaved by remember { mutableStateOf(false) }
     var payloadKey by remember { mutableStateOf("") }
     var payloadKeySaved by remember { mutableStateOf(false) }
-    var brokerEndpoint by remember { mutableStateOf("") }
-    var brokerToken by remember { mutableStateOf("") }
-    var brokerSaved by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
@@ -78,9 +75,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
         payloadKeySaved = app.generatorPayloadKeyVault.read() != null
-        val broker = app.generatorTransferBrokerVault.read()
-        brokerEndpoint = broker?.endpoint.orEmpty()
-        brokerSaved = broker != null
         if (tokenSaved) runs = runCatching { app.generatorGitHubActions.recentRuns(10) }.getOrDefault(emptyList())
     }
 
@@ -221,7 +215,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("GitHub connection", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (tokenSaved) "A token is encrypted on this device." else "Create a fine-grained GitHub token for this repository with Actions: write permission.",
+                        if (tokenSaved) "A GitHub token is encrypted on this device." else "Create a fine-grained token for this repository with Actions: read/write and Contents: read/write permissions.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     OutlinedTextField(
@@ -283,59 +277,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Encrypted job transfer", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = brokerEndpoint,
-                onValueChange = { brokerEndpoint = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Transfer broker HTTPS endpoint") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            )
-            OutlinedTextField(
-                value = brokerToken,
-                onValueChange = { brokerToken = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Transfer broker API token") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = brokerEndpoint.isNotBlank() && brokerToken.isNotBlank() && !loading,
-                    onClick = {
-                        scope.launch {
-                            loading = true
-                            try {
-                                app.generatorTransferBrokerVault.save(brokerEndpoint, brokerToken)
-                                brokerToken = ""
-                                brokerSaved = true
-                                message = "Transfer broker credentials saved in Android Keystore."
-                            } catch (failure: Exception) {
-                                message = failure.message ?: "Could not save transfer broker."
-                            } finally { loading = false }
-                        }
-                    },
-                ) { Text("Save broker") }
-                OutlinedButton(
-                    enabled = brokerSaved && !loading,
-                    onClick = {
-                        scope.launch {
-                            app.generatorTransferBrokerVault.clear()
-                            brokerEndpoint = ""
-                            brokerToken = ""
-                            brokerSaved = false
-                            message = "Transfer broker credentials cleared."
-                        }
-                    },
-                ) { Text("Clear") }
-            }
-            Text(
-                "Deploy the Cloudflare Worker template in tools/audiobook_generator/transfer_broker. Use the same broker token as the Worker BROKER_API_TOKEN secret and the repository Actions secret GENERATOR_TRANSFER_BROKER_TOKEN. Enter the Worker HTTPS URL and token here. Payloads are encrypted before upload and expire after six hours.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                    Text("Encrypted GitHub job transfer", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "No separate storage account is needed. The phone encrypts job data with AES-256-GCM and stages only ciphertext in a temporary GitHub branch. GitHub Actions downloads it and removes that branch when the job finishes.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     Text(
                         if (payloadKeySaved) "An AES-256 payload key is encrypted on this device."
                         else "Generate a shared AES-256 key. The phone encrypts each job before upload; GitHub Actions decrypts it only after download.",
@@ -363,7 +309,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", normalized))
                                             payloadKey = ""
                                             payloadKeySaved = true
-                                            message = "Payload key saved encrypted and copied. Add the copied value to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
+                                            message = "Payload key saved encrypted and copied. Add it to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
                                         }
                                         .onFailure { message = it.message ?: "Could not save the payload key." }
                                 }
@@ -379,7 +325,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         payloadKeySaved = true
                                         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                                             .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", generated))
-                                        message = "Random AES-256 key saved and copied. Add the copied value to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
+                                        message = "Random AES-256 key saved and copied. Add it to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
                                     } catch (failure: Exception) {
                                         message = failure.message ?: "Could not create the payload key."
                                     }
@@ -540,7 +486,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 }
                             }
                             Button(
-                                enabled = tokenSaved && payloadKeySaved && brokerSaved && !loading,
+                                enabled = tokenSaved && payloadKeySaved && !loading,
                                 onClick = {
                                     loading = true
                                     scope.launch {
