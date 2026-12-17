@@ -22,7 +22,11 @@ data class GeneratorWorkflowRun(
  * Narrow GitHub Actions REST client. It accepts only metadata; job bytes must first be
  * encrypted and uploaded to a short-lived transfer URL by the separate transport adapter.
  */
-interface GeneratorActionsClient {
+interface GeneratorWorkflowRunSource {
+    suspend fun recentRuns(limit: Int): List<GeneratorWorkflowRun>
+}
+
+interface GeneratorActionsClient : GeneratorWorkflowRunSource {
     suspend fun dispatch(
         projectId: String,
         jobId: String,
