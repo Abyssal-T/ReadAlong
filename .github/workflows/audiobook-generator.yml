@@ -8,6 +8,10 @@ on:
       - '.github/workflows/audiobook-generator.yml'
       - 'tools/audiobook_generator/**'
       - 'docs/full-cast-generator/**'
+      - 'app/src/main/java/com/example/readalong/data/generator/**'
+      - 'app/src/main/java/com/example/readalong/ReadAlongApplication.kt'
+      - 'app/build.gradle.kts'
+      - 'gradle/**'
   workflow_dispatch:
     inputs:
       project_id:
@@ -99,3 +103,37 @@ jobs:
             echo ""
             echo "This first-stage workflow validates the job contract. Provider execution is not enabled yet."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  android-build:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile GitHub debug APK
+        run: ./gradlew --no-configuration-cache assembleGithubDebug
+
+      - name: Preserve compile outputs for inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-generator-android-build
+          path: |
+            app/build/outputs/apk/github/debug/*.apk
+            app/build/reports/
+          if-no-files-found: warn
+          retention-days: 7
