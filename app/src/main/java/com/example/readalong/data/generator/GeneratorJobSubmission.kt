@@ -1,6 +1,7 @@
 package com.example.readalong.data.generator
 
 import org.json.JSONObject
+import kotlinx.coroutines.CancellationException
 
 data class GeneratorUploadTarget(
     val uploadUrl: String,
@@ -29,6 +30,11 @@ class GeneratorJobSubmission(
         plaintextPayloadJson: String,
         target: GeneratorUploadTarget,
     ): GeneratorSubmissionResult {
+        require(job.projectId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid project ID." }
+        require(job.id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid job ID." }
+        require(job.operation in setOf("validate-project", "analyze-chapter", "design-voice", "generate-segment", "align-segment", "assemble-m4b")) {
+            "Unsupported generator job operation."
+        }
         val payload = try {
             JSONObject(plaintextPayloadJson)
         } catch (_: Exception) {
@@ -66,6 +72,8 @@ class GeneratorJobSubmission(
             repository.recordJobResult(job.id, "awaiting_result")
             val current = repository.getJob(job.id) ?: existing
             GeneratorSubmissionResult(current, staged, alreadySubmitted = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             runCatching {
                 repository.recordJobResult(
