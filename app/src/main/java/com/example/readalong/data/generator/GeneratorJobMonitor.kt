@@ -31,7 +31,7 @@ class GeneratorJobMonitor(
         val archive = artifactSource.downloadArtifactZip(artifact.id)
         require(archive.size <= MAX_ARTIFACT_BYTES) { "Gemini result archive exceeds the size limit." }
         val resultBytes = extractResultJson(archive)
-        val resultJson = resultBytes.toString(Charsets.UTF_8)
+        val resultJson = String(resultBytes, Charsets.UTF_8)
         val result = JSONObject(resultJson)
         val chapterId = result.optString("chapter_id")
         require(chapterId.matches(CHAPTER_ID_PATTERN)) { "Gemini result has an invalid chapter ID." }
