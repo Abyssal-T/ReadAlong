@@ -170,14 +170,18 @@ def assemble_m4b(
             ])
         metadata_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-        _run([
-            ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "concat", "-safe", "0", "-i", str(concat_file),
-            "-i", str(metadata_file),
-            "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
-            "-c:a", "aac", "-b:a", bitrate, "-movflags", "+faststart",
-            "-f", "ipod", str(temporary_output),
-        ], timeout=1800)
+        try:
+            _run([
+                ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "concat", "-safe", "0", "-i", str(concat_file),
+                "-i", str(metadata_file),
+                "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
+                "-c:a", "aac", "-b:a", bitrate, "-movflags", "+faststart",
+                "-f", "ipod", str(temporary_output),
+            ], timeout=1800)
+        except Exception:
+            temporary_output.unlink(missing_ok=True)
+            raise
 
     if not temporary_output.is_file() or temporary_output.stat().st_size == 0:
         raise M4BAssemblyError("M4B assembly did not produce an output file.")
