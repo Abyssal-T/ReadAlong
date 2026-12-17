@@ -4,7 +4,7 @@ This directory contains the first worker-side contract layer. It does **not** sy
 
 ## Encrypted transfer
 
-The Android app serializes a bounded JSON job payload, encrypts it with AES-256-GCM, then uploads the envelope to a broker-provided pre-signed HTTPS PUT URL. The broker must also provide a separate, short-lived HTTPS GET URL for the GitHub runner.
+The Android app's `GeneratorJobSubmission` coordinator validates job identity, persists the local job checkpoint, encrypts a bounded JSON payload with AES-256-GCM, uploads the envelope to a broker-provided pre-signed HTTPS PUT URL, then dispatches only metadata to GitHub Actions. Duplicate submissions for an already submitted job are suppressed. The broker must also provide a separate, short-lived HTTPS GET URL for the GitHub runner.
 
 - Plaintext JSON limit: 2 MiB.
 - Encrypted envelope limit: 3 MiB.
