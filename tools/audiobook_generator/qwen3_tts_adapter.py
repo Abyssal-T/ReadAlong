@@ -16,6 +16,7 @@ MAX_SEGMENT_CHARS = 20_000
 MAX_VOICE_DESCRIPTION_CHARS = 500
 MIN_PREVIEW_CHARS = 15
 MAX_PREVIEW_CHARS = 200
+SUPPORTED_LANGUAGES = {"Chinese", "English", "Japanese", "Korean", "German", "French", "Russian", "Portuguese", "Spanish", "Italian"}
 
 
 class Qwen3TTSError(RuntimeError):
@@ -27,15 +28,15 @@ def validate_voice_design_inputs(voice_description: str, preview_text: str, lang
         raise Qwen3TTSError("Voice description must contain 1–500 characters.")
     if not MIN_PREVIEW_CHARS <= len(preview_text.strip()) <= MAX_PREVIEW_CHARS:
         raise Qwen3TTSError("Synthetic reference text must contain 15–200 characters.")
-    if not language.strip() or len(language) > 64:
-        raise Qwen3TTSError("A valid synthesis language is required.")
+    if language not in SUPPORTED_LANGUAGES:
+        raise Qwen3TTSError("Unsupported Qwen3-TTS language.")
 
 
 def validate_segment_text(text: str, language: str) -> None:
     if not text.strip() or len(text) > MAX_SEGMENT_CHARS:
         raise Qwen3TTSError("Speech segment must contain 1–20,000 characters.")
-    if not language.strip() or len(language) > 64:
-        raise Qwen3TTSError("A valid synthesis language is required.")
+    if language not in SUPPORTED_LANGUAGES:
+        raise Qwen3TTSError("Unsupported Qwen3-TTS language.")
 
 
 class Qwen3TTSAdapter:
@@ -118,10 +119,17 @@ class Qwen3TTSAdapter:
                 x_vector_only_mode=False,
             )
             # Store only tensor/primitive dictionaries; load with weights_only=True later.
+            serialized_items = []
+            for item in prompt_items:
+                item_data = asdict(item)
+                for name, value in item_data.items():
+                    if self._torch.is_tensor(value):
+                        item_data[name] = value.detach().cpu()
+                serialized_items.append(item_data)
             prompt_data = {
                 "schema_version": 1,
                 "model": BASE_MODEL,
-                "items": [asdict(item) for item in prompt_items],
+                "items": serialized_items,
             }
             self._torch.save(prompt_data, saved_prompt_path)
         except Exception as exc:
