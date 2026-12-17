@@ -6,6 +6,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class EpubParserTest {
     @Test fun privateReferenceWhenProvidedPreservesMusicalGlyphsWithoutBundlingItsText() {
@@ -31,6 +32,23 @@ class EpubParserTest {
         ZipOutputStream(file.outputStream()).use { zip -> files.forEach { (path, text) -> zip.putNextEntry(ZipEntry(path)); zip.write(binary[path] ?: text.toByteArray()); zip.closeEntry() } }
         return file
     }
+    @Test fun streamingParserEmitsBoundedOrderedBatchesAndReturnsNavigationMetadata() = runBlocking {
+        val paragraphs = (1..450).joinToString("") { "<p id='p$it'>Paragraph $it keeps its original reading order.</p>" }
+        val file = fixture(mapOf(
+            "OPS/package.opf" to "<package><metadata><title>Streaming fixture</title></metadata><manifest><item id='first' href='first.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='first'/></spine></package>",
+            "OPS/first.xhtml" to "<html><body>$paragraphs</body></html>"))
+        try {
+            val batches = mutableListOf<List<com.example.readalong.domain.epub.EpubBlock>>()
+            val parsed = EpubParser().parseStreaming(file) { batches += it }
+            val all = batches.flatten()
+            assertEquals(450, parsed.blockCount)
+            assertEquals(450, all.size)
+            assertTrue(batches.all { it.size in 1..200 })
+            assertEquals((0 until 450).toList(), all.map { it.ordinal })
+            assertEquals("Paragraph 450 keeps its original reading order.", all.last().text)
+        } finally { file.delete() }
+    }
+
     @Test fun frontMatterKeepsIdentityDedicationAndEpigraphAndNeverDeletesNarrativeLegalWords() {
         val file = fixture(mapOf(
             "OPS/first.xhtml" to """<html><body><section epub:type="copyright-page"><p>Original fixture</p><p>Copyright 2025. All rights reserved.</p></section><section epub:type="dedication"><p>For everyone who listens.</p></section><section epub:type="epigraph"><p>The copyright of our dreams belongs to nobody.</p></section><section epub:type="chapter"><h1>Chapter One</h1><p>He read the copyright notice: all rights reserved.</p></section></body></html>"""))
