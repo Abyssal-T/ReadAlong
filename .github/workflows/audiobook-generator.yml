@@ -11,6 +11,9 @@ on:
       - 'docs/full-cast-generator/**'
       - 'app/src/main/java/com/example/readalong/data/generator/**'
       - 'app/src/main/java/com/example/readalong/ReadAlongApplication.kt'
+      - 'app/src/main/java/com/example/readalong/ui/ReadAlongApp.kt'
+      - 'app/src/main/java/com/example/readalong/ui/about/SettingsScreen.kt'
+      - 'app/src/main/java/com/example/readalong/ui/generator/**'
       - 'app/build.gradle.kts'
       - 'gradle/**'
   pull_request:
@@ -21,6 +24,9 @@ on:
       - 'docs/full-cast-generator/**'
       - 'app/src/main/java/com/example/readalong/data/generator/**'
       - 'app/src/main/java/com/example/readalong/ReadAlongApplication.kt'
+      - 'app/src/main/java/com/example/readalong/ui/ReadAlongApp.kt'
+      - 'app/src/main/java/com/example/readalong/ui/about/SettingsScreen.kt'
+      - 'app/src/main/java/com/example/readalong/ui/generator/**'
       - 'app/build.gradle.kts'
       - 'gradle/**'
   workflow_dispatch:
