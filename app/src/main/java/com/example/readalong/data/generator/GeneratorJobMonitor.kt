@@ -131,6 +131,8 @@ class GeneratorJobMonitor(
                 "M4B result manifest contains invalid verification metadata."
             }
             require(m4bFile.length() == bytes) { "Downloaded M4B size does not match its verification manifest." }
+            val expectedChapters = repository.getChapters(job.projectId).size
+            require(chapterCount == expectedChapters) { "Downloaded M4B chapter count does not match the phone's indexed EPUB." }
             val saved = exportStore.commitExport(job.projectId, m4bFile, sha, durationMs, chapterCount)
             repository.recordJobResult(jobId, "result_saved")
             runCatching { artifactSource.deleteArtifact(artifact.id) }
