@@ -180,16 +180,21 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         canonicalName: String,
         evidence: String = "",
     ): GeneratorCastEntity = database.withTransaction {
+        ensureProvisionalCastMemberInternal(projectId, canonicalName, evidence)
+    }
+
+    private suspend fun ensureProvisionalCastMemberInternal(
+        projectId: String,
+        canonicalName: String,
+        evidence: String = "",
+    ): GeneratorCastEntity {
         require(dao.project(projectId) != null) { "Unknown project" }
         val displayName = canonicalName.trim().take(200)
         require(displayName.isNotBlank()) { "A provisional speaker needs a name." }
-        val normalized = Normalizer.normalize(displayName, Normalizer.Form.NFKC)
-            .lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-            .trim()
+        val normalized = normalizeCastName(displayName)
         require(normalized.isNotBlank()) { "The provisional speaker name has no usable characters." }
         val id = stableId("$projectId:provisional:$normalized")
-        dao.castMember(id)?.let { return@withTransaction it }
+        dao.castMember(id)?.let { return it }
         val now = System.currentTimeMillis()
         val member = GeneratorCastEntity(
             id = id,
@@ -206,6 +211,12 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         event(projectId, "provisional_speaker_created", "Added provisional speaker $displayName.")
         dao.castMember(id) ?: error("Could not persist provisional speaker.")
     }
+
+    private fun normalizeCastName(value: String): String =
+        Normalizer.normalize(value, Normalizer.Form.NFKC)
+            .lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
 
     suspend fun saveVoiceProfile(profile: GeneratorVoiceProfileEntity) = database.withTransaction {
         require(dao.project(profile.projectId) != null) { "Unknown project" }
