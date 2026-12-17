@@ -268,6 +268,23 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
             .trim()
 
+    suspend fun saveExport(export: GeneratorExportEntity) = database.withTransaction {
+        require(dao.project(export.projectId) != null) { "Unknown project" }
+        require(export.bytes > 0 && export.durationMs > 0 && export.chapterCount > 0) { "Invalid M4B export metadata." }
+        dao.putExport(export)
+        event(export.projectId, "m4b_export_saved", "Saved a verified M4B export on this phone.", export.id)
+    }
+
+    fun observeExports(projectId: String) = dao.observeExports(projectId)
+    suspend fun getExport(exportId: String) = dao.export(exportId)
+
+    suspend fun deleteExport(exportId: String) = database.withTransaction {
+        val export = dao.export(exportId) ?: return@withTransaction false
+        dao.deleteExport(exportId)
+        event(export.projectId, "m4b_export_deleted", "Deleted a phone-local M4B export.", exportId)
+        true
+    }
+
     suspend fun saveVoiceProfile(profile: GeneratorVoiceProfileEntity) = database.withTransaction {
         require(dao.project(profile.projectId) != null) { "Unknown project" }
         dao.putVoiceProfile(profile)
