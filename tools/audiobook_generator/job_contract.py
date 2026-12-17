@@ -60,6 +60,15 @@ def validate_payload(payload: Any, expected_project_id: str,
             raise JobContractError("Chapter title must be a string of at most 500 characters")
         if not isinstance(text, str) or not text.strip() or len(text) > 60_000:
             raise JobContractError("Chapter analysis text must be non-empty and at most 60,000 characters")
+        chunk = payload.get("chunk")
+        if chunk is not None:
+            if not isinstance(chunk, dict):
+                raise JobContractError("Chapter chunk cursor must be an object")
+            for field in ("block_offset", "char_offset", "next_block_offset", "next_char_offset", "chunk_index"):
+                if not isinstance(chunk.get(field), int) or chunk[field] < 0:
+                    raise JobContractError(f"Chapter chunk cursor field {field} must be a non-negative integer")
+            if not isinstance(chunk.get("end_reached"), bool):
+                raise JobContractError("Chapter chunk cursor requires end_reached")
         known_cast = chapter.get("known_cast", [])
         if not isinstance(known_cast, list) or len(known_cast) > 100:
             raise JobContractError("Known cast context must contain at most 100 entries")
