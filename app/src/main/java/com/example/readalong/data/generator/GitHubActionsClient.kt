@@ -68,7 +68,7 @@ class GitHubActionsClient(
         Unit
     }
 
-    suspend fun recentRuns(limit: Int = 30): List<GeneratorWorkflowRun> = withContext(Dispatchers.IO) {
+    override suspend fun recentRuns(limit: Int): List<GeneratorWorkflowRun> = withContext(Dispatchers.IO) {
         require(limit in 1..100)
         val branch = URLEncoder.encode(ref, "UTF-8")
         val json = request(
