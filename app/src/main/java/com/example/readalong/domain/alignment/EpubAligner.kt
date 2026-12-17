@@ -40,7 +40,7 @@ class EpubAligner {
                     (index < boundary || candidate.end <= first.second.start) &&
                     block.words.none { it.start < candidate.end && candidate.start < it.end }
             }
-            additions += extra.size
+            additions += extra.size + extraWords.size
             if (extra.isEmpty() && extraWords.isEmpty()) block else block.copy(
                 anchors = (block.anchors + extra).sortedBy { it.startMs },
                 words = (block.words + extraWords).sortedBy { it.startMs },
@@ -189,12 +189,12 @@ class EpubAligner {
                 }
                 output.getOrPut(block) { mutableListOf() } += TranscriptAnchor(segment.id, segment.startMs, segment.endMs, start, end,
                     sourceStart, speech[words.last()].end)
-                words.forEach { speechIndex ->
+                words.forEach wordLoop@ { speechIndex ->
                     val speechToken = speech[speechIndex]
                     val timed = timedWordsBySegment[segmentIndex].firstOrNull {
                         it.start <= speechToken.start && it.end >= speechToken.end
-                    }?.word ?: return@forEach
-                    if (timed.endMs <= timed.startMs) return@forEach
+                    }?.word ?: return@wordLoop
+                    if (timed.endMs <= timed.startMs) return@wordLoop
                     val bookToken = book[mapped[speechIndex]]
                     val targetText = blocks[bookToken.owner].text
                     val alignedText = targetText.substring(bookToken.start, bookToken.end)
