@@ -292,6 +292,7 @@ class GeneratorPersistenceTest {
         assertTrue(downloaded.chapterId == chapter.id)
         assertTrue(downloaded.entityCount == 1 && downloaded.dialogueCount == 1)
         assertTrue(savedChapter.status == "analyzed")
+        assertTrue(repository.getJob(job.id)?.status == "result_saved")
         val savedAnalysis = org.json.JSONObject(savedChapter.analysisJson!!)
         assertTrue(savedAnalysis.optString("chapter_id") == chapter.id)
         assertTrue(savedAnalysis.optBoolean("complete"))
