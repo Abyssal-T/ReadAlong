@@ -90,6 +90,6 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
                 digest.update(buffer, 0, count)
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it) }.equals(expected, ignoreCase = true)
+        digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }.equals(expected, ignoreCase = true)
     }
 }
