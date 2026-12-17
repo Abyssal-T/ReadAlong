@@ -195,4 +195,5 @@ class ReadAlongApplication : Application() {
     val generatorGitHubActions by lazy { com.example.readalong.data.generator.GitHubActionsClient(generatorGitHubTokenVault) }
     val generatorPayloadKeyVault by lazy { com.example.readalong.data.generator.GeneratorPayloadKeyVault(this) }
     val generatorPayloadUploader by lazy { com.example.readalong.data.generator.PresignedPayloadUploader() }
+    val generatorChapterReader by lazy { com.example.readalong.data.generator.GeneratorChapterReader(database, generatorDatabase) }
 }
