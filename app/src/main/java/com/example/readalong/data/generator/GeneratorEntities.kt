@@ -1,0 +1,105 @@
+package com.example.readalong.data.generator
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/** Phone-authoritative records for full-cast audiobook production. Audio bytes live in app-private files. */
+@Entity(tableName = "generator_projects")
+data class GeneratorProjectEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val sourceFingerprint: String,
+    val sourceEpubPath: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val status: String = "draft",
+    val schemaVersion: Int = 1,
+)
+
+@Entity(tableName = "generator_chapters", indices = [Index("projectId"), Index(value = ["projectId", "ordinal"], unique = true)])
+data class GeneratorChapterEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val ordinal: Int,
+    val title: String,
+    val sourceStart: Int,
+    val sourceEnd: Int,
+    val analysisJson: String? = null,
+    val status: String = "pending",
+)
+
+@Entity(tableName = "generator_cast", indices = [Index("projectId")])
+data class GeneratorCastEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val displayName: String,
+    val identityKind: String,
+    val genderPresentation: String = "neutral",
+    val voiceProfileId: String? = null,
+    val notes: String = "",
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "generator_voice_profiles", indices = [Index("projectId"), Index("castMemberId")])
+data class GeneratorVoiceProfileEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val castMemberId: String?,
+    val designPrompt: String,
+    val referenceAudioPath: String? = null,
+    val referenceTranscript: String? = null,
+    val reusablePromptJson: String? = null,
+    val provider: String = "qwen3-tts",
+    val modelVersion: String = "",
+    val fingerprint: String,
+    val status: String = "planned",
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "generator_segments", indices = [Index("projectId"), Index("chapterId"), Index("voiceProfileId"), Index(value = ["projectId", "stableKey"], unique = true)])
+data class GeneratorSegmentEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val chapterId: String,
+    val stableKey: String,
+    val ordinal: Int,
+    val sourceText: String,
+    val speakerId: String?,
+    val voiceProfileId: String?,
+    val audioPath: String? = null,
+    val audioSha256: String? = null,
+    val alignmentJson: String? = null,
+    val status: String = "pending",
+    val attemptCount: Int = 0,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "generator_jobs", indices = [Index("projectId"), Index("segmentId"), Index("status")])
+data class GeneratorJobEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val segmentId: String?,
+    val operation: String,
+    val idempotencyKey: String,
+    val remoteRunId: Long? = null,
+    val status: String = "queued",
+    val lastError: String? = null,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "generator_events", indices = [Index("projectId"), Index("createdAt")])
+data class GeneratorEventEntity(
+    @PrimaryKey val id: String,
+    val projectId: String,
+    val jobId: String?,
+    val segmentId: String?,
+    val level: String,
+    val eventType: String,
+    val message: String,
+    val detailsJson: String? = null,
+    val createdAt: Long,
+)
