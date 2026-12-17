@@ -357,10 +357,11 @@ class GeneratorPersistenceTest {
         val projectId = "voice-${UUID.randomUUID()}"
         repository.createProject(projectId, "Voice asset test", "e".repeat(64), "/private/voice.epub")
         val now = System.currentTimeMillis()
+        val castMember = repository.ensureProvisionalCastMember(projectId, "Narrator")
         val profile = GeneratorVoiceProfileEntity(
             id = "voice-profile-1",
             projectId = projectId,
-            castMemberId = null,
+            castMemberId = castMember.id,
             designPrompt = "A calm, clear narrator voice.",
             fingerprint = "f".repeat(64),
             createdAt = now,
@@ -382,6 +383,8 @@ class GeneratorPersistenceTest {
         assertTrue(committed.status == "ready")
         assertTrue(committed.referenceAudioSha256 == referenceSha)
         assertTrue(committed.reusablePromptSha256 == promptSha)
+        repository.assignVoiceProfile(castMember.id, profile.id)
+        assertTrue(repository.getCastMember(castMember.id)!!.voiceProfileId == profile.id)
     }
 
     @Test fun provisionalSpeakerIdsAreStableAndUseNeutralPresentation() = runBlocking {
