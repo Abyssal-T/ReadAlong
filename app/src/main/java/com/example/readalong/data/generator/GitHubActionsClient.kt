@@ -174,7 +174,7 @@ class GitHubActionsClient(
         downloadConnection.instanceFollowRedirects = true
         downloadConnection.requestMethod = "GET"
         downloadConnection.connectTimeout = 15_000
-        downloadConnection.readTimeout = 15 * 60_000
+        downloadConnection.readTimeout = 60 * 60_000
         try {
             val status = downloadConnection.responseCode
             if (status != 200) error("Artifact storage download failed (HTTP $status).")
