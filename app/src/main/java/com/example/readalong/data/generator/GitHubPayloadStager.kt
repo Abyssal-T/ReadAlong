@@ -95,7 +95,7 @@ class GitHubPayloadStager(
     private fun branchFor(jobId: String): String =
         "generator-payload-${GeneratorPayloadCipher.sha256(jobId.toByteArray(Charsets.UTF_8)).take(20)}"
 
-    private fun request(method: String, path: String, body: String?, expected: Set<Int>): String {
+    private suspend fun request(method: String, path: String, body: String?, expected: Set<Int>): String {
         val token = tokenVault.read() ?: error("Add a GitHub token with Contents: write and Actions: write permissions.")
         val connection = URL(apiRoot + path).openConnection() as HttpURLConnection
         try {
