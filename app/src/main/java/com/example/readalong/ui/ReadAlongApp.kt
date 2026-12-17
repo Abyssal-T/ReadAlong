@@ -36,6 +36,7 @@ import com.example.readalong.ui.library.LibraryViewModel
 private object Routes {
     const val Library = "library"
     const val About = "about"
+    const val Generator = "generator"
     const val Book = "book/{bookId}?fromMini={fromMini}"
 }
 
@@ -224,6 +225,11 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
         composable("settings") { entry ->
             com.example.readalong.ui.about.SettingsScreen(app, { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
                 { navController.navigate("speech-model") }, { navController.navigate(Routes.About) }, { navController.navigate("link") })
+        }
+        composable(Routes.Generator) { entry ->
+            com.example.readalong.ui.generator.GeneratorScreen(app) {
+                if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
+            }
         }
         composable("link") { entry ->
             com.example.readalong.ui.link.LinkScreen(app) { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() }
