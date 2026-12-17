@@ -1,7 +1,7 @@
 package com.example.readalong.data.generator
 
-import org.json.JSONObject
 import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
 
 data class GeneratorUploadTarget(
     val uploadUrl: String,
@@ -16,19 +16,34 @@ data class GeneratorSubmissionResult(
 )
 
 /**
- * Joins local job checkpoints, payload encryption, pre-signed upload, and GitHub dispatch.
- * A caller obtains GeneratorUploadTarget from the configured short-lived transfer broker.
+ * Persists the local checkpoint, encrypts the bounded payload, obtains short-lived transfer URLs,
+ * uploads ciphertext, and dispatches only metadata to GitHub Actions.
  */
 class GeneratorJobSubmission(
     private val repository: GeneratorRepository,
     private val payloadKeyVault: GeneratorPayloadKeyVault,
     private val uploader: GeneratorPayloadUploader,
     private val actions: GeneratorActionsClient,
+    private val transferBroker: GeneratorTransferBrokerClient? = null,
 ) {
     suspend fun submit(
         job: GeneratorJobEntity,
         plaintextPayloadJson: String,
+    ): GeneratorSubmissionResult = submitInternal(job, plaintextPayloadJson) { encrypted ->
+        requireNotNull(transferBroker) { "Configure the transfer broker endpoint and token first." }
+            .createTarget(job, encrypted)
+    }
+
+    suspend fun submit(
+        job: GeneratorJobEntity,
+        plaintextPayloadJson: String,
         target: GeneratorUploadTarget,
+    ): GeneratorSubmissionResult = submitInternal(job, plaintextPayloadJson) { target }
+
+    private suspend fun submitInternal(
+        job: GeneratorJobEntity,
+        plaintextPayloadJson: String,
+        targetProvider: suspend (ByteArray) -> GeneratorUploadTarget,
     ): GeneratorSubmissionResult {
         require(job.projectId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid project ID." }
         require(job.id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid job ID." }
@@ -56,6 +71,7 @@ class GeneratorJobSubmission(
 
         return try {
             val encrypted = GeneratorPayloadCipher.encrypt(plaintextPayloadJson.toByteArray(Charsets.UTF_8), key)
+            val target = targetProvider(encrypted)
             val staged = uploader.upload(
                 encryptedPayload = encrypted,
                 uploadUrl = target.uploadUrl,
