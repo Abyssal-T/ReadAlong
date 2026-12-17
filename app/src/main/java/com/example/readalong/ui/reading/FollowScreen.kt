@@ -543,8 +543,11 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                             }.maxByOrNull { it.second.startMs }
                             val wordFocus = word?.first?.let { it.first to (it.last + 1) }
                             val sentenceFocus = sentence?.let { it.start to it.end } ?: (0 to 0)
-                            val focus = wordFocus ?: sentenceFocus
-                            val shownFocus = focus.takeIf { !readingOnly && (active != null || activeSingle || wordFocus != null) }
+                            // When precise word times exist, leave the gaps between words unlit;
+                            // use sentence highlighting only for legacy passages without word data.
+                            val focus = wordFocus ?: sentenceFocus.takeIf { wordTimings.isEmpty() }
+                            val shownFocus = focus.takeIf { !readingOnly &&
+                                (wordFocus != null || (wordTimings.isEmpty() && (active != null || activeSingle))) }
                             val fade = rememberSentenceFade(shownFocus)
                             // The current word gets a subtle filled background, not just brighter text.
                             val wordBackground = if (wordFocus != null && !readingOnly) spokenInk.copy(alpha = .18f) else Color.Transparent
