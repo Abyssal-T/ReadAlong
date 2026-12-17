@@ -29,6 +29,7 @@ data class GeneratorArtifact(
 interface GeneratorArtifactSource {
     suspend fun listArtifacts(runId: Long): List<GeneratorArtifact>
     suspend fun downloadArtifactZip(artifactId: Long): ByteArray
+    suspend fun deleteArtifact(artifactId: Long)
 }
 
 /**
@@ -127,6 +128,12 @@ class GitHubActionsClient(
                 )
             }
         }
+    }
+
+    override suspend fun deleteArtifact(artifactId: Long) = withContext(Dispatchers.IO) {
+        require(artifactId > 0)
+        request("DELETE", "/actions/artifacts/$artifactId", null, expected = setOf(204))
+        Unit
     }
 
     override suspend fun downloadArtifactZip(artifactId: Long): ByteArray = withContext(Dispatchers.IO) {
