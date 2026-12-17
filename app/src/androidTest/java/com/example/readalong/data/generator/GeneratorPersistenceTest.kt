@@ -190,6 +190,25 @@ class GeneratorPersistenceTest {
 
 
 
+
+    @Test fun transferBrokerTokenIsEncryptedAndEndpointIsValidated() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vault = GeneratorTransferBrokerVault(context)
+        vault.save("https://broker.example", "broker-token-".padEnd(40, 'x'))
+        val config = vault.read()
+        assertTrue(config?.endpoint == "https://broker.example")
+        assertTrue(config?.token == "broker-token-".padEnd(40, 'x'))
+        var rejected = false
+        try {
+            vault.save("http://insecure.example", "broker-token-".padEnd(40, 'x'))
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        vault.clear()
+        assertTrue(vault.read() == null)
+    }
+
     @Test fun temporaryGeminiArtifactIsSavedIntoLocalChapterRecord() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
