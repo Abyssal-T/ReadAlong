@@ -11,6 +11,8 @@ data class GeneratorProjectEntity(
     val title: String,
     val sourceFingerprint: String,
     val sourceEpubPath: String,
+    val sourceBookId: String? = null,
+    val sourceEditionId: String? = null,
     val createdAt: Long,
     val updatedAt: Long,
     val status: String = "draft",
