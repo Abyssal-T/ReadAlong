@@ -538,9 +538,9 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                             // Resolve the actual spoken word from saved acoustic timestamps. This is
                             // cached per paragraph; only the active range changes as playback advances.
                             val wordTimings = remember(paragraph, sources) { timedParagraphWords(paragraph, sources) }
-                            val word = wordTimings.firstOrNull { (_, timing) ->
+                            val word = wordTimings.asSequence().filter { (_, timing) ->
                                 state.positionMs >= timing.startMs && state.positionMs < timing.endMs
-                            }
+                            }.maxByOrNull { it.second.startMs }
                             val wordFocus = word?.first?.let { it.first to (it.last + 1) }
                             val sentenceFocus = sentence?.let { it.start to it.end } ?: (0 to 0)
                             val focus = wordFocus ?: sentenceFocus
