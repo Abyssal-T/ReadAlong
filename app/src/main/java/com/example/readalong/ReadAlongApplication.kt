@@ -189,5 +189,6 @@ class ReadAlongApplication : Application() {
 
     /** Generator data and verified audio are local-first and survive remote workflow expiry. */
     val generatorDatabase by lazy { com.example.readalong.data.generator.GeneratorDatabase.get(this) }
+    val generatorRepository by lazy { com.example.readalong.data.generator.GeneratorRepository(generatorDatabase) }
     val generatorAudioStore by lazy { com.example.readalong.data.generator.GeneratorAudioStore(this, generatorDatabase) }
 }
