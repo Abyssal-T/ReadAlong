@@ -79,7 +79,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run job contract tests
+      - name: Install payload crypto dependency
+        run: python -m pip install --disable-pip-version-check -r tools/audiobook_generator/requirements.txt
+
+      - name: Run job contract and crypto tests
         working-directory: tools/audiobook_generator
         run: python -m unittest -v
 
@@ -108,6 +111,25 @@ jobs:
           print("Dispatch metadata is valid.")
           PY
 
+      - name: Download, decrypt, and validate encrypted job payload
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          JOB_ID: ${{ inputs.job_id }}
+          OPERATION: ${{ inputs.operation }}
+          GENERATOR_PAYLOAD_KEY_B64: ${{ secrets.GENERATOR_PAYLOAD_KEY_B64 }}
+        run: |
+          test -n "$GENERATOR_PAYLOAD_KEY_B64" || { echo "Missing GENERATOR_PAYLOAD_KEY_B64 repository secret." >&2; exit 1; }
+          curl --fail --silent --show-error --location --max-time 120 "$PAYLOAD_URL" --output "$RUNNER_TEMP/job.encrypted.json"
+          python tools/audiobook_generator/worker.py \
+            --payload-file "$RUNNER_TEMP/job.encrypted.json" \
+            --sha256 "$PAYLOAD_SHA256" \
+            --project-id "$PROJECT_ID" \
+            --job-id "$JOB_ID" \
+            --operation "$OPERATION"
+
       - name: Record scaffold status
         if: always()
         run: |
@@ -118,7 +140,7 @@ jobs:
             echo "- Job: \`${{ inputs.job_id || 'not-dispatched' }}\`"
             echo "- Operation: \`${{ inputs.operation || 'contract-tests-only' }}\`"
             echo ""
-            echo "This first-stage workflow validates the job contract. Provider execution is not enabled yet."
+            echo "This workflow validates encrypted job payloads and Android compilation. Provider execution is not enabled yet."
           } >> "$GITHUB_STEP_SUMMARY"
 
   android-build:
