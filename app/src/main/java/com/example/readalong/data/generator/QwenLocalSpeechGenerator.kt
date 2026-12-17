@@ -152,7 +152,7 @@ class QwenLocalSpeechGenerator(
                 )
                 val samples = result.audio
                 check(result.success && samples != null && samples.isNotEmpty()) {
-                    result.errorMsg ?: "Qwen Base did not return speech audio."
+                    result.errorMsg ?: "Qwen CustomVoice did not return speech audio."
                 }
                 val wav = PcmWav.encode(samples, result.sampleRate)
                 audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
