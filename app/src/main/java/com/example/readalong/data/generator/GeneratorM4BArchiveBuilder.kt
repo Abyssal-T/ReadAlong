@@ -99,8 +99,8 @@ class GeneratorM4BArchiveBuilder(
             .toByteArray(Charsets.UTF_8)
 
         val audioBytes = audioFiles.sumOf { it.second.length() }
-        require(audioBytes in 1L..(8L * 1024L * 1024L * 1024L - 64L * 1024L * 1024L)) {
-            "This audiobook archive exceeds the 8 GB GitHub transfer limit."
+        require(audioBytes in 1L..(4L * 1024L * 1024L * 1024L - 64L * 1024L * 1024L)) {
+            "This audiobook archive exceeds the 4 GB GitHub runner transfer limit."
         }
         val parentForSpace = destination.parentFile ?: error("Export archive destination has no parent folder.")
         val requiredFree = audioBytes + 64L * 1024L * 1024L
