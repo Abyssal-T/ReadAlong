@@ -300,6 +300,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
 
     fun observeExports(projectId: String) = dao.observeExports(projectId)
     suspend fun getExport(exportId: String) = dao.export(exportId)
+    suspend fun getExports(projectId: String) = dao.exports(projectId)
 
     suspend fun deleteExport(exportId: String) = database.withTransaction {
         val export = dao.export(exportId) ?: return@withTransaction false
