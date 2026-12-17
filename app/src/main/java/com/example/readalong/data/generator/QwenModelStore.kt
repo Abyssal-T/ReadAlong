@@ -1,5 +1,6 @@
 package com.example.readalong.data.generator
 
+import android.os.StatFs
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,10 @@ class QwenModelStore(private val root: File) {
                 if (destination.exists()) destination.delete()
                 markerFor(file).delete()
                 var offset = partial.takeIf { it.isFile }?.length() ?: 0L
+                val requiredBytes = (file.minimumBytes - offset).coerceAtLeast(0L) + 64L * 1024L * 1024L
+                require(StatFs(root.absolutePath).availableBytes >= requiredBytes) {
+                    "Not enough free phone storage to download " + file.name + ". Free at least " + (requiredBytes / (1024L * 1024L)) + " MB."
+                }
                 val connection = (URL("$baseUrl/${file.name}").openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = true
                     connectTimeout = 30_000
@@ -79,6 +84,20 @@ class QwenModelStore(private val root: File) {
                 }
                 try {
                     val response = connection.responseCode
+                    if (response == 416) {
+                        val completePartial = partial.isFile &&
+                            partial.length() >= file.minimumBytes &&
+                            (file.exactBytes == null || partial.length() == file.exactBytes) &&
+                            runCatching { sha256(partial).equals(file.sha256, ignoreCase = true) }.getOrDefault(false)
+                        if (completePartial) {
+                            check(partial.renameTo(destination)) { "Could not finish installing model " + file.name + "." }
+                            markerFor(file).writeText(file.sha256)
+                            onProgress(QwenDownloadProgress(file.name, destination.length(), file.exactBytes ?: destination.length()))
+                            return@forEach
+                        }
+                        partial.delete()
+                        error("The saved partial download for " + file.name + " could not be resumed. Tap download again to restart it.")
+                    }
                     if (offset > 0L && response != HttpURLConnection.HTTP_PARTIAL) {
                         partial.delete()
                         offset = 0L
