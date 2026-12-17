@@ -62,7 +62,7 @@ class GeneratorJobSubmission(
 
         val key = payloadKeyVault.read() ?: error("Configure the encrypted payload key before submitting jobs.")
         val existing = repository.enqueueJob(job)
-        if (existing.id != job.id || existing.status in setOf("running", "awaiting_result", "succeeded")) {
+        if (existing.id != job.id || existing.status in setOf("running", "awaiting_result", "succeeded", "result_saved")) {
             return GeneratorSubmissionResult(existing, null, alreadySubmitted = true)
         }
         require(existing.status == "queued") {
