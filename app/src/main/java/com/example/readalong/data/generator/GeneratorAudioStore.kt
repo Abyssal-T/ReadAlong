@@ -35,6 +35,8 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
                 // switches only after this complete file is in place; a crash cannot destroy the old take.
                 if (!destination.exists()) {
                     check(temporary.renameTo(destination)) { "Could not atomically move generated audio into project storage" }
+                } else {
+                    check(sha256(destination) == actual) { "Existing content-addressed audio failed checksum verification" }
                 }
                 val relativePath = "segments/$segmentId-$actual.audio"
                 val now = System.currentTimeMillis()
@@ -45,7 +47,7 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
                     check(dao.markSegmentAudioReady(segmentId, relativePath, actual, now) == 1) {
                         "Could not commit segment checkpoint"
                     }
-                    committed = current.copy(audioPath = relativePath, audioSha256 = actual, status = "audio_ready", updatedAt = now)
+                    committed = current.copy(audioPath = relativePath, audioSha256 = actual, alignmentJson = null, status = "audio_ready", updatedAt = now)
                     dao.appendEvent(
                         GeneratorEventEntity(
                             id = "audio-saved-$segmentId-$now",
