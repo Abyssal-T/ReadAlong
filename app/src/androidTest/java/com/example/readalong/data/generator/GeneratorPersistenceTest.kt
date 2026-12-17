@@ -231,7 +231,7 @@ class GeneratorPersistenceTest {
         )
         repository.enqueueJob(job)
         repository.recordJobResult(job.id, "succeeded", remoteRunId = 9876L)
-        val resultJson = """{"chapter_id":"${chapter.id}","entities":[{"canonical_name":"Mira"}],"dialogue":[{"quote":"Hello."}],"unresolved_references":[]}"""
+        val resultJson = """{"chapter_id":"${chapter.id}","entities":[{"canonical_name":"Mira"}],"dialogue":[{"quote":"Hello."}],"unresolved_references":[],"chunk":{"chunk_index":0,"block_offset":0,"char_offset":0,"next_block_offset":1,"next_char_offset":0,"end_reached":true}}"""
         val zipBytes = ByteArrayOutputStream().also { buffer ->
             ZipOutputStream(buffer).use { zip ->
                 zip.putNextEntry(ZipEntry("generator-result.json"))
@@ -261,7 +261,11 @@ class GeneratorPersistenceTest {
         assertTrue(downloaded.chapterId == chapter.id)
         assertTrue(downloaded.entityCount == 1 && downloaded.dialogueCount == 1)
         assertTrue(savedChapter.status == "analyzed")
-        assertTrue(savedChapter.analysisJson == resultJson)
+        val savedAnalysis = org.json.JSONObject(savedChapter.analysisJson!!)
+        assertTrue(savedAnalysis.optString("chapter_id") == chapter.id)
+        assertTrue(savedAnalysis.optBoolean("complete"))
+        assertTrue(savedAnalysis.optJSONArray("entities")!!.length() == 1)
+        assertTrue(savedAnalysis.optJSONArray("chunks")!!.length() == 1)
     }
 
     @Test fun generatedAudioAlignmentUsesRealWordTimesAndPersistsThem() = runBlocking {
