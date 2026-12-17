@@ -35,12 +35,12 @@ class GeneratorM4BExportCoordinator(
             createdAt = now,
             updatedAt = now,
         )
-        repository.enqueueJob(job)
         val encryptedArchive = File(appContext.cacheDir, "$jobId.archive.enc")
         var releaseStaged = false
         try {
             onProgress("Verifying local audio and building encrypted archive…")
             val archive = archiveBuilder.build(projectId, encryptedArchive)
+            repository.enqueueJob(job)
             onProgress("Uploading encrypted archive to temporary GitHub Release…")
             val release = releaseAssetStager.stage(jobId, archive.encryptedFile) { uploaded, total, bytes ->
                 onProgress("Uploading encrypted archive chunk $uploaded of $total · ${bytes / (1024L * 1024L)} MB")
