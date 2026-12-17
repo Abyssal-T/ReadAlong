@@ -143,10 +143,11 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         referenceAudio: StoredVoiceAsset,
         reusablePrompt: StoredVoiceAsset,
         assetStore: GeneratorVoiceAssetStore,
-    ): GeneratorVoiceProfileEntity = database.withTransaction {
-        val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
+    ): GeneratorVoiceProfileEntity {
         require(assetStore.verify(referenceAudio.relativePath, referenceAudio.sha256)) { "Synthetic reference audio is not verified in local storage." }
         require(assetStore.verify(reusablePrompt.relativePath, reusablePrompt.sha256)) { "Reusable voice prompt is not verified in local storage." }
+        return database.withTransaction {
+        val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
         dao.updateVoiceProfileAssets(
             profileId = profileId,
             referencePath = referenceAudio.relativePath,
@@ -158,6 +159,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         )
         event(profile.projectId, "voice_profile_ready", "Stored verified synthetic reference and reusable voice prompt.", profileId)
         dao.voiceProfile(profileId) ?: error("Could not persist voice profile assets")
+        }
     }
 
     suspend fun ensureSegment(
