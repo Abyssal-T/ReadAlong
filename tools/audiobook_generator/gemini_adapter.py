@@ -171,8 +171,12 @@ class GeminiChapterAnalyzer:
 
 
 def extract_output_text(interaction: dict[str, Any]) -> str:
-    if interaction.get("status") != "completed":
+    status = interaction.get("status")
+    if status is not None and status != "completed":
         raise GeminiAnalysisError("Gemini interaction did not complete")
+    output_text = interaction.get("output_text")
+    if isinstance(output_text, str) and output_text.strip():
+        return output_text.strip()
     chunks: list[str] = []
     for step in interaction.get("steps", []):
         if step.get("type") != "model_output":
