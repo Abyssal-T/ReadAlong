@@ -48,7 +48,14 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 }
             }
             val job = coroutineContext[Job]
-            val parsed = EpubParser().parse(file) { job?.ensureActive() }
+            // Stage each bounded parser batch under a private edition ID. The old edition remains
+            // published and readable until the complete replacement is ready.
+            val parsed = EpubParser().parseStreaming(file, { job?.ensureActive() }) { batch ->
+                dao.putBlocks(batch.map { block ->
+                    ImportedEpubBlockEntity(bookId, id, block.ordinal, block.spine, block.href, block.text, block.kind,
+                        encodeStyles(block.styles), block.centered, "[]", -1, -1, 0f)
+                })
+            }
             fontDirectory.mkdirs()
             val fontManifest = JSONArray()
             parsed.fonts.forEachIndexed { index, font ->
@@ -61,17 +68,13 @@ class ImportedEpubRepository(private val context: Context, private val database:
             }
             File(fontDirectory, "manifest.json").writeText(fontManifest.toString())
             val old = dao.find(bookId)
-            // Publish the private copy and its complete text atomically. A bad replacement preserves the old edition.
+            // Only the edition pointer and metadata are published atomically after every text batch is saved.
             withContext(NonCancellable) {
                 database.withTransaction {
                     database.bookDao().putMetadata(LibraryMetadataEntity("epub_presentation:$id", "2"))
                     database.bookDao().putMetadata(LibraryMetadataEntity("epub_contents:$id", JSONArray().apply {
-                    parsed.contents.forEach { put(JSONObject().put("title", it.title).put("ordinal", it.ordinal)) }
-                }.toString()))
-                parsed.blocks.chunked(200).forEach { batch -> dao.putBlocks(batch.map { block ->
-                        ImportedEpubBlockEntity(bookId, id, block.ordinal, block.spine, block.href, block.text, block.kind,
-                            encodeStyles(block.styles), block.centered, "[]", -1, -1, 0f)
-                    }) }
+                        parsed.contents.forEach { put(JSONObject().put("title", it.title).put("ordinal", it.ordinal)) }
+                    }.toString()))
                     dao.put(ImportedEpubEntity(bookId, id, Uri.fromFile(file).toString(), parsed.title, "QUEUED",
                         "EPUB added. Matching it to the audio…", "EPUB", -1, 0, 0, 0, 0, System.currentTimeMillis()))
                     dao.prune(bookId, id)
@@ -80,7 +83,14 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 old?.let { File(Uri.parse(it.uri).path.orEmpty()).takeIf { previous -> previous.parentFile == directory }?.let { previous -> previous.delete(); File(directory, "${old.editionId}-fonts").deleteRecursively() } }
                 requestAlignment(bookId)
             }
-        } finally { if (!published) { file.delete(); fontDirectory.deleteRecursively() } }
+        } finally {
+            if (!published) {
+                // Failed/cancelled imports must not leave orphaned paragraph batches in Room.
+                withContext(NonCancellable) { dao.clearEditionBlocks(bookId, id) }
+                file.delete()
+                fontDirectory.deleteRecursively()
+            }
+        }
         // A chosen EPUB goes beside the book too, so it syncs with the folder; one found there already is.
         try { com.example.readalong.data.importing.BookFolderFiles(context, database).saveEpub(bookId, uri) }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
