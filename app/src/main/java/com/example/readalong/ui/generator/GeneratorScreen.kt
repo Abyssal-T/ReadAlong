@@ -556,7 +556,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 },
                             ) { Text("Test encrypted GitHub job") }
                             Button(
-                                enabled = tokenSaved && payloadKeySaved && brokerSaved && !loading,
+                                enabled = tokenSaved && payloadKeySaved && !loading,
                                 onClick = {
                                     loading = true
                                     scope.launch {
@@ -667,7 +667,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             if (loading) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
             Text(
-                "Qwen voice design and Base speech synthesis now have an on-device CPU path. The production worker still needs segment planning, automated speech generation orchestration, word alignment, and M4B export integration. Gemini chapter analysis still needs the short-lived transfer broker and GEMINI_API_KEY secret. The legacy EPUB importer still has its 128 MiB archive and 48 MiB extracted-text limits.",
+                "Qwen voice design, speech generation, segment planning, and real word-timing alignment now run on-device. M4B assembly/export is the remaining production step. Gemini chapter analysis still needs the GEMINI_API_KEY repository secret. The legacy EPUB importer still has its 128 MiB archive and 48 MiB extracted-text limits.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
