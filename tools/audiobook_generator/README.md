@@ -15,9 +15,13 @@ The Android app's `GeneratorJobSubmission` coordinator validates job identity, p
 
 The AES key is generated/stored by the Android app's Keystore-backed vault. Copy the same Base64 key into the repository Actions secret named `GENERATOR_PAYLOAD_KEY_B64`. Do not commit it, put it in workflow inputs, or include it in logs.
 
-## Manual worker validation
+## GitHub worker execution
 
 The `Audiobook generator` workflow downloads the encrypted object without echoing its signed URL, checks the supplied SHA-256, decrypts/authenticates it, and validates the project/job/operation identity. The worker never prints decrypted source text.
+
+For `analyze-chapter`, the worker also calls the Gemini Interactions API using the `GEMINI_API_KEY` repository secret. The model defaults to `gemini-3.8-flash`; optionally set the `GEMINI_MODEL` repository variable to override it. Requests use structured JSON output and `store=false`. The result is uploaded as a seven-day GitHub Actions artifact named `generator-result-<job_id>`. The Android app downloads that artifact after the run succeeds, saves the JSON into its local Room chapter record, then attempts to delete the temporary artifact.
+
+All other operation names still run contract validation only until their provider workers are connected.
 
 Local test command:
 
@@ -51,6 +55,10 @@ The broker/object store is temporary transport only. The phone remains the perma
 
 `m4b_assembler.py` normalizes checksum-verified segment files to mono 24 kHz PCM, concatenates them in validated chapter/segment order, encodes AAC, embeds book metadata and chapter markers, then verifies the resulting M4B with FFprobe before atomically publishing it. Its integration tests use real FFmpeg and generate a small two-chapter M4B. The assembler is not yet wired into the workflow worker or the phone's export UI.
 
-## Current worker scope
+## Current implementation boundaries
 
-Supported operation names are defined in `job_contract.py`. At this stage the worker validates payloads only. Gemini analysis, Qwen VoiceDesign/TTS inference, forced alignment, and M4B assembly are not enabled.
+- `analyze-chapter`: connected to Gemini and returns a temporary artifact that the phone imports and persists.
+- Qwen3-TTS: the exact VoiceDesign → Base reusable-prompt adapter is implemented and GPU-gated, but no CUDA runner/provider is configured and the workflow does not invoke it yet.
+- Word alignment: the Android app can use the existing offline Whistle recognizer's actual word timestamps and the extended EPUB aligner; this is ASR-assisted timing, not a dedicated forced-alignment model.
+- M4B: the FFmpeg assembler and real two-chapter integration tests are implemented, but the worker does not yet download segment audio and invoke it.
+- The transfer broker remains an external dependency. It must issue short-lived PUT/GET URLs; the app's generic uploader and job coordinator are ready for that contract.
