@@ -82,9 +82,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val mergedDialogue = mergeAnalysisArray(existing?.optJSONArray("dialogue"), incoming.optJSONArray("dialogue")) {
             it.optString("resolved_speaker_id", it.optString("matched_speaker_id")) + "|" + it.optString("quote").trim().lowercase()
         }
-        val mergedReferences = mergeAnalysisArray(existing?.optJSONArray("unresolved_references"), incoming.optJSONArray("unresolved_references")) {
-            it.optString("reference").trim().lowercase() + "|" + it.optString("context").trim().lowercase()
-        }
+        val mergedReferences = mergeAnalysisStrings(
+            existing?.optJSONArray("unresolved_references"),
+            incoming.optJSONArray("unresolved_references"),
+        )
         val latestChunk = mergedChunks.lastOrNull()?.optJSONObject("chunk") ?: chunk
         val merged = JSONObject()
             .put("schema_version", 1)
@@ -104,6 +105,18 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             "Could not persist chapter analysis."
         }
         event(projectId, "chapter_analysis_saved", "Persisted Gemini chapter analysis chunk on the phone.", chapterId)
+    }
+
+    private fun mergeAnalysisStrings(existing: JSONArray?, incoming: JSONArray?): JSONArray {
+        val merged = JSONArray()
+        val seen = mutableSetOf<String>()
+        listOfNotNull(existing, incoming).forEach { array ->
+            for (index in 0 until array.length()) {
+                val value = array.optString(index).trim()
+                if (value.isNotBlank() && seen.add(value.lowercase())) merged.put(value)
+            }
+        }
+        return merged
     }
 
     private fun mergeAnalysisArray(
