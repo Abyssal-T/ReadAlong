@@ -150,6 +150,11 @@ add_library(qwen3_tts_jni SHARED
 target_include_directories(qwen3_tts_jni PRIVATE "${QWEN3_TTS_ROOT}/src")
 target_compile_definitions(qwen3_tts_jni PRIVATE QWEN3_TTS_STATIC)
 target_link_libraries(qwen3_tts_jni PRIVATE qwen3_tts log)
+target_compile_options(qwen3_tts_jni PRIVATE -O3)
+target_link_options(qwen3_tts_jni PRIVATE "-Wl,-z,max-page-size=16384")
+foreach(_qwen_target text_tokenizer tts_transformer audio_tokenizer_encoder speech_tokenizer_encoder audio_tokenizer_decoder qwen3_tts)
+    target_compile_options(${_qwen_target} PRIVATE -O3)
+endforeach()
 
 
 # Existing ReadAlong Whistle transcription runtime.
