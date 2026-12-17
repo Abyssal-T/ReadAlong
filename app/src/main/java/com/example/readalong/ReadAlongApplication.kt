@@ -199,7 +199,7 @@ class ReadAlongApplication : Application() {
     val generatorSegmentAligner by lazy { com.example.readalong.data.generator.GeneratorSegmentAligner(whistleEngine, generatorRepository, generatorAudioStore) }
     val generatorVoiceAssetStore by lazy { com.example.readalong.data.generator.GeneratorVoiceAssetStore(this) }
     val generatorJobMonitor by lazy {
-        com.example.readalong.data.generator.GeneratorJobMonitor(generatorRepository, generatorGitHubActions)
+        com.example.readalong.data.generator.GeneratorJobMonitor(generatorRepository, generatorGitHubActions, generatorGitHubActions)
     }
     val generatorJobSubmission by lazy {
         com.example.readalong.data.generator.GeneratorJobSubmission(
