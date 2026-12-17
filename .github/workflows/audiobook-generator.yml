@@ -2,26 +2,6 @@ name: Audiobook generator
 run-name: Audiobook ${{ inputs.project_id || 'CI' }} / ${{ inputs.job_id || github.sha }}
 
 on:
-  push:
-    branches:
-      - feature/full-cast-audiobook-generator
-    paths:
-      - '.github/workflows/audiobook-generator.yml'
-      - 'tools/audiobook_generator/**'
-      - 'docs/full-cast-generator/**'
-      - 'app/src/main/java/com/example/readalong/data/generator/**'
-      - 'app/src/main/java/com/example/readalong/ReadAlongApplication.kt'
-      - 'app/src/main/java/com/example/readalong/ui/ReadAlongApp.kt'
-      - 'app/src/main/java/com/example/readalong/ui/about/SettingsScreen.kt'
-      - 'app/src/main/java/com/example/readalong/ui/generator/**'
-      - 'app/src/androidTest/java/com/example/readalong/data/generator/**'
-      - 'app/src/test/java/com/example/readalong/domain/alignment/**'
-      - 'app/build.gradle.kts'
-      - 'app/src/main/cpp/**'
-      - 'app/src/main/java/com/qwen/tts/studio/engine/**'
-      - '.gitmodules'
-      - 'external/**'
-      - 'gradle/**'
   pull_request:
     branches: [main]
     paths:
