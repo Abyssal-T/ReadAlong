@@ -96,6 +96,49 @@ def validate_payload(payload: Any, expected_project_id: str,
             raise JobContractError("Segment text must be non-empty and at most 4,000 characters")
         if not ID_RE.fullmatch(str(segment.get("voice_profile_id", ""))):
             raise JobContractError("Invalid voice_profile_id")
+    if expected_operation == "assemble-m4b":
+        archive = payload.get("archive")
+        if not isinstance(archive, dict):
+            raise JobContractError("assemble-m4b requires an encrypted archive manifest")
+        expected_tag = "readalong-export-" + hashlib.sha256(expected_job_id.encode("utf-8")).hexdigest()[:20]
+        if archive.get("release_tag") != expected_tag or archive.get("format") != "zip":
+            raise JobContractError("Invalid export release tag or archive format")
+        if archive.get("encryption") != "AES-256-GCM" or archive.get("magic") != "RLA1":
+            raise JobContractError("Unsupported export archive encryption")
+        if archive.get("aad") != "readalong-audiobook-generator:asset:v1":
+            raise JobContractError("Invalid export archive authentication context")
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", str(archive.get("sha256", ""))):
+            raise JobContractError("Export archive requires a SHA-256 checksum")
+        total_bytes = archive.get("bytes")
+        if not isinstance(total_bytes, int) or total_bytes <= 32 or total_bytes > 8 * 1024 * 1024 * 1024:
+            raise JobContractError("Export archive byte count is invalid")
+        if not isinstance(archive.get("release_id"), int) or archive["release_id"] <= 0:
+            raise JobContractError("Export archive release ID is invalid")
+        for field in ("chapter_count", "segment_count"):
+            if not isinstance(archive.get(field), int) or archive[field] <= 0:
+                raise JobContractError("Export archive count is invalid")
+        chunks = archive.get("chunks")
+        if not isinstance(chunks, list) or not chunks or len(chunks) > 32:
+            raise JobContractError("Export archive chunk list is invalid")
+        chunk_total = 0
+        for index, chunk in enumerate(chunks):
+            if not isinstance(chunk, dict):
+                raise JobContractError("Export archive chunk entry is invalid")
+            expected_name = f"archive-{index:03d}.enc"
+            if chunk.get("name") != expected_name:
+                raise JobContractError("Export archive chunk order or name is invalid")
+            chunk_bytes = chunk.get("bytes")
+            if not isinstance(chunk_bytes, int) or chunk_bytes <= 0 or chunk_bytes > 1_500_000_000:
+                raise JobContractError("Export archive chunk size is invalid")
+            if not re.fullmatch(r"[a-fA-F0-9]{64}", str(chunk.get("sha256", ""))):
+                raise JobContractError("Export archive chunk checksum is invalid")
+            parsed = urlsplit(str(chunk.get("url", "")))
+            expected_path = f"/Abyssal-T/ReadAlong/releases/download/{expected_tag}/{expected_name}"
+            if parsed.scheme != "https" or parsed.netloc != "github.com" or parsed.path != expected_path or parsed.query or parsed.fragment:
+                raise JobContractError("Export archive chunk URL is invalid")
+            chunk_total += chunk_bytes
+        if chunk_total != total_bytes:
+            raise JobContractError("Export archive chunks do not match the declared byte count")
     return payload
 
 
