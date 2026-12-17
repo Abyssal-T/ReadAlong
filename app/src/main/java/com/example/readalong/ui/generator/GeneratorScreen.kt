@@ -837,6 +837,30 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(job.operation, style = MaterialTheme.typography.titleSmall)
                             Text("${job.id.take(22)}… · ${job.status}", style = MaterialTheme.typography.bodySmall)
+                            if (job.operation == "assemble-m4b" && job.status == "succeeded") {
+                                Button(
+                                    enabled = !loading,
+                                    onClick = {
+                                        loading = true
+                                        scope.launch {
+                                            try {
+                                                val saved = app.generatorJobMonitor.downloadM4BExport(
+                                                    job.id,
+                                                    File(context.cacheDir, job.id + ".artifact.zip"),
+                                                    app.generatorM4BExportStore,
+                                                )
+                                                exportsByProject = exportsByProject + (job.projectId to app.generatorRepository.getExports(job.projectId))
+                                                localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                                message = "Saved verified M4B to phone storage: " + saved.chapterCount + " chapters, " + (saved.bytes / (1024L * 1024L)) + " MB."
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not save the M4B artifact."
+                                            } finally {
+                                                loading = false
+                                            }
+                                        }
+                                    },
+                                ) { Text("Save M4B to phone") }
+                            }
                             if (job.operation == "analyze-chapter" && job.status == "succeeded") {
                                 Button(
                                     enabled = !loading,
