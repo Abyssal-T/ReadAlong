@@ -396,11 +396,19 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         try {
                                             val chapter = app.generatorRepository.getChapters(project.id).firstOrNull()
                                                 ?: error("No chapter sections were indexed for this project.")
+                                            val currentChapter = app.generatorRepository.getChapter(chapter.id) ?: chapter
+                                            val previousAnalysis = currentChapter.analysisJson?.let { JSONObject(it) }
+                                            require(previousAnalysis?.optBoolean("complete") != true) {
+                                                "The first chapter has already been fully analyzed."
+                                            }
+                                            val blockOffset = previousAnalysis?.optInt("next_block_offset") ?: 0
+                                            val charOffset = previousAnalysis?.optInt("next_char_offset") ?: 0
+                                            val chunkIndex = (previousAnalysis?.optInt("last_chunk_index", -1) ?: -1) + 1
                                             val textChunk = app.generatorChapterReader.readTextChunk(
                                                 projectId = project.id,
                                                 chapterId = chapter.id,
-                                                blockOffset = 0,
-                                                charOffset = 0,
+                                                blockOffset = blockOffset,
+                                                charOffset = charOffset,
                                                 maxChars = 60_000,
                                             )
                                             require(textChunk.text.isNotBlank()) { "The first chapter chunk contains no readable text." }
@@ -425,22 +433,22 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     .put("text", textChunk.text)
                                                     .put("known_cast", JSONArray()))
                                                 .put("chunk", JSONObject()
-                                                    .put("chunk_index", 0)
-                                                    .put("block_offset", 0)
-                                                    .put("char_offset", 0)
+                                                    .put("chunk_index", chunkIndex)
+                                                    .put("block_offset", blockOffset)
+                                                    .put("char_offset", charOffset)
                                                     .put("next_block_offset", textChunk.nextBlockOffset)
                                                     .put("next_char_offset", textChunk.nextCharOffset)
                                                     .put("end_reached", textChunk.endReached))
                                                 .toString()
                                             app.generatorJobSubmission.submit(job, payload)
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
-                                            message = "Submitted the first ${textChunk.text.length}-character chunk of ${chapter.title} to Gemini. Remaining chapter text: ${!textChunk.endReached}."
+                                            message = "Submitted chapter chunk ${chunkIndex + 1} (${textChunk.text.length} characters) of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
                                         } catch (failure: Exception) {
                                             message = failure.message ?: "Could not submit chapter analysis."
                                         } finally { loading = false }
                                     }
                                 },
-                            ) { Text("Analyze first chapter chunk") }
+                            ) { Text("Analyze / continue first chapter") }
                         }
                     }
                 }
