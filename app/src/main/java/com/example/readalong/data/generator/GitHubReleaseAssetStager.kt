@@ -1,6 +1,7 @@
 package com.example.readalong.data.generator
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -41,27 +42,30 @@ class GitHubReleaseAssetStager(
         require(encryptedArchive.isFile && encryptedArchive.length() > 32L) { "Encrypted export archive is missing." }
         val token = tokenVault.read() ?: error("Add a GitHub token with Contents: write permission.")
         val tag = tagFor(jobId)
-        cleanupByTag(tag)
-        val release = JSONObject(request(
-            "POST",
-            "/releases",
-            JSONObject()
-                .put("tag_name", tag)
-                .put("name", "Temporary encrypted audiobook export")
-                .put("body", "Encrypted temporary input for ReadAlong job $jobId. Automatically deleted after processing.")
-                .put("draft", false)
-                .put("prerelease", true)
-                .put("target_commitish", baseRef)
-                .toString(),
-            setOf(201),
-        ))
-        val releaseId = release.getLong("id")
-        val uploadUrl = release.getString("upload_url").substringBefore("{")
-        val totalBytes = encryptedArchive.length()
-        val totalChunks = ((totalBytes + MAX_ASSET_BYTES - 1L) / MAX_ASSET_BYTES).toInt()
-        val chunks = mutableListOf<GeneratorReleaseAssetChunk>()
-        var offset = 0L
+        var releaseCreated = false
         try {
+            cleanupByTag(tag)
+            val releaseBody = request(
+                "POST",
+                "/releases",
+                JSONObject()
+                    .put("tag_name", tag)
+                    .put("name", "Temporary encrypted audiobook export")
+                    .put("body", "Encrypted temporary input for ReadAlong job $jobId. Automatically deleted after processing.")
+                    .put("draft", false)
+                    .put("prerelease", true)
+                    .put("target_commitish", baseRef)
+                    .toString(),
+                setOf(201),
+            )
+            releaseCreated = true
+            val release = JSONObject(releaseBody)
+            val releaseId = release.getLong("id")
+            val uploadUrl = release.getString("upload_url").substringBefore("{")
+            val totalBytes = encryptedArchive.length()
+            val totalChunks = ((totalBytes + MAX_ASSET_BYTES - 1L) / MAX_ASSET_BYTES).toInt()
+            val chunks = mutableListOf<GeneratorReleaseAssetChunk>()
+            var offset = 0L
             repeat(totalChunks) { index ->
                 val length = minOf(MAX_ASSET_BYTES, totalBytes - offset)
                 val name = "archive-${index.toString().padStart(3, '0')}.enc"
@@ -73,11 +77,13 @@ class GitHubReleaseAssetStager(
                 offset += length
                 onProgress(index + 1, totalChunks, offset)
             }
+            GeneratorReleaseAssetSet(releaseId, tag, chunks, totalBytes)
         } catch (failure: Throwable) {
-            runCatching { cleanupByTag(tag) }
+            if (releaseCreated) {
+                withContext(NonCancellable) { runCatching { cleanupByTag(tag) } }
+            }
             throw failure
         }
-        GeneratorReleaseAssetSet(releaseId, tag, chunks, totalBytes)
     }
 
     suspend fun cleanup(jobId: String) = withContext(Dispatchers.IO) {
