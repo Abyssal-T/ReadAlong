@@ -138,7 +138,6 @@ class GeneratorM4BArchiveBuilder(
                         zip.closeEntry()
                     }
                 }
-                raw.fd.sync()
             }
             check(temporary.renameTo(destination)) { "Could not finalize encrypted audiobook archive." }
         } catch (failure: Throwable) {
