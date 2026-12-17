@@ -32,6 +32,7 @@ interface ImportedEpubDao {
     fun paging(bookId: String, editionId: String): PagingSource<Int, ImportedEpubBlockEntity>
     @Query("SELECT * FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId ORDER BY ordinal LIMIT :limit OFFSET :offset") suspend fun blockPage(bookId: String, editionId: String, limit: Int, offset: Int): List<ImportedEpubBlockEntity>
     @Query("SELECT * FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId ORDER BY ordinal") suspend fun blocks(bookId: String, editionId: String): List<ImportedEpubBlockEntity>
+    @Query("SELECT * FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId AND manualStartMs >= 0") suspend fun manualBlocks(bookId: String, editionId: String): List<ImportedEpubBlockEntity>
     @Query("SELECT b.* FROM imported_epub_blocks b INNER JOIN imported_epubs e ON e.bookId = b.bookId AND e.editionId = b.editionId WHERE b.bookId = :bookId AND b.startMs <= :position AND b.endMs > :position ORDER BY b.ordinal")
     fun at(bookId: String, position: Long): Flow<List<ImportedEpubBlockEntity>>
     @Query("SELECT b.ordinal FROM imported_epub_blocks b INNER JOIN imported_epubs e ON e.bookId = b.bookId AND e.editionId = b.editionId WHERE b.bookId = :bookId AND b.startMs >= 0 AND b.startMs <= :position AND b.endMs > :position ORDER BY CASE WHEN b.manualStartMs >= 0 THEN 0 ELSE 1 END, b.ordinal LIMIT 1")
