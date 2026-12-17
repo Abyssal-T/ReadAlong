@@ -54,6 +54,8 @@ def main() -> int:
             chunk_text=chapter["text"],
             known_cast=chapter.get("known_cast", []),
         )
+        if "chunk" in payload:
+            analysis["chunk"] = payload["chunk"]
         result_path = Path(args.result_file)
         result_path.parent.mkdir(parents=True, exist_ok=True)
         temporary_result = result_path.with_suffix(result_path.suffix + ".partial")
