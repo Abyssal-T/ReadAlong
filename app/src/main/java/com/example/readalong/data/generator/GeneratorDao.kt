@@ -3,6 +3,7 @@ package com.example.readalong.data.generator
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
@@ -12,6 +13,7 @@ interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChapter(value: GeneratorChapterEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCastMember(value: GeneratorCastEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putVoiceProfile(value: GeneratorVoiceProfileEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertSegmentIfAbsent(value: GeneratorSegmentEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSegment(value: GeneratorSegmentEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJob(value: GeneratorJobEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun appendEvent(value: GeneratorEventEntity)
@@ -33,6 +35,9 @@ interface GeneratorDao {
 
     @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal")
     fun observeSegments(projectId: String): Flow<List<GeneratorSegmentEntity>>
+
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND stableKey = :stableKey LIMIT 1")
+    suspend fun segmentByStableKey(projectId: String, stableKey: String): GeneratorSegmentEntity?
 
     @Query("SELECT * FROM generator_segments WHERE id = :id LIMIT 1")
     suspend fun segment(id: String): GeneratorSegmentEntity?
