@@ -92,6 +92,12 @@ class ImportedEpubTest {
             val expected = words[first.split(' ').size].startMs
             assertEquals(expected, row.startMs)
             assertEquals(first.length + 1, row.toReadingSegment().anchors.single().sourceStart)
+            val spokenSource = db.readingDao().segment("split")!!.toSegment()
+            val gardenWord = com.example.readalong.domain.reading.timedParagraphWords(
+                row.toReadingSegment(), mapOf("split" to spokenSource)).single { (range, _) ->
+                row.text.substring(range.first, range.last + 1) == "garden"
+            }
+            assertEquals(words[text.split(' ').indexOf("garden")].startMs, gardenWord.second.startMs)
             assertEquals(row.ordinal, db.importedEpubDao().indexAt(id, expected + 100))
             db.bookDao().putMetadata(LibraryMetadataEntity("epub_alignment_version:$id", "${edition.editionId}:2"))
             db.importedEpubDao().putBlocks(listOf(row.copy(startMs = 1000)))
