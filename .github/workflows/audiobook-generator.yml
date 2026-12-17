@@ -38,9 +38,6 @@ on:
         options:
           - validate-project
           - analyze-chapter
-          - design-voice
-          - generate-segment
-          - align-segment
           - assemble-m4b
       payload_url:
         description: Short-lived HTTPS URL for encrypted job JSON (never a permanent project URL)
