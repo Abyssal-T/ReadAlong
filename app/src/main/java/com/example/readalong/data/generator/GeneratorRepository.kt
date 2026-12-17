@@ -32,6 +32,12 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             require(existing.sourceFingerprint.equals(sourceFingerprint, ignoreCase = true)) {
                 "Project ID already belongs to a different EPUB"
             }
+            if (existing.sourceEpubPath != sourceEpubPath) {
+                val now = System.currentTimeMillis()
+                dao.updateProjectSourcePath(id, sourceEpubPath, now)
+                event(id, "source_path_refreshed", "Updated the local EPUB file location without resetting project progress.")
+                return@withTransaction existing.copy(sourceEpubPath = sourceEpubPath, updatedAt = now)
+            }
             return@withTransaction existing
         }
         val now = System.currentTimeMillis()
