@@ -76,20 +76,18 @@ async function createPayload(request, env) {
 
   const id = crypto.randomUUID().replace(/-/g, "");
   const uploadToken = randomToken();
-  const downloadToken = randomToken();
   const expiresAt = Math.floor(Date.now() / 1000) + ttl;
   const key = `payloads/${id}.bin`;
   const meta = {
     id, key, projectId, jobId, operation, expectedSha, sizeBytes, expiresAt,
     uploadTokenHash: await sha256(uploadToken),
-    downloadTokenHash: await sha256(downloadToken),
     uploaded: false,
   };
   await env.PAYLOAD_META.put(id, JSON.stringify(meta), { expirationTtl: ttl + 3600 });
   const origin = new URL(request.url).origin;
   return json({
     upload_url: `${origin}/v1/objects/${id}?token=${encodeURIComponent(uploadToken)}`,
-    download_url: `${origin}/v1/objects/${id}?token=${encodeURIComponent(downloadToken)}`,
+    download_url: `${origin}/v1/objects/${id}`,
     expires_at_epoch_seconds: expiresAt,
   }, 201);
 }
@@ -126,8 +124,8 @@ async function objectRoute(request, env, id) {
   }
 
   if (request.method === "GET") {
+    if (!(await authorized(request, env))) return json({ error: "Unauthorized" }, 401);
     if (!meta.uploaded) return json({ error: "Payload is not uploaded yet" }, 409);
-    if (!constantTimeEqual(tokenHash, meta.downloadTokenHash)) return json({ error: "Invalid download token" }, 403);
     const object = await env.PAYLOADS.get(meta.key);
     if (!object) return json({ error: "Payload not found" }, 404);
     return new Response(object.body, {
