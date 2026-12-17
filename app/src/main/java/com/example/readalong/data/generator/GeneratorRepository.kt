@@ -48,6 +48,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val mergedReferences = mergeAnalysisArray(existing?.optJSONArray("unresolved_references"), incoming.optJSONArray("unresolved_references")) {
             it.optString("reference").trim().lowercase() + "|" + it.optString("context").trim().lowercase()
         }
+        val latestChunk = mergedChunks.lastOrNull()?.optJSONObject("chunk") ?: chunk
         val merged = JSONObject()
             .put("schema_version", 1)
             .put("chapter_id", chapterId)
@@ -55,10 +56,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             .put("dialogue", mergedDialogue)
             .put("unresolved_references", mergedReferences)
             .put("chunks", JSONArray().apply { mergedChunks.forEach { put(it) } })
-            .put("last_chunk_index", chunkIndex)
-            .put("next_block_offset", chunk.optInt("next_block_offset"))
-            .put("next_char_offset", chunk.optInt("next_char_offset"))
-            .put("complete", chunk.optBoolean("end_reached"))
+            .put("last_chunk_index", latestChunk.optInt("chunk_index"))
+            .put("next_block_offset", latestChunk.optInt("next_block_offset"))
+            .put("next_char_offset", latestChunk.optInt("next_char_offset"))
+            .put("complete", latestChunk.optBoolean("end_reached"))
         val encoded = merged.toString()
         require(encoded.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024) { "Merged chapter analysis exceeds the local storage limit." }
         check(dao.saveChapterAnalysis(chapterId, encoded, System.currentTimeMillis()) == 1) {
