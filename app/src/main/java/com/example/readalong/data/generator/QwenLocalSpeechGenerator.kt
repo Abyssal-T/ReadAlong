@@ -31,11 +31,11 @@ class QwenLocalSpeechGenerator(
     private var engine: QwenEngine? = null
     private var loadedTalker: String? = null
 
-    fun isBaseModelReady(): Boolean = modelStore.isBaseReady()
+    fun isSpeechModelReady(): Boolean = modelStore.isSpeechModelReady()
     fun isVoiceDesignModelReady(): Boolean = modelStore.isVoiceDesignReady()
 
-    suspend fun downloadBaseModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
-        modelStore.downloadBase(onProgress)
+    suspend fun downloadSpeechModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
+        modelStore.downloadSpeechModel(onProgress)
 
     suspend fun downloadVoiceDesignModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
         modelStore.downloadVoiceDesign(onProgress)
@@ -133,9 +133,9 @@ class QwenLocalSpeechGenerator(
             val referencePath = profile.referenceAudioPath ?: error("Voice profile has no generated reference audio.")
             val referenceSha = profile.referenceAudioSha256 ?: error("Voice profile reference checksum is missing.")
             require(voiceAssets.verify(referencePath, referenceSha)) { "Voice reference failed checksum verification." }
-            modelStore.downloadBase()
+            modelStore.downloadSpeechModel()
             requireAvailableMemory(2_000L * 1024L * 1024L, "Base speech")
-            val native = engineFor(modelStore.baseTalker.name)
+            val native = engineFor(modelStore.customVoiceTalker.name)
             require(native.getModelCapabilities()?.supportsCloning == true) {
                 "The downloaded Qwen Base model does not expose reference-voice cloning."
             }
