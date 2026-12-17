@@ -59,10 +59,10 @@ Only encrypted payload bytes are committed to the temporary branch. The workflow
 
 - Gemini: chapter analysis, speaker attribution, performance directions, and compact story-memory updates.
 - Qwen3-TTS VoiceDesign runs on-device using the 1.7B Q4_K_M CPU model to create original synthetic reference WAVs from natural-language voice descriptions. Qwen CustomVoice runs on-device using the 0.6B Q4_K_M CPU model to extract a reusable ICL prompt from each synthetic reference and to synthesize every assigned segment. No existing audiobook/M4B audio is used as the voice source.
-- Alignment: forced alignment against the exact generated audio and original text. Alignment provider is replaceable.
+- Alignment: on-device Whistle ASR maps the recognizer's real word timestamps back to the exact generated audio and source text. This is ASR-assisted alignment, not a dedicated forced-aligner model.
 - FFmpeg: chaptered M4B assembly on the workflow runner; the finished M4B is returned to the phone.
 
-No provider API key is committed. Required GitHub secrets will be documented when each provider adapter is implemented.
+No provider API key is committed. Gemini chapter analysis uses a user-owned GEMINI_API_KEY secret; local Qwen speech synthesis needs no hosted GPU or speech-provider key.
 
 ## Current implementation stage
 
@@ -78,14 +78,17 @@ The `analyze-chapter` workflow operation now calls the Gemini Interactions API w
 
 The existing `EpubAligner` now exposes per-word anchors using the recognizer's actual `TranscriptWord` timestamps. `GeneratorSegmentAligner` transcribes verified saved audio in bounded 30-second windows with ReadAlong's offline Whistle engine, maps real times to source text, enforces a minimum coverage threshold, and persists alignment JSON. This is ASR-assisted on-device post-processing, not a dedicated forced-alignment model or GitHub alignment job.
 
-The Android app now includes a CPU-only Qwen3 TTS native runtime. It downloads checksum-pinned 0.6B CustomVoice and 1.7B VoiceDesign Q4_K_M models to private phone storage, creates original synthetic reference WAVs with VoiceDesign, and uses the CustomVoice model with those references for speech segments. This avoids a cloud GPU and avoids using the original audiobook as a voice source. Device-level synthesis still needs testing on the target phone. The worker deliberately rejects `design-voice`, `generate-segment`, `align-segment`, and `assemble-m4b` until the workflow can execute them and return their assets; only `validate-project` and `analyze-chapter` are currently executable. The FFmpeg M4B assembler normalizes verified segments, encodes AAC, embeds book metadata and chapter markers, verifies the output, and has real FFmpeg integration tests. A Room-backed phone export record and atomic private-file store now verify and retain completed M4B files; the workflow does not yet download generated audio and invoke the assembler. Large chapter text is read lazily after import, but the legacy EPUB import parser still has archive/text-size limits and is not yet a fully streaming importer. No complete APK build for this newest revision is confirmed yet; the most recent Android compile exposed a Room query/entity mismatch that has been corrected and is awaiting the next CI run. Qwen speech inference is local CPU work; no hosted GPU is required. The remote worker remains responsible only for chapter analysis and final M4B assembly.
+The Android app now includes a CPU-only Qwen3-TTS native runtime. It downloads checksum-pinned 0.6B CustomVoice and 1.7B VoiceDesign Q4_K_M models to private phone storage, creates original synthetic reference WAVs with VoiceDesign, extracts reusable ICL prompts, and synthesizes assigned speech segments with CustomVoice. No cloud GPU or original-audiobook voice cloning is required. The target phone still needs real-device performance testing. The UI can continue bounded Gemini analysis through successive chapters, plan all analyzed chapters, generate all planned speech, and align all saved audio using actual Whistle word timestamps. The user must create a synthetic voice for the narrator and each attributed character before generating the full project.
+
+The M4B export path is now connected end to end in code: the phone verifies every generated segment, streams them into an AES-256-GCM encrypted ZIP, splits it into temporary GitHub Release assets, and dispatches an `assemble-m4b` job. The worker validates the release manifest, downloads and verifies every encrypted chunk, decrypts the archive, verifies each segment, assembles a chaptered AAC M4B with FFmpeg, and returns a seven-day artifact. The phone streams the artifact download, verifies its size/checksum/chapter count, stores it in app-private storage, and can copy it to Downloads through Android's document picker. Temporary payload branches, release assets, and tags are removed by a cleanup job. The user only needs Android, a GitHub token with Actions/Contents write permissions, the AES key secret, and a Gemini API key for AI chapter analysis.
+
+Large chapter text is read lazily after import, but the legacy EPUB import parser still has archive/text-size limits and is not yet a fully streaming importer. The generated word alignments are persisted in the generator database; integrating them directly into the main ReadAlong playback timeline remains to be verified. The latest M4B and UI changes are awaiting CI and real-device testing.
 
 ## Next slices
 
-1. Configure the GitHub fine-grained token with Actions: read/write and Contents: read/write, and add the phone-generated AES key as GENERATOR_PAYLOAD_KEY_B64. The encrypted GitHub branch mailbox requires no separate storage account.
-2. Connect the Qwen VoiceDesign/Base adapter to a CUDA worker, then return the synthetic reference WAV and reusable prompt to the phone. The current worker rejects these operations rather than falsely marking them complete.
-3. Add resumable segment planning, generation, audio transfer, checksum verification, and local result ingestion.
-4. Decide whether Whistle's ASR-based timestamps meet the quality target or add a dedicated forced-aligner worker; then add audio QC.
-5. Connect the FFmpeg assembler to verified segment assets, return the M4B, and commit it through the phone-local export store.
-6. Replace the remaining legacy EPUB import limits with a streaming archive/text importer.
-7. Finish the production cast/voice/export UI and end-to-end tests using one chapter, one narrator, and two characters.
+1. Configure the GitHub fine-grained token with Actions: write and Contents: write, add the phone-generated AES key as `GENERATOR_PAYLOAD_KEY_B64`, and add a Gemini API key as `GEMINI_API_KEY` if AI chapter analysis is wanted.
+2. Run a real-device test on the target Android phone: download the Qwen models, design the narrator and character voices, synthesize a short chapter, and measure CPU speed, memory use, heat, and battery.
+3. Exercise the full-book flow across multiple chapters, including continuing Gemini analysis, voice assignment, resumable speech generation, and real word alignment.
+4. Verify M4B export with a multi-chapter book over GitHub Releases, artifact download, local storage, and Save to Downloads.
+5. Replace the remaining legacy EPUB import archive/text-size limits with a streaming importer.
+6. Integrate the generator's saved word timestamps with the main ReadAlong playback timeline and run an end-to-end read-along test.
