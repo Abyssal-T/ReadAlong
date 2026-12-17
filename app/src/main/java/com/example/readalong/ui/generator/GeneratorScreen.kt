@@ -23,6 +23,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.data.local.ImportedEpubEntity
 import java.io.File
+import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -70,6 +73,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
+    var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
+    var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
 
     LaunchedEffect(Unit) {
         qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
@@ -99,6 +104,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         segmentsByChapter = projects.flatMap { project ->
             runCatching { app.generatorRepository.getSegments(project.id) }.getOrDefault(emptyList())
         }.groupBy { it.chapterId }
+        exportsByProject = projects.associate { project ->
+            project.id to runCatching { app.generatorRepository.getExports(project.id) }.getOrDefault(emptyList())
+        }
     }
 
     fun createProject(edition: ImportedEpubEntity) {
