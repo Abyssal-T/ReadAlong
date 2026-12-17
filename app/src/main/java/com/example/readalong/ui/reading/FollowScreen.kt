@@ -90,8 +90,8 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
     // Search accent: the cover's bright accent on dark pages, its deeper tone on light and sepia pages.
     val darkPage = preferences.theme == "DARK" || preferences.theme == "BLACK"
     val searchAccent = if (darkPage) palette.accent else pagePalette.preview
-    // The spoken sentence turns the page's strong ink (no highlight box): white on Cover and Dark,
-    // near-black on Light, dark brown on Sepia; the rest of the text stays muted.
+    // The currently spoken word uses the page's strong ink plus a subtle background;
+    // the rest of the text stays muted in ReadAlong mode.
     val (spokenInk, restInk) = when (preferences.theme) {
         "LIGHT" -> Color(0xFF14181B) to Color(0xFF7D8682)
         "SEPIA" -> SepiaInk to Color(0xFF9C8B72)
