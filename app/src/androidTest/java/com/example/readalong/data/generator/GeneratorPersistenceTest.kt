@@ -231,7 +231,7 @@ class GeneratorPersistenceTest {
         )
         repository.enqueueJob(job)
         repository.recordJobResult(job.id, "succeeded", remoteRunId = 9876L)
-        val resultJson = """{"chapter_id":"${chapter.id}","entities":[{"canonical_name":"Mira"}],"dialogue":[{"quote":"Hello."}],"unresolved_references":[],"chunk":{"chunk_index":0,"block_offset":0,"char_offset":0,"next_block_offset":1,"next_char_offset":0,"end_reached":true}}"""
+        val resultJson = """{"chapter_id":"${chapter.id}","entities":[{"canonical_name":"Mira","is_character":true,"is_possible_speaker":true,"gender_presentation":"unknown","description_evidence":"A named character.","voice_notes":"Calm, measured phrasing.","confidence":0.95}],"dialogue":[{"quote":"Hello.","speaker_name":"Mira","matched_speaker_id":"","attribution_evidence":"Clear dialogue tag.","confidence":0.95}],"unresolved_references":[],"chunk":{"chunk_index":0,"block_offset":0,"char_offset":0,"next_block_offset":1,"next_char_offset":0,"end_reached":true}}"""
         val zipBytes = ByteArrayOutputStream().also { buffer ->
             ZipOutputStream(buffer).use { zip ->
                 zip.putNextEntry(ZipEntry("generator-result.json"))
@@ -266,6 +266,14 @@ class GeneratorPersistenceTest {
         assertTrue(savedAnalysis.optBoolean("complete"))
         assertTrue(savedAnalysis.optJSONArray("entities")!!.length() == 1)
         assertTrue(savedAnalysis.optJSONArray("chunks")!!.length() == 1)
+        val cast = repository.getCastMembers(projectId).single()
+        assertTrue(cast.displayName == "Mira")
+        assertTrue(cast.identityKind == "provisional")
+        assertTrue(cast.genderPresentation == "neutral")
+        val savedEntity = savedAnalysis.optJSONArray("entities")!!.getJSONObject(0)
+        assertTrue(savedEntity.optString("speaker_id") == cast.id)
+        val savedDialogue = savedAnalysis.optJSONArray("dialogue")!!.getJSONObject(0)
+        assertTrue(savedDialogue.optString("resolved_speaker_id") == cast.id)
     }
 
     @Test fun generatedAudioAlignmentUsesRealWordTimesAndPersistsThem() = runBlocking {
