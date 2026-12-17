@@ -7,7 +7,7 @@ import java.security.MessageDigest
 
 data class StoredVoiceAsset(val relativePath: String, val sha256: String, val byteCount: Int)
 
-/** Durable app-private storage for synthetic reference WAVs and opaque Qwen Base prompt files. */
+/** Durable app-private storage for synthetic reference WAVs and opaque Qwen CustomVoice ICL prompt files. */
 class GeneratorVoiceAssetStore(context: Context) {
     private val root = File(context.filesDir, "audiobook-generator/voice-profiles")
 
