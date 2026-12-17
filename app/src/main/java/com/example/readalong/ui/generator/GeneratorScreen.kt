@@ -100,6 +100,14 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
     var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
 
+    LaunchedEffect(projects.map { it.id }) {
+        if (projects.isNotEmpty()) {
+            exportsByProject = projects.associate { project ->
+                project.id to runCatching { app.generatorRepository.getExports(project.id) }.getOrDefault(emptyList())
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
