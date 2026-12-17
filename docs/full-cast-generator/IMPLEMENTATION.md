@@ -63,10 +63,9 @@ The workflow runs the Python contract tests and compiles both the GitHub debug A
 
 ## Next slices
 
-1. Add the Android Room entities/repositories and migration for projects, chapters, cast, voice profiles, segments, and job checkpoints.
-2. Add phone-side encrypted short-lived payload transfer and GitHub workflow dispatch/status polling.
-3. Add Gemini analysis and cast-resolution contracts.
-4. Add Qwen VoiceDesign provider adapter, synthetic reference generation, reusable Base prompt creation, and voice preview.
-5. Add resumable segment generation and local result ingestion.
-6. Add forced alignment, audio QC, and local M4B export.
-7. Add end-to-end tests using one chapter, one narrator, and two characters.
+1. Add the encrypted short-lived payload transfer/broker adapter and matching worker-side decrypt/verify path.
+2. Add Gemini analysis and cast-resolution contracts, including stable provisional speaker IDs and chapter memory.
+3. Add Qwen VoiceDesign provider adapter, synthetic reference generation, reusable Base prompt creation, and voice preview.
+4. Add resumable segment generation and verified local result ingestion.
+5. Add forced alignment, audio QC, and local M4B export.
+6. Add the production UI and end-to-end tests using one chapter, one narrator, and two characters.
