@@ -63,6 +63,18 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         if (tokenSaved) runs = runCatching { app.generatorGitHubActions.recentRuns(10) }.getOrDefault(emptyList())
     }
 
+    LaunchedEffect(projects.map { it.id }, tokenSaved) {
+        if (tokenSaved) {
+            projects.forEach { project ->
+                runCatching { app.generatorJobMonitor.sync(project.id) }
+            }
+            runs = runCatching { app.generatorGitHubActions.recentRuns(10) }.getOrDefault(runs)
+        }
+        localJobs = projects.flatMap { project ->
+            runCatching { app.generatorRepository.getJobs(project.id) }.getOrDefault(emptyList())
+        }
+    }
+
     fun createProject(edition: ImportedEpubEntity) {
         if (loading) return
         loading = true
