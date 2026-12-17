@@ -1,6 +1,6 @@
 # Cloudflare R2 transfer broker
 
-This optional Worker is the short-lived encrypted payload transport used by the Android submission coordinator. It stores **ciphertext only** in a private R2 bucket. The phone encrypts each job with AES-256-GCM before upload; GitHub Actions receives a one-hour HTTPS download URL and the ciphertext SHA-256.
+This optional Worker is the short-lived encrypted payload transport used by the Android submission coordinator. It stores **ciphertext only** in a private R2 bucket. The phone encrypts each job with AES-256-GCM before upload; GitHub Actions receives a six-hour HTTPS download URL and the ciphertext SHA-256.
 
 ## Deploy
 
@@ -19,7 +19,7 @@ This optional Worker is the short-lived encrypted payload transport used by the 
 9. In ReadAlong's audiobook generator screen, enter the deployed Worker HTTPS base URL (for example, `https://readalong-generator-transfer.<your-account>.workers.dev`) and the same broker token.
 
 The Worker exposes:
-- `POST /v1/payloads` — authenticated request for a one-hour upload/download URL pair.
+- `POST /v1/payloads` — authenticated request for a six-hour upload/download URL pair.
 - `PUT /v1/objects/{id}?token=...` — one-time upload; exact byte count and SHA-256 are checked.
 - `GET /v1/objects/{id}` — authenticated download for the GitHub runner (the bearer token is an Actions secret, not a workflow input).
 - `DELETE /v1/payloads/{id}` — authenticated manual cleanup.
@@ -31,9 +31,9 @@ A scheduled hourly task removes expired R2 objects and their KV metadata. The Wo
 - Keep the R2 bucket private; do not enable public bucket access.
 - Store `BROKER_API_TOKEN` only as a Wrangler secret and in ReadAlong's Android Keystore-backed credential vault.
 - The Worker stores ciphertext, never the plaintext book text or AES key.
-- The upload URL contains a random one-time upload token and expires after one hour. The download URL contains only an opaque object ID; the runner authenticates with the Actions secret, so the broker bearer token is not exposed in workflow inputs.
+- The upload URL contains a random one-time upload token and expires after six hours. The download URL contains only an opaque object ID; the runner authenticates with the Actions secret, so the broker bearer token is not exposed in workflow inputs.
 - The current Android encrypted job payload limit is 2 MiB plaintext / 3 MiB encrypted transfer.
-- The GitHub runner must download the payload before the one-hour URL expires.
+- The GitHub runner must download the payload before the six-hour URL expires.
 - The phone remains the permanent store for EPUBs, generated audio, alignments, and exported M4B files. R2 is only a temporary transfer hop.
 
 For a production deployment, enable Cloudflare account-level access controls and review R2/KV usage and retention settings.
