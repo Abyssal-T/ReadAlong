@@ -87,7 +87,7 @@ class GeneratorSegmentAligner(
             .put("coverage", coverage.toDouble())
             .put("words", JSONArray().apply {
                 words.distinctBy { it.start to it.end }.forEach { word ->
-                    put(JSONObject()
+                    this.put(JSONObject()
                         .put("word", word.word)
                         .put("start_ms", word.startMs)
                         .put("end_ms", word.endMs)
