@@ -1,0 +1,218 @@
+package com.example.readalong.data.generator
+
+import android.content.Context
+import com.qwen.tts.studio.engine.QwenEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.util.UUID
+
+/**
+ * CPU-only, phone-local Qwen3-TTS adapter. VoiceDesign creates an original reference clip;
+ * the smaller Base model uses that clip for each cast member's speech. No audiobook source
+ * recording is used as a voice reference.
+ */
+class QwenLocalSpeechGenerator(
+    context: Context,
+    private val repository: GeneratorRepository,
+    private val voiceAssets: GeneratorVoiceAssetStore,
+    private val audioStore: GeneratorAudioStore,
+) : AutoCloseable {
+    private val modelStore = QwenModelStore(File(context.filesDir, "qwen3-tts-models"))
+    private val operationMutex = Mutex()
+    private var engine: QwenEngine? = null
+    private var loadedTalker: String? = null
+
+    fun isBaseModelReady(): Boolean = modelStore.isBaseReady()
+    fun isVoiceDesignModelReady(): Boolean = modelStore.isVoiceDesignReady()
+
+    suspend fun downloadBaseModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
+        modelStore.downloadBase(onProgress)
+
+    suspend fun downloadVoiceDesignModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
+        modelStore.downloadVoiceDesign(onProgress)
+
+    suspend fun createDesignedVoice(
+        projectId: String,
+        castMemberId: String?,
+        designPrompt: String,
+        sampleText: String = DEFAULT_VOICE_SAMPLE,
+        onProgress: (QwenDownloadProgress) -> Unit = {},
+    ): GeneratorVoiceProfileEntity = operationMutex.withLock {
+        withContext(Dispatchers.IO) {
+            require(designPrompt.isNotBlank() && designPrompt.length <= 2_000) {
+                "Voice description must contain 1–2,000 characters."
+            }
+            require(sampleText.isNotBlank() && sampleText.length <= 500) {
+                "Voice sample text must contain 1–500 characters."
+            }
+            val project = repository.getProject(projectId) ?: error("Unknown audiobook project.")
+            if (castMemberId != null) {
+                val castMember = repository.getCastMember(castMemberId) ?: error("Unknown cast member.")
+                require(castMember.projectId == project.id) { "Cast member belongs to another project." }
+            }
+            modelStore.downloadVoiceDesign(onProgress)
+            val fingerprint = sha256("$projectId|$castMemberId|$designPrompt|$sampleText|$VOICE_DESIGN_MODEL")
+            val profileId = "qwen-${fingerprint.take(32)}"
+            val now = System.currentTimeMillis()
+            val existing = repository.getVoiceProfile(profileId)
+            if (existing?.status == "ready" && existing.referenceAudioPath != null &&
+                existing.referenceAudioSha256 != null &&
+                voiceAssets.verify(existing.referenceAudioPath, existing.referenceAudioSha256)
+            ) {
+                if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
+                return@withContext existing
+            }
+            val profile = GeneratorVoiceProfileEntity(
+                id = profileId,
+                projectId = projectId,
+                castMemberId = castMemberId,
+                designPrompt = designPrompt.trim(),
+                fingerprint = fingerprint,
+                provider = "qwen3-tts-android-cpu",
+                modelVersion = VOICE_DESIGN_MODEL,
+                status = "designing",
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+            )
+            repository.saveVoiceProfile(profile)
+            try {
+                val native = engineFor(modelStore.voiceDesignTalker.name)
+                val result = native.synthesize(
+                    text = sampleText,
+                    params = QwenEngine.NativeParams(
+                        languageId = ENGLISH_LANGUAGE_ID,
+                        instruction = designPrompt.trim(),
+                        maxAudioTokens = 512,
+                    ),
+                )
+                val samples = result.audio
+                check(result.success && samples != null && samples.isNotEmpty()) {
+                    result.errorMsg ?: "Qwen VoiceDesign did not return audio."
+                }
+                val wav = PcmWav.encode(samples, result.sampleRate)
+                val stored = voiceAssets.saveReferenceAudio(profileId, wav, sha256(wav))
+                val ready = repository.commitVoiceProfileReferenceOnly(profileId, stored, voiceAssets)
+                if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
+                ready
+            } catch (failure: Throwable) {
+                runCatching { repository.updateVoiceProfileStatus(profileId, "failed") }
+                throw failure
+            }
+        }
+    }
+
+    suspend fun generateSegment(
+        segmentId: String,
+        onProgress: QwenEngine.ProgressCallback? = null,
+    ): GeneratorSegmentEntity = operationMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val segment = repository.getSegment(segmentId) ?: error("Unknown audiobook segment.")
+            if (segment.audioPath != null && segment.audioSha256 != null && audioStore.verifySegment(segmentId)) {
+                return@withContext segment
+            }
+            require(segment.sourceText.isNotBlank()) { "Cannot synthesize an empty segment." }
+            require(segment.sourceText.length <= MAX_SEGMENT_CHARACTERS) {
+                "This segment is too long for one synthesis request. Split it into smaller resumable segments first."
+            }
+            val profileId = segment.voiceProfileId ?: error("Segment has no assigned voice profile.")
+            val profile = repository.getVoiceProfile(profileId) ?: error("Assigned voice profile is missing.")
+            require(profile.projectId == segment.projectId) { "Voice profile belongs to another project." }
+            val referencePath = profile.referenceAudioPath ?: error("Voice profile has no generated reference audio.")
+            val referenceSha = profile.referenceAudioSha256 ?: error("Voice profile reference checksum is missing.")
+            require(voiceAssets.verify(referencePath, referenceSha)) { "Voice reference failed checksum verification." }
+            modelStore.downloadBase()
+            val native = engineFor(modelStore.baseTalker.name)
+            val reference = voiceAssets.resolve(referencePath)
+            native.setProgressCallback(onProgress)
+            try {
+                val result = native.synthesize(
+                    text = segment.sourceText,
+                    referenceWav = reference.absolutePath,
+                    params = QwenEngine.NativeParams(
+                        languageId = ENGLISH_LANGUAGE_ID,
+                        maxAudioTokens = (segment.sourceText.length * 2).coerceIn(256, 4_096),
+                    ),
+                )
+                val samples = result.audio
+                check(result.success && samples != null && samples.isNotEmpty()) {
+                    result.errorMsg ?: "Qwen Base did not return speech audio."
+                }
+                val wav = PcmWav.encode(samples, result.sampleRate)
+                audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
+            } finally {
+                native.setProgressCallback(null)
+            }
+        }
+    }
+
+    private fun engineFor(talkerName: String): QwenEngine {
+        if (engine != null && loadedTalker == talkerName) return engine!!
+        engine?.close()
+        engine = null
+        loadedTalker = null
+        val native = QwenEngine()
+        check(native.setBackendPreference(QwenEngine.BACKEND_CPU)) { "Qwen CPU backend is unavailable." }
+        native.setCpuThreads(Runtime.getRuntime().availableProcessors().coerceAtMost(6).coerceAtLeast(1))
+        check(native.loadModels(modelStore.modelDirectory().absolutePath, talkerName)) {
+            native.getLastError() ?: "Could not load Qwen model $talkerName."
+        }
+        engine = native
+        loadedTalker = talkerName
+        return native
+    }
+
+    override fun close() {
+        engine?.close()
+        engine = null
+        loadedTalker = null
+    }
+
+    private fun sha256(value: String): String = sha256(value.toByteArray(Charsets.UTF_8))
+
+    private fun sha256(value: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(value)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    companion object {
+        private const val ENGLISH_LANGUAGE_ID = 2050
+        private const val MAX_SEGMENT_CHARACTERS = 2_000
+        private const val VOICE_DESIGN_MODEL = "Qwen3-TTS-1.7B-VoiceDesign-Q4_K_M"
+        private const val DEFAULT_VOICE_SAMPLE =
+            "Hello. I am the voice of this audiobook character. I will speak clearly and consistently."
+    }
+}
+
+private object PcmWav {
+    fun encode(samples: FloatArray, sampleRate: Int): ByteArray {
+        require(samples.isNotEmpty()) { "No speech samples to encode." }
+        require(sampleRate in 8_000..96_000) { "Unexpected Qwen sample rate: $sampleRate." }
+        val dataBytes = Math.multiplyExact(samples.size, 2)
+        val buffer = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put("RIFF".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(36 + dataBytes)
+        buffer.put("WAVE".toByteArray(Charsets.US_ASCII))
+        buffer.put("fmt ".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(16)
+        buffer.putShort(1)
+        buffer.putShort(1)
+        buffer.putInt(sampleRate)
+        buffer.putInt(sampleRate * 2)
+        buffer.putShort(2)
+        buffer.putShort(16)
+        buffer.put("data".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(dataBytes)
+        samples.forEach { sample ->
+            val safe = if (sample.isFinite()) sample.coerceIn(-1f, 1f) else 0f
+            val pcm = (safe * if (safe < 0f) 32768f else 32767f).toInt()
+            buffer.putShort(pcm.toShort())
+        }
+        return buffer.array()
+    }
+}
