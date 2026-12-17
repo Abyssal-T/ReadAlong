@@ -52,7 +52,7 @@ data class GeneratorVoiceProfileEntity(
     val designPrompt: String,
     val referenceAudioPath: String? = null,
     val referenceTranscript: String? = null,
-    val reusablePromptJson: String? = null,
+    val reusablePromptPath: String? = null,
     val provider: String = "qwen3-tts",
     val modelVersion: String = "",
     val fingerprint: String,
