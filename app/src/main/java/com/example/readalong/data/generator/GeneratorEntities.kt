@@ -77,7 +77,7 @@ data class GeneratorSegmentEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "generator_jobs", indices = [Index("projectId"), Index(value = ["segmentId"]), Index(value = ["status"])])
+@Entity(tableName = "generator_jobs", indices = [Index(value = ["projectId"]), Index(value = ["segmentId"]), Index(value = ["status"]), Index(value = ["projectId", "idempotencyKey"], unique = true)])
 data class GeneratorJobEntity(
     @PrimaryKey val id: String,
     val projectId: String,
