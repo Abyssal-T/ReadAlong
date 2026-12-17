@@ -1,6 +1,13 @@
 name: Audiobook generator
 
 on:
+  push:
+    branches:
+      - feature/full-cast-audiobook-generator
+    paths:
+      - '.github/workflows/audiobook-generator.yml'
+      - 'tools/audiobook_generator/**'
+      - 'docs/full-cast-generator/**'
   workflow_dispatch:
     inputs:
       project_id:
