@@ -22,13 +22,23 @@ data class GeneratorWorkflowRun(
  * Narrow GitHub Actions REST client. It accepts only metadata; job bytes must first be
  * encrypted and uploaded to a short-lived transfer URL by the separate transport adapter.
  */
+interface GeneratorActionsClient {
+    suspend fun dispatch(
+        projectId: String,
+        jobId: String,
+        operation: String,
+        payloadUrl: String,
+        payloadSha256: String,
+    )
+}
+
 class GitHubActionsClient(
     private val tokenVault: GitHubTokenVault,
     private val owner: String = "Abyssal-T",
     private val repository: String = "ReadAlong",
     private val workflowFile: String = "audiobook-generator.yml",
     private val ref: String = "feature/full-cast-audiobook-generator",
-) {
+) : GeneratorActionsClient {
     private val apiRoot = "https://api.github.com/repos/$owner/$repository"
 
     override suspend fun dispatch(
