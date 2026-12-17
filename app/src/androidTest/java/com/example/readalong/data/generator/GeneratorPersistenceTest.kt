@@ -163,6 +163,44 @@ class GeneratorPersistenceTest {
     }
 
 
+
+    @Test fun syntheticVoiceAssetsAreVerifiedAndCommittedLocally() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "voice-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Voice asset test", "e".repeat(64), "/private/voice.epub")
+        val now = System.currentTimeMillis()
+        val profile = GeneratorVoiceProfileEntity(
+            id = "voice-profile-1",
+            projectId = projectId,
+            castMemberId = null,
+            designPrompt = "A calm, clear narrator voice.",
+            fingerprint = "f".repeat(64),
+            createdAt = now,
+            updatedAt = now,
+        )
+        repository.saveVoiceProfile(profile)
+        val store = GeneratorVoiceAssetStore(context)
+        val referenceBytes = "synthetic-reference-wave".toByteArray()
+        val promptBytes = "opaque-qwen-prompt-tensors".toByteArray()
+        val referenceSha = MessageDigest.getInstance("SHA-256").digest(referenceBytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val promptSha = MessageDigest.getInstance("SHA-256").digest(promptBytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val reference = store.saveReferenceAudio(profile.id, referenceBytes, referenceSha)
+        val prompt = store.saveReusablePrompt(profile.id, promptBytes, promptSha)
+        assertTrue(store.verify(reference.relativePath, reference.sha256))
+        assertTrue(store.verify(prompt.relativePath, prompt.sha256))
+        val committed = repository.commitVoiceProfileAssets(profile.id, reference, prompt)
+        assertTrue(committed.status == "ready")
+        assertTrue(committed.referenceAudioSha256 == referenceSha)
+        assertTrue(committed.reusablePromptSha256 == promptSha)
+    }
+
     @Test fun provisionalSpeakerIdsAreStableAndUseNeutralPresentation() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
