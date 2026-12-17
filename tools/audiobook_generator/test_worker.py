@@ -53,7 +53,7 @@ class WorkerTests(unittest.TestCase):
             ]
             output = io.StringIO()
             with patch("sys.argv", argv), patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), contextlib.redirect_stdout(output):
-                with self.assertRaisesRegex(JobContractError, "not connected"):
+                with self.assertRaisesRegex(JobContractError, "Unsupported operation"):
                     main()
             self.assertNotIn("PRIVATE TEST TEXT", output.getvalue())
 
