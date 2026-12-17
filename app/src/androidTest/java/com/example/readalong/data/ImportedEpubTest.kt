@@ -33,6 +33,20 @@ class ImportedEpubTest {
         ZipOutputStream(file.outputStream()).use { z -> entries.forEach { (name, text) -> z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray()); z.closeEntry() } }
         return file
     }
+    private fun largeEpub(app: ReadAlongApplication, paragraphs: List<String>): File {
+        val file = File(app.cacheDir, "large-alignment-${System.nanoTime()}.epub")
+        val packageText = """<package><metadata><title>Large word-sync fixture</title></metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>"""
+        val chapter = "<html><body>" + paragraphs.joinToString("") { "<p>$it</p>" } + "</body></html>"
+        val entries = linkedMapOf(
+            "mimetype" to "application/epub+zip",
+            "META-INF/container.xml" to """<container><rootfile full-path="package.opf"/></container>""",
+            "package.opf" to packageText,
+            "chapter.xhtml" to chapter)
+        ZipOutputStream(file.outputStream()).use { zip ->
+            entries.forEach { (name, text) -> zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
+        }
+        return file
+    }
     private suspend fun book(db: ReadAlongDatabase): String {
         val id = "epub-test-${System.nanoTime()}"
         db.bookDao().upsertBooks(listOf(com.example.readalong.data.book.DemoBooks.books.first().copy(id = id, isDemo = false, durationMs = 75_000)))
@@ -106,6 +120,51 @@ class ImportedEpubTest {
             assertEquals(1L, db.readingDao().findVersion(id)!!.transcriptRevision)
             assertEquals(42_123L, db.bookDao().progress(id)!!.audioPositionMs)
         } finally { file.delete(); db.close() }
+    }
+
+    @Test fun largeEpubAlignsAcrossDatabasePagesAndKeepsWordByWordAudioTiming() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
+        val db = Room.inMemoryDatabaseBuilder(app, ReadAlongDatabase::class.java).build()
+        val id = book(db)
+        val paragraphs = (0 until 700).map { chapter ->
+            (0 until 100).joinToString(" ") { word -> "chapter${chapter}word$word" }
+        }
+        val file = largeEpub(app, paragraphs)
+        try {
+            db.readingDao().clearTranscript(id)
+            val segments = paragraphs.mapIndexed { index, text ->
+                val start = 1_000L + index * 3_000L
+                val words = text.split(' ').mapIndexed { wordIndex, word ->
+                    TranscriptWord(word, start + wordIndex * 20L, start + wordIndex * 20L + 15L)
+                }
+                TranscriptSegment("large-$index", id, "$id-file", start, start + 2_500L, text, words = words)
+            }
+            db.readingDao().putSegments(segments.map { it.toEntity() })
+            db.readingDao().putVersion(db.readingDao().findVersion(id)!!.copy(transcriptRevision = 2))
+            db.bookDao().findBook(id)?.let { db.bookDao().upsertBooks(listOf(it.copy(durationMs = 2_200_000L))) }
+            db.mediaDao().audioFiles(id).firstOrNull()?.let { db.mediaDao().putAudio(listOf(it.copy(durationMs = 2_200_000L))) }
+
+            val repository = ImportedEpubRepository(app, db)
+            repository.import(id, Uri.fromFile(file))
+            assertTrue(repository.align(id))
+            val edition = db.importedEpubDao().find(id)!!
+            assertEquals("ALIGNED", edition.state)
+            val blocks = db.importedEpubDao().blocks(id, edition.editionId)
+            assertEquals(700, blocks.size)
+            assertTrue("Every chapter paragraph should receive audio timing", blocks.all { it.startMs >= 0 })
+            val last = blocks.last()
+            val source = segments.last()
+            val expected = source.words[42]
+            val timed = com.example.readalong.domain.reading.timedParagraphWords(
+                last.toReadingSegment(), mapOf(source.id to source)).single { (range, _) ->
+                last.text.substring(range.first, range.last + 1) == expected.word
+            }
+            assertEquals(expected.startMs, timed.second.startMs)
+        } finally {
+            db.importedEpubDao().all().forEach { ImportedEpubRepository(app, db).remove(it.bookId) }
+            db.close()
+            file.delete()
+        }
     }
 
     @Test fun manualSyncOverridesAutomaticSurvivesRealignmentAndResetsWithoutChangingSources() = runBlocking {
