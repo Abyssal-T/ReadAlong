@@ -162,6 +162,30 @@ class GeneratorPersistenceTest {
         }
     }
 
+
+    @Test fun provisionalSpeakerIdsAreStableAndUseNeutralPresentation() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "cast-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Cast test", "d".repeat(64), "/private/cast.epub")
+
+        val first = repository.ensureProvisionalCastMember(projectId, "Mira Vale", "Named in chapter one.")
+        val repeated = repository.ensureProvisionalCastMember(projectId, "  mira   vale  ", "Seen again.")
+        assertTrue(first.id == repeated.id)
+        assertTrue(first.identityKind == "provisional")
+        assertTrue(first.genderPresentation == "neutral")
+
+        val confirmed = first.copy(identityKind = "confirmed", genderPresentation = "feminine")
+        repository.saveCastMember(confirmed)
+        val afterConfirmation = repository.ensureProvisionalCastMember(projectId, "MIRA VALE")
+        assertTrue(afterConfirmation.identityKind == "confirmed")
+        assertTrue(afterConfirmation.genderPresentation == "feminine")
+    }
+
     @Test fun stableSegmentPlanningDoesNotResetCompletedAudioCheckpoint() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
