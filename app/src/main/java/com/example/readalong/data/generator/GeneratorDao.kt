@@ -31,8 +31,8 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_chapters WHERE id = :id LIMIT 1")
     suspend fun chapter(id: String): GeneratorChapterEntity?
 
-    @Query("UPDATE generator_chapters SET analysisJson = :analysisJson, status = :status, updatedAt = :updatedAt WHERE id = :chapterId")
-    suspend fun saveChapterAnalysis(chapterId: String, analysisJson: String, status: String, updatedAt: Long): Int
+    @Query("UPDATE generator_chapters SET analysisJson = :analysisJson, status = :status WHERE id = :chapterId")
+    suspend fun saveChapterAnalysis(chapterId: String, analysisJson: String, status: String): Int
 
     @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId AND ordinal = :ordinal LIMIT 1")
     suspend fun chapterByOrdinal(projectId: String, ordinal: Int): GeneratorChapterEntity?
