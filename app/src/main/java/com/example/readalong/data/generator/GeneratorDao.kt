@@ -21,6 +21,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_projects ORDER BY updatedAt DESC")
     fun observeProjects(): Flow<List<GeneratorProjectEntity>>
 
+    @Query("UPDATE generator_projects SET sourceEpubPath = :path, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateProjectSourcePath(id: String, path: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM generator_projects WHERE id = :id LIMIT 1")
     suspend fun project(id: String): GeneratorProjectEntity?
 
