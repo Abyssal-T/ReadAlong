@@ -31,7 +31,7 @@ class GitHubActionsClient(
 ) {
     private val apiRoot = "https://api.github.com/repos/$owner/$repository"
 
-    suspend fun dispatch(
+    override suspend fun dispatch(
         projectId: String,
         jobId: String,
         operation: String,
