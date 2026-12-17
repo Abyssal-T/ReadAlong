@@ -43,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 import java.util.UUID
 
 @Composable
@@ -387,6 +388,59 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                 },
                             ) { Text("Test encrypted GitHub job") }
+                            Button(
+                                enabled = tokenSaved && payloadKeySaved && brokerSaved && !loading,
+                                onClick = {
+                                    loading = true
+                                    scope.launch {
+                                        try {
+                                            val chapter = app.generatorRepository.getChapters(project.id).firstOrNull()
+                                                ?: error("No chapter sections were indexed for this project.")
+                                            val textChunk = app.generatorChapterReader.readTextChunk(
+                                                projectId = project.id,
+                                                chapterId = chapter.id,
+                                                blockOffset = 0,
+                                                charOffset = 0,
+                                                maxChars = 60_000,
+                                            )
+                                            require(textChunk.text.isNotBlank()) { "The first chapter chunk contains no readable text." }
+                                            val now = System.currentTimeMillis()
+                                            val job = com.example.readalong.data.generator.GeneratorJobEntity(
+                                                id = "analysis-${UUID.randomUUID()}",
+                                                projectId = project.id,
+                                                segmentId = null,
+                                                operation = "analyze-chapter",
+                                                idempotencyKey = "analysis-${project.id}-${UUID.randomUUID()}",
+                                                createdAt = now,
+                                                updatedAt = now,
+                                            )
+                                            val payload = JSONObject()
+                                                .put("schema_version", 1)
+                                                .put("project_id", project.id)
+                                                .put("job_id", job.id)
+                                                .put("operation", job.operation)
+                                                .put("chapter", JSONObject()
+                                                    .put("chapter_id", chapter.id)
+                                                    .put("title", chapter.title)
+                                                    .put("text", textChunk.text)
+                                                    .put("known_cast", JSONArray()))
+                                                .put("chunk", JSONObject()
+                                                    .put("chunk_index", 0)
+                                                    .put("block_offset", 0)
+                                                    .put("char_offset", 0)
+                                                    .put("next_block_offset", textChunk.nextBlockOffset)
+                                                    .put("next_char_offset", textChunk.nextCharOffset)
+                                                    .put("end_reached", textChunk.endReached))
+                                                .toString()
+                                            app.generatorJobSubmission.submit(job, payload)
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            message = "Submitted the first ${textChunk.text.length}-character chunk of ${chapter.title} to Gemini. Remaining chapter text: ${!textChunk.endReached}."
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not submit chapter analysis."
+                                        } finally { loading = false }
+                                    }
+                                },
+                            ) { Text("Analyze first chapter chunk") }
                         }
                     }
                 }
