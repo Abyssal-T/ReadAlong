@@ -287,6 +287,6 @@ class GitHubActionsClient(
     companion object {
         private val ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
         private const val MAX_ARTIFACT_ZIP_BYTES = 5 * 1024 * 1024
-        private val OPERATIONS = setOf("validate-project", "analyze-chapter", "design-voice", "generate-segment", "align-segment", "assemble-m4b")
+        private val OPERATIONS = setOf("validate-project", "analyze-chapter", "assemble-m4b")
     }
 }
