@@ -39,6 +39,7 @@ class GitHubReleaseAssetStager(
         onProgress: (uploadedChunks: Int, totalChunks: Int, uploadedBytes: Long) -> Unit = { _, _, _ -> },
     ): GeneratorReleaseAssetSet = withContext(Dispatchers.IO) {
         require(encryptedArchive.isFile && encryptedArchive.length() > 32L) { "Encrypted export archive is missing." }
+        val token = tokenVault.read() ?: error("Add a GitHub token with Contents: write permission.")
         val tag = tagFor(jobId)
         cleanupByTag(tag)
         val release = JSONObject(request(
@@ -65,7 +66,7 @@ class GitHubReleaseAssetStager(
                 val length = minOf(MAX_ASSET_BYTES, totalBytes - offset)
                 val name = "archive-${index.toString().padStart(3, '0')}.enc"
                 val digest = sha256Range(encryptedArchive, offset, length)
-                val uploaded = uploadChunk(uploadUrl, encryptedArchive, offset, length, name)
+                val uploaded = uploadChunk(uploadUrl, encryptedArchive, offset, length, name, token)
                 chunks += GeneratorReleaseAssetChunk(name, uploaded, digest, length)
                 offset += length
                 onProgress(index + 1, totalChunks, offset)
@@ -101,17 +102,6 @@ class GitHubReleaseAssetStager(
     }
 
     private fun uploadChunk(
-        uploadUrl: String,
-        file: File,
-        offset: Long,
-        length: Long,
-        name: String,
-    ): String {
-        val token = tokenVault.readBlockingNotAvailable()
-        return uploadChunkWithToken(uploadUrl, file, offset, length, name, token)
-    }
-
-    private fun uploadChunkWithToken(
         uploadUrl: String,
         file: File,
         offset: Long,
