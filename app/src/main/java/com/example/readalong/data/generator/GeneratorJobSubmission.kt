@@ -114,13 +114,17 @@ class GeneratorJobSubmission(
             }
             throw cancelled
         } catch (failure: Exception) {
-            if (!dispatched) runCatching { githubStager?.cleanup(job) }
-            runCatching {
-                repository.recordJobResult(
-                    jobId = job.id,
-                    status = "failed",
-                    error = failure.message ?: "Job submission failed.",
-                )
+            if (!dispatched) {
+                runCatching { githubStager?.cleanup(job) }
+                runCatching {
+                    repository.recordJobResult(
+                        jobId = job.id,
+                        status = "failed",
+                        error = failure.message ?: "Job submission failed.",
+                    )
+                }
+            } else {
+                runCatching { repository.recordJobResult(job.id, "awaiting_result") }
             }
             throw failure
         }
