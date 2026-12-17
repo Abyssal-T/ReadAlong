@@ -38,6 +38,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             val member = ensureProvisionalCastMemberInternal(projectId, canonicalName, evidence)
             val rawGender = entity.optString("gender_presentation").lowercase()
             val gender = rawGender.takeIf { it in setOf("feminine", "masculine", "androgynous", "neutral") } ?: "neutral"
+            entity.put("speaker_id", member.id)
+            entity.put("gender_presentation", gender)
             dao.updateProvisionalCastDetails(member.id, gender, evidence, now)
         }
         val castByName = dao.castMembers(projectId).associateBy { normalizeCastName(it.displayName) }
