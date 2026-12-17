@@ -15,6 +15,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
 
     fun observeProjects(): Flow<List<GeneratorProjectEntity>> = dao.observeProjects()
     fun observeChapters(projectId: String) = dao.observeChapters(projectId)
+    suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
 
     suspend fun saveChapterAnalysis(projectId: String, chapterId: String, analysisJson: String) = database.withTransaction {
         require(analysisJson.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024) { "Chapter analysis exceeds the local storage limit." }
