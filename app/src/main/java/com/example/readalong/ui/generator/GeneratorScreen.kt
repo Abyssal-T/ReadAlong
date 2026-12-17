@@ -55,6 +55,27 @@ import java.util.UUID
 fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
+    val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
+    var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
+    var token by remember { mutableStateOf("") }
+    var tokenSaved by remember { mutableStateOf(false) }
+    var payloadKey by remember { mutableStateOf("") }
+    var payloadKeySaved by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
+    var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
+    var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
+    var qwenSpeechReady by remember { mutableStateOf(false) }
+    var qwenVoiceDesignReady by remember { mutableStateOf(false) }
+    var qwenProgress by remember { mutableStateOf<String?>(null) }
+    var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
+    var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
+    var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
+    var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
+
     val saveM4bLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mp4")) { uri ->
         val selected = pendingExport
         if (uri != null && selected != null) {
@@ -79,26 +100,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             pendingExport = null
         }
     }
-    val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
-    val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
-    var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
-    var token by remember { mutableStateOf("") }
-    var tokenSaved by remember { mutableStateOf(false) }
-    var payloadKey by remember { mutableStateOf("") }
-    var payloadKeySaved by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
-    var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
-    var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
-    var qwenSpeechReady by remember { mutableStateOf(false) }
-    var qwenVoiceDesignReady by remember { mutableStateOf(false) }
-    var qwenProgress by remember { mutableStateOf<String?>(null) }
-    var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
-    var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
-    var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
-    var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
 
     LaunchedEffect(projects.map { it.id }) {
         if (projects.isNotEmpty()) {
