@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -100,6 +101,9 @@ def decrypt_asset_file(
                 target.write(decryptor.finalize())
                 target.flush()
             return {"sha256": actual_sha256, "encrypted_bytes": total_bytes, "plain_bytes": output.stat().st_size}
+        except InvalidTag as exc:
+            output.unlink(missing_ok=True)
+            raise PayloadCryptoError("Export archive authentication failed") from exc
         except Exception:
             output.unlink(missing_ok=True)
             raise
