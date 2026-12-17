@@ -16,7 +16,7 @@ import java.util.UUID
 
 /**
  * CPU-only, phone-local Qwen3-TTS adapter. VoiceDesign creates an original reference clip;
- * the smaller Base model uses that clip for each cast member's speech. No audiobook source
+ * the smaller CustomVoice model uses that clip for each cast member's speech. No audiobook source
  * recording is used as a voice reference.
  */
 class QwenLocalSpeechGenerator(
@@ -137,7 +137,7 @@ class QwenLocalSpeechGenerator(
             requireAvailableMemory(2_000L * 1024L * 1024L, "Base speech")
             val native = engineFor(modelStore.customVoiceTalker.name)
             require(native.getModelCapabilities()?.supportsCloning == true) {
-                "The downloaded Qwen Base model does not expose reference-voice cloning."
+                "The downloaded Qwen CustomVoice model does not expose reference-voice cloning."
             }
             val reference = voiceAssets.resolve(referencePath)
             native.setProgressCallback(onProgress)
