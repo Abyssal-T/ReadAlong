@@ -19,6 +19,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     fun observeVoices(projectId: String) = dao.observeVoiceProfiles(projectId)
     fun observeSegments(projectId: String) = dao.observeSegments(projectId)
     fun observeJobs(projectId: String) = dao.observeJobs(projectId)
+    suspend fun getJob(jobId: String) = dao.job(jobId)
     fun observeEvents(projectId: String) = dao.observeEvents(projectId)
 
     suspend fun createProject(
