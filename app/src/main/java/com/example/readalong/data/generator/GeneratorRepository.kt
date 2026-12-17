@@ -61,8 +61,9 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             .put("next_char_offset", latestChunk.optInt("next_char_offset"))
             .put("complete", latestChunk.optBoolean("end_reached"))
         val encoded = merged.toString()
-        require(encoded.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024) { "Merged chapter analysis exceeds the local storage limit." }
-        check(dao.saveChapterAnalysis(chapterId, encoded, System.currentTimeMillis()) == 1) {
+        require(encoded.toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) { "Merged chapter analysis exceeds the local storage limit." }
+        val status = if (latestChunk.optBoolean("end_reached")) "analyzed" else "analysis_partial"
+        check(dao.saveChapterAnalysis(chapterId, encoded, status, System.currentTimeMillis()) == 1) {
             "Could not persist chapter analysis."
         }
         event(projectId, "chapter_analysis_saved", "Persisted Gemini chapter analysis chunk on the phone.", chapterId)
