@@ -1,0 +1,203 @@
+package com.example.readalong.ui.generator
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.readalong.ReadAlongApplication
+import com.example.readalong.data.local.ImportedEpubEntity
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
+    val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
+    var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
+    var token by remember { mutableStateOf("") }
+    var tokenSaved by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
+        tokenSaved = app.generatorGitHubTokenVault.read() != null
+        if (tokenSaved) runs = runCatching { app.generatorGitHubActions.recentRuns(10) }.getOrDefault(emptyList())
+    }
+
+    fun createProject(edition: ImportedEpubEntity) {
+        if (loading) return
+        loading = true
+        message = null
+        scope.launch {
+            try {
+                val source = File(Uri.parse(edition.uri).path ?: error("The imported EPUB path is missing."))
+                require(source.isFile) { "The imported EPUB is no longer available. Re-import it from the book screen." }
+                val fingerprint = withContext(Dispatchers.IO) {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    source.inputStream().buffered().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                }
+                val id = "epub-${fingerprint.take(40)}"
+                val project = app.generatorRepository.createProject(id, edition.title, fingerprint, source.absolutePath)
+                message = "Project ready: ${project.title}. Your EPUB remains on this phone."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Could not create the project."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    Scaffold { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onBack) { Text("Back") }
+                Text("Full-cast generator", style = MaterialTheme.typography.headlineSmall)
+            }
+
+            Text(
+                "Projects, cast identities, voice profiles, checkpoints, and generated audio are stored locally. GitHub Actions will run the production jobs; its temporary workspace is not your permanent storage.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("GitHub connection", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (tokenSaved) "A token is encrypted on this device." else "Create a fine-grained GitHub token for this repository with Actions: write permission.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("GitHub token") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = token.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    runCatching { app.generatorGitHubTokenVault.save(token.trim()) }
+                                        .onSuccess { token = ""; tokenSaved = true; message = "GitHub token saved encrypted on this device." }
+                                        .onFailure { message = it.message ?: "Could not save the token." }
+                                }
+                            },
+                        ) { Text("Save securely") }
+                        TextButton(
+                            enabled = tokenSaved,
+                            onClick = {
+                                scope.launch {
+                                    app.generatorGitHubTokenVault.clear()
+                                    tokenSaved = false
+                                    runs = emptyList()
+                                    message = "GitHub token cleared from this device."
+                                }
+                            },
+                        ) { Text("Clear token") }
+                    }
+                    TextButton(
+                        enabled = tokenSaved && !loading,
+                        onClick = {
+                            loading = true
+                            scope.launch {
+                                try {
+                                    runs = app.generatorGitHubActions.recentRuns(10)
+                                    message = "GitHub connection checked."
+                                } catch (failure: Exception) {
+                                    message = failure.message ?: "GitHub connection failed."
+                                } finally { loading = false }
+                            }
+                        },
+                    ) { Text("Check workflow connection") }
+                    if (runs.isNotEmpty()) {
+                        Text("Recent workflow runs", style = MaterialTheme.typography.titleSmall)
+                        runs.take(5).forEach { run ->
+                            Text("${run.name} · ${run.status}${run.conclusion?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
+            Text("Create a project from an imported EPUB", style = MaterialTheme.typography.titleMedium)
+            if (editions.isEmpty()) {
+                Text("No EPUB is attached to a library book yet. Open a book, import its EPUB, then return here.")
+            } else {
+                editions.forEach { edition ->
+                    val book = books.firstOrNull { it.id == edition.bookId }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(edition.title.ifBlank { book?.title ?: "Imported EPUB" }, style = MaterialTheme.typography.titleSmall)
+                            Text(book?.title ?: "Library book", style = MaterialTheme.typography.bodySmall)
+                            Button(enabled = !loading, onClick = { createProject(edition) }) {
+                                Text("Create or resume project")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (projects.isNotEmpty()) {
+                Text("On-device projects", style = MaterialTheme.typography.titleMedium)
+                projects.forEach { project ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(project.title, style = MaterialTheme.typography.titleSmall)
+                            Text("Project ${project.id.take(18)}… · ${project.status}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (loading) CircularProgressIndicator()
+            message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
+            Text(
+                "Speech generation is not enabled yet. The secure transfer service and Gemini/Qwen worker adapters must be configured before jobs can be sent.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
