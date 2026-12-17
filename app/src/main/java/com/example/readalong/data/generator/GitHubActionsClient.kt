@@ -39,7 +39,7 @@ interface GeneratorWorkflowRunSource {
     suspend fun recentRuns(limit: Int): List<GeneratorWorkflowRun>
 }
 
-interface GeneratorActionsClient : GeneratorWorkflowRunSource, GeneratorArtifactSource {
+interface GeneratorActionsClient : GeneratorWorkflowRunSource {
     suspend fun dispatch(
         projectId: String,
         jobId: String,
@@ -55,7 +55,7 @@ class GitHubActionsClient(
     private val repository: String = "ReadAlong",
     private val workflowFile: String = "audiobook-generator.yml",
     private val ref: String = "feature/full-cast-audiobook-generator",
-) : GeneratorActionsClient {
+) : GeneratorActionsClient, GeneratorArtifactSource {
     private val apiRoot = "https://api.github.com/repos/$owner/$repository"
 
     override suspend fun dispatch(
