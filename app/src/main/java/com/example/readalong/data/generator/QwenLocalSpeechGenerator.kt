@@ -198,6 +198,24 @@ class QwenLocalSpeechGenerator(
         return completed
     }
 
+    suspend fun generateProjectSegments(
+        projectId: String,
+        onSegment: (completed: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
+    ): Int {
+        val chapters = repository.getChapters(projectId).associate { it.id to it.ordinal }
+        val segments = repository.getSegments(projectId).sortedWith(
+            compareBy<GeneratorSegmentEntity> { chapters[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
+        )
+        require(segments.isNotEmpty()) { "Plan speech segments for the analyzed chapters first." }
+        var completed = 0
+        segments.forEach { segment ->
+            generateSegment(segment.id)
+            completed++
+            onSegment(completed, segments.size, segment.id)
+        }
+        return completed
+    }
+
     private fun requireAvailableMemory(minimumBytes: Long, modelLabel: String) {
         val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memory = ActivityManager.MemoryInfo()
