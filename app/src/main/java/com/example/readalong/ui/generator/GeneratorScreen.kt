@@ -493,6 +493,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             }
                             val projectAudioSegments = allPlannedSegments.filter { it.audioPath != null && it.audioSha256 != null }
                             val projectUnalignedSegments = projectAudioSegments.filter { it.alignmentJson == null }
+                            val projectChapters = chaptersByProject[project.id].orEmpty()
+                            val projectChapterIds = projectChapters.map { it.id }.toSet()
+                            val allProjectSegments = segmentsByChapter.filterKeys { it in projectChapterIds }.values.flatten()
+                            val everyChapterHasSegments = projectChapters.isNotEmpty() &&
+                                projectChapters.all { chapter -> allProjectSegments.any { it.chapterId == chapter.id } }
+                            val exportReady = everyChapterHasSegments && allProjectSegments.isNotEmpty() &&
+                                allProjectSegments.all { it.audioPath != null && it.audioSha256 != null }
                             Text(
                                 "${analyzedChapters.size} chapters analyzed · ${allPlannedSegments.size} segments planned · ${projectAudioSegments.size} audio segments saved",
                                 style = MaterialTheme.typography.bodySmall,
@@ -581,6 +588,56 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                 },
                             ) { Text("Align all word timings") }
+                            OutlinedButton(
+                                enabled = exportReady && tokenSaved && payloadKeySaved && !loading,
+                                onClick = {
+                                    loading = true
+                                    qwenProgress = "Verifying phone audio and building encrypted M4B input…"
+                                    scope.launch {
+                                        try {
+                                            val job = app.generatorM4BExportCoordinator.submitExport(project.id) { progress ->
+                                                scope.launch { qwenProgress = progress }
+                                            }
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            message = "Submitted full-book M4B assembly. GitHub will return the finished audiobook as a temporary artifact."
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not submit the M4B export."
+                                        } finally {
+                                            loading = false
+                                            qwenProgress = null
+                                        }
+                                    }
+                                },
+                            ) { Text("Build full-book M4B") }
+                            exportsByProject[project.id].orEmpty().forEach { export ->
+                                Text(
+                                    "Saved M4B · ${export.chapterCount} chapters · ${export.bytes / (1024L * 1024L)} MB",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        enabled = !loading,
+                                        onClick = {
+                                            pendingExport = export
+                                            saveM4bLauncher.launch("${project.title}.m4b")
+                                        },
+                                    ) { Text("Save to Downloads") }
+                                    TextButton(
+                                        enabled = !loading,
+                                        onClick = {
+                                            scope.launch {
+                                                try {
+                                                    app.generatorM4BExportStore.deleteExport(export.id)
+                                                    exportsByProject = exportsByProject + (project.id to app.generatorRepository.getExports(project.id))
+                                                    message = "Deleted the phone-local M4B export."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not delete M4B export."
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Delete") }
+                                }
+                            }
                             qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             chaptersByProject[project.id].orEmpty().take(1).forEach { chapter ->
                                 val chapterKey = chapter.id
@@ -809,7 +866,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             if (loading) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
             Text(
-                "Qwen voice design, speech generation, segment planning, and real word-timing alignment now run on-device. M4B assembly/export is the remaining production step. Gemini chapter analysis still needs the GEMINI_API_KEY repository secret. The legacy EPUB importer still has its 128 MiB archive and 48 MiB extracted-text limits.",
+                "Qwen voice design, speech generation, segment planning, and real word-timing alignment run on-device. Full-book M4B assembly runs on GitHub Actions using encrypted temporary release assets; the finished file is saved locally and can be copied to Downloads. Gemini chapter analysis needs the GEMINI_API_KEY repository secret. The legacy EPUB importer still has its 128 MiB archive and 48 MiB extracted-text limits.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
