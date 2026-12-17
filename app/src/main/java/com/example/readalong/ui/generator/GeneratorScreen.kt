@@ -72,7 +72,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
 
     LaunchedEffect(Unit) {
-        qwenBaseReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
+        qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
@@ -159,11 +159,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         "Speech can run locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. Download the 0.6B CustomVoice model (~860 MB) for character speech and the 1.7B VoiceDesign model (~1.4 GB) to create original synthetic character voices. Both share the tokenizer.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Text("Base model: ${if (qwenBaseReady) "verified and ready" else "not downloaded"} · VoiceDesign: ${if (qwenVoiceDesignReady) "verified and ready" else "not downloaded"}", style = MaterialTheme.typography.bodySmall)
+                    Text("Speech model: ${if (qwenSpeechReady) "verified and ready" else "not downloaded"} · VoiceDesign: ${if (qwenVoiceDesignReady) "verified and ready" else "not downloaded"}", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !loading && !qwenBaseReady, onClick = {
+                        Button(enabled = !loading && !qwenSpeechReady, onClick = {
                             loading = true
-                            qwenProgress = "Preparing Base model download…"
+                            qwenProgress = "Preparing Speech model download…"
                             scope.launch {
                                 try {
                                     app.generatorQwenSpeechGenerator.downloadSpeechModel { progress ->
@@ -172,8 +172,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB$total"
                                         }
                                     }
-                                    qwenBaseReady = app.generatorQwenSpeechGenerator.isBaseModelReady()
-                                    message = "Qwen Base model downloaded and SHA-256 verified on this phone."
+                                    qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
+                                    message = "Qwen Speech model downloaded and SHA-256 verified on this phone."
                                 } catch (failure: Exception) {
                                     message = failure.message ?: "Could not download Qwen Base."
                                 } finally {
@@ -181,7 +181,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     qwenProgress = null
                                 }
                             }
-                        }) { Text(if (qwenBaseReady) "Speech model ready" else "Download speech model") }
+                        }) { Text(if (qwenSpeechReady) "Speech model ready" else "Download speech model") }
                         Button(enabled = !loading && !qwenVoiceDesignReady, onClick = {
                             loading = true
                             qwenProgress = "Preparing VoiceDesign download…"
@@ -473,7 +473,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         },
                                     ) { Text("Plan segments") }
                                     Button(
-                                        enabled = qwenBaseReady && plannedSegments.isNotEmpty() && !loading,
+                                        enabled = qwenSpeechReady && plannedSegments.isNotEmpty() && !loading,
                                         onClick = {
                                             loading = true
                                             qwenProgress = "Generating chapter speech…"
