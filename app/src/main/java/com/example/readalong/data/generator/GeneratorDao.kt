@@ -83,6 +83,15 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_segments WHERE id = :id LIMIT 1")
     suspend fun segment(id: String): GeneratorSegmentEntity?
 
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND chapterId = :chapterId ORDER BY ordinal")
+    suspend fun segmentsForChapter(projectId: String, chapterId: String): List<GeneratorSegmentEntity>
+
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal")
+    suspend fun segments(projectId: String): List<GeneratorSegmentEntity>
+
+    @Query("UPDATE generator_segments SET speakerId = :speakerId, voiceProfileId = :voiceProfileId, updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
+    suspend fun updateSegmentVoiceAssignment(segmentId: String, speakerId: String?, voiceProfileId: String?, updatedAt: Long): Int
+
     @Query("UPDATE generator_segments SET alignmentJson = :alignmentJson, status = 'aligned', updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NOT NULL AND audioSha256 IS NOT NULL")
     suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String, updatedAt: Long): Int
 
