@@ -186,4 +186,8 @@ class ReadAlongApplication : Application() {
     val playbackStore by lazy { com.example.readalong.playback.PlaybackStore() }
     val bookNotes by lazy { com.example.readalong.data.book.BookNotesRepository(database) }
     val playback by lazy { com.example.readalong.playback.PlaybackCoordinator(this, bookRepository, database, playbackStore, bookNotes) }
+
+    /** Generator data and verified audio are local-first and survive remote workflow expiry. */
+    val generatorDatabase by lazy { com.example.readalong.data.generator.GeneratorDatabase.get(this) }
+    val generatorAudioStore by lazy { com.example.readalong.data.generator.GeneratorAudioStore(this, generatorDatabase) }
 }
