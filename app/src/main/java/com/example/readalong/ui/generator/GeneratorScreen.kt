@@ -252,7 +252,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 ) { Text("Clear") }
             }
             Text(
-                "Deploy the Cloudflare Worker template in tools/audiobook_generator/transfer_broker. Use the same broker token as the Worker BROKER_API_TOKEN secret and the repository Actions secret GENERATOR_TRANSFER_BROKER_TOKEN. Enter the Worker HTTPS URL and token here. Payloads are encrypted before upload and expire after one hour.",
+                "Deploy the Cloudflare Worker template in tools/audiobook_generator/transfer_broker. Use the same broker token as the Worker BROKER_API_TOKEN secret and the repository Actions secret GENERATOR_TRANSFER_BROKER_TOKEN. Enter the Worker HTTPS URL and token here. Payloads are encrypted before upload and expire after six hours.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
