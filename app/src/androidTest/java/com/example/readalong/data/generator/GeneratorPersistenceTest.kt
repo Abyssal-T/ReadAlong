@@ -179,6 +179,47 @@ class GeneratorPersistenceTest {
 
 
 
+
+    @Test fun githubRunStatusReconcilesIntoLocalJobCheckpoint() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "monitor-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Monitor test", "b".repeat(64), "/private/monitor.epub")
+        val now = System.currentTimeMillis()
+        val job = GeneratorJobEntity(
+            id = "monitor-job-${UUID.randomUUID()}",
+            projectId = projectId,
+            segmentId = null,
+            operation = "validate-project",
+            idempotencyKey = "monitor-idempotency",
+            createdAt = now,
+            updatedAt = now,
+        )
+        repository.enqueueJob(job)
+        repository.recordJobResult(job.id, "awaiting_result")
+        val source = object : GeneratorWorkflowRunSource {
+            override suspend fun recentRuns(limit: Int) = listOf(
+                GeneratorWorkflowRun(
+                    id = 1234L,
+                    name = "Audiobook CI / $projectId / ${job.id}",
+                    status = "completed",
+                    conclusion = "success",
+                    htmlUrl = "https://github.com/Abyssal-T/ReadAlong/actions/runs/1234",
+                    createdAt = "2026-12-17T00:00:00Z",
+                    headSha = "c".repeat(40),
+                )
+            )
+        }
+
+        val synced = GeneratorJobMonitor(repository, source).sync(projectId).single()
+        assertTrue(synced.status == "succeeded")
+        assertTrue(synced.remoteRunId == 1234L)
+    }
+
     @Test fun encryptedJobSubmissionIsCheckpointedAndIdempotent() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
