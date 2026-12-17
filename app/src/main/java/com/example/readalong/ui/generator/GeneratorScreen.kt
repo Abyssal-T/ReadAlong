@@ -54,6 +54,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
+    var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
@@ -278,10 +279,41 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     }
                 }
             }
+            if (localJobs.isNotEmpty()) {
+                Text("On-device job checkpoints", style = MaterialTheme.typography.titleMedium)
+                localJobs.sortedByDescending { it.updatedAt }.forEach { job ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(job.operation, style = MaterialTheme.typography.titleSmall)
+                            Text("${job.id.take(22)}… · ${job.status}", style = MaterialTheme.typography.bodySmall)
+                            if (job.operation == "analyze-chapter" && job.status == "succeeded") {
+                                Button(
+                                    enabled = !loading,
+                                    onClick = {
+                                        loading = true
+                                        scope.launch {
+                                            try {
+                                                val result = app.generatorJobMonitor.downloadChapterAnalysis(job.id)
+                                                message = "Saved chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
+                                                localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not download chapter analysis."
+                                            } finally {
+                                                loading = false
+                                            }
+                                        }
+                                    },
+                                ) { Text("Save analysis to phone") }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (loading) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
             Text(
-                "Speech generation is not enabled yet. The secure transfer broker and Gemini/Qwen worker adapters must be configured before jobs can be sent. The current EPUB import path also retains ReadAlong's existing 128 MiB archive and 48 MiB extracted-text limits.",
+                "Chapter analysis can run through Gemini after a short-lived transfer broker and the GEMINI_API_KEY repository secret are configured. Qwen3-TTS speech generation still needs a CUDA GPU worker and result transfer. The current EPUB import path also retains ReadAlong's existing 128 MiB archive and 48 MiB extracted-text limits.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
