@@ -172,6 +172,7 @@ jobs:
           name: audiobook-generator-android-build
           path: |
             app/build/outputs/apk/github/debug/*.apk
+            app/build/outputs/apk/androidTest/github/debug/*.apk
             app/build/reports/
           if-no-files-found: warn
           retention-days: 7
