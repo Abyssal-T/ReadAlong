@@ -1,6 +1,10 @@
 package com.example.readalong.ui.generator
 
 import android.net.Uri
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,11 +43,14 @@ import kotlinx.coroutines.withContext
 @Composable
 fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
     val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
     var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
     var token by remember { mutableStateOf("") }
     var tokenSaved by remember { mutableStateOf(false) }
+    var payloadKey by remember { mutableStateOf("") }
+    var payloadKeySaved by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
@@ -51,6 +58,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
+        payloadKeySaved = app.generatorPayloadKeyVault.read() != null
         if (tokenSaved) runs = runCatching { app.generatorGitHubActions.recentRuns(10) }.getOrDefault(emptyList())
     }
 
@@ -162,6 +170,73 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             Text("${run.name} · ${run.status}${run.conclusion?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                }
+            }
+
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Encrypted job transfer", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (payloadKeySaved) "An AES-256 payload key is encrypted on this device."
+                        else "Generate a shared AES-256 key. The phone encrypts each job before upload; GitHub Actions decrypts it only after download.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = payloadKey,
+                        onValueChange = { payloadKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Base64 AES-256 key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = payloadKey.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    runCatching { app.generatorPayloadKeyVault.save(payloadKey.trim()) }
+                                        .onSuccess { payloadKey = ""; payloadKeySaved = true; message = "Payload key saved encrypted on this device." }
+                                        .onFailure { message = it.message ?: "Could not save the payload key." }
+                                }
+                            },
+                        ) { Text("Save key") }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val generated = app.generatorPayloadKeyVault.generateBase64Key()
+                                    try {
+                                        app.generatorPayloadKeyVault.save(generated)
+                                        payloadKey = generated
+                                        payloadKeySaved = true
+                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                            .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", generated))
+                                        message = "Random AES-256 key saved and copied. Add the copied value to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
+                                    } catch (failure: Exception) {
+                                        message = failure.message ?: "Could not create the payload key."
+                                    }
+                                }
+                            },
+                        ) { Text("Generate & copy") }
+                        TextButton(
+                            enabled = payloadKeySaved,
+                            onClick = {
+                                scope.launch {
+                                    app.generatorPayloadKeyVault.clear()
+                                    payloadKeySaved = false
+                                    payloadKey = ""
+                                    message = "Payload encryption key cleared from this device."
+                                }
+                            },
+                        ) { Text("Clear") }
+                    }
+                    Text(
+                        "After generating, add the same copied value to this repository's Settings → Secrets and variables → Actions as GENERATOR_PAYLOAD_KEY_B64.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Abyssal-T/ReadAlong/settings/secrets/actions")))
+                    }) { Text("Open repository Actions secrets") }
                 }
             }
 
