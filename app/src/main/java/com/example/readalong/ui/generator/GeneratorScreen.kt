@@ -603,6 +603,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         } catch (failure: Exception) {
                                             message = failure.message ?: "Could not submit the M4B export."
                                         } finally {
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                             loading = false
                                             qwenProgress = null
                                         }
