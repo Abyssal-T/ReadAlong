@@ -24,11 +24,10 @@ class QwenModelStore(private val root: File) {
         val exactBytes: Long? = null,
     )
 
-    val baseTalker = ModelFile(
-        name = "qwen-talker-0.6b-base-Q4_K_M.gguf",
-        sha256 = "4b468ec7b1f62b90ef4ca316c0aa57deadfd54b2cf9651703ea753cedaf04226",
-        minimumBytes = 628_905_056L,
-        exactBytes = 628_905_056L,
+    val customVoiceTalker = ModelFile(
+        name = "qwen-talker-0.6b-customvoice-Q4_K_M.gguf",
+        sha256 = "b3a7e6613d80f8a703c06267fc1e94d48ce91932ab82ab6e31c50f4ca4868e1e",
+        minimumBytes = 600_000_000L,
     )
     val voiceDesignTalker = ModelFile(
         name = "qwen-talker-1.7b-voicedesign-Q4_K_M.gguf",
@@ -49,11 +48,11 @@ class QwenModelStore(private val root: File) {
         check(root.exists() || root.mkdirs()) { "Could not create Qwen model storage." }
     }
 
-    fun isBaseReady(): Boolean = isValid(baseTalker) && isValid(tokenizer)
+    fun isSpeechModelReady(): Boolean = isValid(customVoiceTalker) && isValid(tokenizer)
     fun isVoiceDesignReady(): Boolean = isValid(voiceDesignTalker) && isValid(tokenizer)
 
-    suspend fun downloadBase(onProgress: (QwenDownloadProgress) -> Unit = {}) {
-        download(listOf(baseTalker, tokenizer), onProgress)
+    suspend fun downloadSpeechModel(onProgress: (QwenDownloadProgress) -> Unit = {}) {
+        download(listOf(customVoiceTalker, tokenizer), onProgress)
     }
 
     suspend fun downloadVoiceDesign(onProgress: (QwenDownloadProgress) -> Unit = {}) {
