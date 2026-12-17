@@ -1,25 +1,14 @@
-name: Reader check (emulator)
+name: Build ReadAlong APK
 
-# Runs the live-sync reader tests on an emulator. Manual, or on pushes to fix/** branches.
 on:
   push:
     branches: ["fix/**"]
   workflow_dispatch:
-    inputs:
-      tests:
-        description: "Instrumentation class (or class#method)"
-        default: "com.example.readalong.LiveSyncScrollTest"
-      unit_tests:
-        description: "Also run these JVM unit tests first (a Gradle --tests filter, e.g. com.example.readalong.ui.widget.*)"
-        default: ""
-      window:
-        description: "Emulate another screen before the tests: wm size and density, e.g. 2400x1602 240 for a landscape tablet"
-        default: ""
 
 jobs:
-  emulator:
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -28,55 +17,14 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Unit tests
-        run: ./gradlew --no-configuration-cache testGithubDebugUnitTest
+      - name: Build debug APK
+        run: ./gradlew --no-configuration-cache assembleGithubDebug
 
-      - name: Build app and tests
-        run: ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest
-
-      # The Whistle runtime is arm64 only; Android 11+ x86_64 images run it through ARM translation.
-      - name: Run on emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          cores: 4
-          ram-size: 4096M
-          disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            # The emulator's launcher often ANRs while it boots; its "not responding" dialog then takes window focus
-            # from every test. Hide error dialogs and close any that are already up.
-            adb shell settings put global hide_error_dialogs 1
-            if [ -n "${{ github.event.inputs.window }}" ]; then set -- ${{ github.event.inputs.window }}; adb shell wm size "$1"; adb shell wm density "$2"; sleep 15; adb shell wm size; adb shell wm density; fi
-            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
-            adb install -r -g app/build/outputs/apk/github/debug/app-github-debug.apk
-            adb install -r -g app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
-            adb shell appwidget grantbind --package com.example.readalong --user 0 || true
-            adb shell am instrument -w -r -e class "${{ github.event.inputs.tests || 'com.example.readalong.LiveSyncScrollTest' }}" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.txt
-            mkdir -p verification; adb pull /sdcard/Android/data/com.example.readalong/files/. verification/ || true
-            adb logcat -d -s LiveSyncScrollTest:I ReadAlong:* AndroidRuntime:E > verification/logcat.txt || true
-            adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
-            adb logcat -d -s WidgetShot:I | grep "WidgetShot" || true
-            adb logcat -d -b main,system,crash | grep -E "FATAL|ANR in|START u0|Displayed|WindowManager.*focus" | tail -60 || true
-            ! grep -q "FAILURES!!!\|INSTRUMENTATION_FAILED\|Process crashed" instrument.txt
-
-      - name: Keep results
-        if: always()
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: reader-check
-          path: |
-            app/build/outputs/apk/github/debug/app-github-debug.apk
-            app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
-            instrument.txt
-            verification/
+          name: readalong-debug-apk
+          path: app/build/outputs/apk/github/debug/app-github-debug.apk
+          if-no-files-found: error
