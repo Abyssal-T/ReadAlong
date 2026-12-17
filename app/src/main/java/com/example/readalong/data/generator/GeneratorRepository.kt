@@ -142,8 +142,11 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         profileId: String,
         referenceAudio: StoredVoiceAsset,
         reusablePrompt: StoredVoiceAsset,
+        assetStore: GeneratorVoiceAssetStore,
     ): GeneratorVoiceProfileEntity = database.withTransaction {
         val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
+        require(assetStore.verify(referenceAudio.relativePath, referenceAudio.sha256)) { "Synthetic reference audio is not verified in local storage." }
+        require(assetStore.verify(reusablePrompt.relativePath, reusablePrompt.sha256)) { "Reusable voice prompt is not verified in local storage." }
         dao.updateVoiceProfileAssets(
             profileId = profileId,
             referencePath = referenceAudio.relativePath,
