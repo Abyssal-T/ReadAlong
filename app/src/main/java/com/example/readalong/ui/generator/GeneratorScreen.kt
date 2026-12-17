@@ -38,6 +38,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.data.local.ImportedEpubEntity
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -484,6 +486,39 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         },
                                     ) { Text("Generate speech") }
                                 }
+                                val audioReadySegments = plannedSegments.filter { it.audioPath != null && it.audioSha256 != null }
+                                val unalignedSegments = audioReadySegments.filter { it.alignmentJson == null }
+                                OutlinedButton(
+                                    enabled = audioReadySegments.isNotEmpty() && unalignedSegments.isNotEmpty() && !loading,
+                                    onClick = {
+                                        loading = true
+                                        qwenProgress = "Aligning real word timestamps…"
+                                        scope.launch {
+                                            var aligned = 0
+                                            var failed = 0
+                                            try {
+                                                unalignedSegments.forEachIndexed { index, segment ->
+                                                    try {
+                                                        val audio = app.generatorAudioStore.resolve(segment.audioPath!!)
+                                                        val durationMs = wavDurationMs(audio)
+                                                        app.generatorSegmentAligner.alignAndSave(segment.id, durationMs)
+                                                        aligned++
+                                                    } catch (failure: Exception) {
+                                                        failed++
+                                                    }
+                                                    qwenProgress = "Aligned $aligned of ${index + 1} · ${unalignedSegments.size} pending"
+                                                }
+                                                segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                message = "Saved real word-level timestamps for $aligned segments. ${if (failed > 0) "$failed segments need an alignment retry." else ""}"
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not align generated speech."
+                                            } finally {
+                                                loading = false
+                                                qwenProgress = null
+                                            }
+                                        }
+                                    },
+                                ) { Text("Align word timings") }
                             }
                             Button(
                                 enabled = tokenSaved && payloadKeySaved && !loading,
@@ -638,4 +673,31 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             )
         }
     }
+}
+
+
+private fun wavDurationMs(file: File): Long {
+    require(file.isFile && file.length() >= 44L) { "Generated WAV file is missing or truncated." }
+    val header = ByteArray(44)
+    file.inputStream().use { input ->
+        var offset = 0
+        while (offset < header.size) {
+            val count = input.read(header, offset, header.size - offset)
+            if (count < 0) error("Generated WAV header is incomplete.")
+            offset += count
+        }
+    }
+    val buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+    require(String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+        String(header, 8, 4, Charsets.US_ASCII) == "WAVE" &&
+        String(header, 36, 4, Charsets.US_ASCII) == "data"
+    ) { "Generated audio is not a supported PCM WAV." }
+    val sampleRate = buffer.getInt(24)
+    val channels = buffer.getShort(22).toInt()
+    val bitsPerSample = buffer.getShort(34).toInt()
+    val dataBytes = buffer.getInt(40).toLong() and 0xffffffffL
+    require(sampleRate > 0 && channels == 1 && bitsPerSample == 16 && dataBytes > 0L) {
+        "Generated WAV format is not supported for word alignment."
+    }
+    return dataBytes * 1_000L / (sampleRate.toLong() * channels * bitsPerSample / 8L)
 }
