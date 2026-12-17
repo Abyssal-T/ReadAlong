@@ -9,7 +9,7 @@ import java.net.URL
 /** Requests short-lived upload/download URLs from the configured transfer broker. */
 class GeneratorTransferBrokerClient(
     private val vault: GeneratorTransferBrokerVault,
-    private val expiresInSeconds: Long = 3_600L,
+    private val expiresInSeconds: Long = 21_600L,
 ) {
     suspend fun createTarget(job: GeneratorJobEntity, encryptedPayload: ByteArray): GeneratorUploadTarget =
         withContext(Dispatchers.IO) {
