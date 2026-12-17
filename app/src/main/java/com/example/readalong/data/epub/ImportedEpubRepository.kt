@@ -465,7 +465,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
             val coverage = if (totalSpeechTokens == 0) 0f else matchedTokens.toFloat() / totalSpeechTokens
             val state = when {
                 segments.isEmpty() -> "WAITING_TRANSCRIPT"
-                coverage >= .85f && matchedSegmentIds.size >= 2 -> "ALIGNED"
+                coverage >= .85f && (matchedSegmentIds.size >= 2 || matchedTokens >= 12) -> "ALIGNED"
                 matchedSegmentIds.isNotEmpty() -> "PARTIAL"
                 else -> "UNUSABLE"
             }
