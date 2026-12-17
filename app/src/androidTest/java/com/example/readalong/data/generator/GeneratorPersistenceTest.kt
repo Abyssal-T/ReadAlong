@@ -138,7 +138,7 @@ class GeneratorPersistenceTest {
             })
             val projectId = "index-${UUID.randomUUID()}"
             val repository = GeneratorRepository(generator)
-            repository.createProject(projectId, "Indexed book", "c".repeat(64), "/private/book.epub")
+            repository.createProject(projectId, "Indexed book", "c".repeat(64), "/private/book.epub", bookId, editionId)
             val progress = mutableListOf<Int>()
             val chapters = GeneratorEpubIndexer(library, repository, pageSize = 25)
                 .index(projectId, bookId, editionId) { done, _ -> progress += done }
@@ -146,6 +146,16 @@ class GeneratorPersistenceTest {
             assertTrue(chapters.size == 3)
             assertTrue(chapters.map { it.sourceStart to it.sourceEnd } == listOf(0 to 20, 20 to 45, 45 to 60))
             assertTrue(progress == listOf(25, 50, 60))
+
+            val reader = GeneratorChapterReader(library, generator, maxPageSize = 10)
+            val secondChapter = chapters[1]
+            val firstPage = reader.readPage(projectId, secondChapter.id, 0, 10)
+            val secondPage = reader.readPage(projectId, secondChapter.id, 10, 10)
+            val lastPage = reader.readPage(projectId, secondChapter.id, 20, 10)
+            assertTrue(firstPage.map { it.ordinal } == (20 until 30).toList())
+            assertTrue(secondPage.map { it.ordinal } == (30 until 40).toList())
+            assertTrue(lastPage.map { it.ordinal } == (40 until 45).toList())
+            assertTrue(reader.readPage(projectId, secondChapter.id, 25, 10).isEmpty())
         } finally {
             library.close()
             generator.close()
