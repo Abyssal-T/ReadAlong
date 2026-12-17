@@ -17,7 +17,7 @@ from worker import main
 
 
 class WorkerTests(unittest.TestCase):
-    def test_worker_validates_encrypted_payload_without_printing_text(self):
+    def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
         key = bytes(range(32))
         key_b64 = base64.b64encode(key).decode("ascii")
         plaintext = json.dumps({
@@ -50,9 +50,8 @@ class WorkerTests(unittest.TestCase):
             ]
             output = io.StringIO()
             with patch("sys.argv", argv), patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), contextlib.redirect_stdout(output):
-                self.assertEqual(main(), 0)
-            result = json.loads(output.getvalue())
-            self.assertTrue(result["valid"])
+                with self.assertRaisesRegex(JobContractError, "not connected"):
+                    main()
             self.assertNotIn("PRIVATE TEST TEXT", output.getvalue())
 
 
