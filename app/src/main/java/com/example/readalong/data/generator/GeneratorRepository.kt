@@ -97,9 +97,11 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(dao.project(job.projectId) != null) { "Unknown project" }
         val existing = dao.jobByIdempotencyKey(job.projectId, job.idempotencyKey)
         if (existing != null) return@withTransaction existing
-        dao.putJob(job)
-        event(job.projectId, "job_queued", "Queued ${job.operation}.", job.id)
-        job
+        dao.insertJobIfAbsent(job)
+        val persisted = dao.jobByIdempotencyKey(job.projectId, job.idempotencyKey)
+            ?: error("Could not persist job checkpoint")
+        if (persisted.id == job.id) event(job.projectId, "job_queued", "Queued ${job.operation}.", job.id)
+        persisted
     }
 
     suspend fun recordJobResult(jobId: String, status: String, remoteRunId: Long? = null, error: String? = null) {
