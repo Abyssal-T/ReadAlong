@@ -125,7 +125,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Compile GitHub debug APK
-        run: ./gradlew --no-configuration-cache assembleGithubDebug
+        run: ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest
 
       - name: Preserve compile outputs for inspection
         if: always()
