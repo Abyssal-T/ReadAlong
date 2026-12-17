@@ -30,6 +30,7 @@ interface ImportedEpubDao {
     @Upsert suspend fun putBlocks(blocks: List<ImportedEpubBlockEntity>)
     @Query("SELECT * FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId ORDER BY ordinal")
     fun paging(bookId: String, editionId: String): PagingSource<Int, ImportedEpubBlockEntity>
+    @Query("SELECT COUNT(*) FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId") suspend fun blockCount(bookId: String, editionId: String): Int
     @Query("SELECT * FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId ORDER BY ordinal LIMIT :limit OFFSET :offset") suspend fun blockPage(bookId: String, editionId: String, limit: Int, offset: Int): List<ImportedEpubBlockEntity>
     @Query("SELECT * FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId ORDER BY ordinal") suspend fun blocks(bookId: String, editionId: String): List<ImportedEpubBlockEntity>
     @Query("SELECT b.* FROM imported_epub_blocks b INNER JOIN imported_epubs e ON e.bookId = b.bookId AND e.editionId = b.editionId WHERE b.bookId = :bookId AND b.startMs <= :position AND b.endMs > :position ORDER BY b.ordinal")
