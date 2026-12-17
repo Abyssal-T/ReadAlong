@@ -28,6 +28,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_projects WHERE id = :id LIMIT 1")
     suspend fun project(id: String): GeneratorProjectEntity?
 
+    @Query("SELECT * FROM generator_chapters WHERE id = :id LIMIT 1")
+    suspend fun chapter(id: String): GeneratorChapterEntity?
+
     @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId AND ordinal = :ordinal LIMIT 1")
     suspend fun chapterByOrdinal(projectId: String, ordinal: Int): GeneratorChapterEntity?
 
