@@ -5,7 +5,7 @@ This feature extends ReadAlong. It does not replace the existing player, EPUB re
 ## Locked deployment decisions
 
 - **Processing:** Android performs local Qwen CPU voice design and speech generation; GitHub Actions runs bounded Gemini chapter-analysis jobs and build/validation tasks. The phone controls and monitors production.
-- **Voice creation:** Qwen3-TTS VoiceDesign is the source of every character voice. For consistency across many passages, generate and save a short synthetic reference with VoiceDesign, then use the generated reference WAV directly with the 0.6B Qwen CustomVoice model for each segment. The native Android runtime currently reuses the reference clip; reusable ICL-prompt extraction can be added when exposed by the native API. This is voice-design-based reuse, not cloning from an existing M4B. Existing-M4B voice cloning is not part of the selected workflow.
+- **Voice creation:** Qwen3-TTS VoiceDesign is the source of every character voice. For consistency across many passages, generate and save a short synthetic reference with VoiceDesign, then use the 0.6B Qwen CustomVoice model to extract a reusable ICL prompt from that synthetic reference and its transcript. Reuse the prompt for every segment assigned to the character. This is voice-design-based reuse, not cloning from an existing M4B. Existing-M4B voice cloning is not part of the selected workflow.
 - **Persistent storage:** Android phone. The phone's app-private storage and Room database are authoritative for the project, cast, checkpoints, generated audio, alignments, and exports.
 - **GitHub is not permanent storage.** Workflow workspaces and artifacts are temporary transfer/execution surfaces. The app must download and verify outputs before marking work complete locally.
 
@@ -15,7 +15,7 @@ This feature extends ReadAlong. It does not replace the existing player, EPUB re
 2. Parse it incrementally and persist stable chapter/block/paragraph IDs on the phone.
 3. Ask Gemini to analyze one bounded chapter window at a time. Persist structured analysis and story memory locally.
 4. Resolve speakers against a persistent cast registry. Unnamed but potentially recurring speakers receive stable provisional IDs and deterministic provisional voice assignments. Anonymous incidental speakers use a separate neutral pool.
-5. Create/reuse a Qwen VoiceDesign profile for each cast identity. Generate a short, neutral synthetic reference passage from the designed persona, then use the 0.6B Qwen CustomVoice model with that synthetic reference WAV for every segment. Store the design prompt, reference WAV, model/provider versions, and profile fingerprint on the phone. Reuse the reference clip for every segment assigned to the character.
+5. Create/reuse a Qwen VoiceDesign profile for each cast identity. Generate a short, neutral synthetic reference passage from the designed persona, then use the 0.6B Qwen CustomVoice model to extract a reusable ICL prompt from the synthetic reference and transcript. Store the design prompt, reference WAV, reusable prompt, model/provider versions, and profile fingerprint on the phone. Reuse the prompt for every segment assigned to the character.
 6. Split dialogue/narration into bounded segments with exact source text and stable IDs.
 7. Generate each segment locally with the Qwen CustomVoice CPU runtime. GitHub Actions is reserved for bounded analysis jobs; the speech model and reference clips remain on the phone.
 8. The phone converts native PCM output to WAV, verifies its checksum, atomically stores the audio, then commits the segment checkpoint in Room.
@@ -58,7 +58,7 @@ Only encrypted payload bytes are committed to the temporary branch. The workflow
 ## Provider boundaries
 
 - Gemini: chapter analysis, speaker attribution, performance directions, and compact story-memory updates.
-- Qwen3-TTS VoiceDesign runs on-device using the 1.7B Q4_K_M CPU model to create original synthetic reference WAVs from natural-language voice descriptions. Qwen CustomVoice runs on-device using the 0.6B Q4_K_M CPU model and those synthetic references for speech. No existing audiobook/M4B audio is used as the voice source.
+- Qwen3-TTS VoiceDesign runs on-device using the 1.7B Q4_K_M CPU model to create original synthetic reference WAVs from natural-language voice descriptions. Qwen CustomVoice runs on-device using the 0.6B Q4_K_M CPU model to extract a reusable ICL prompt from each synthetic reference and to synthesize every assigned segment. No existing audiobook/M4B audio is used as the voice source.
 - Alignment: forced alignment against the exact generated audio and original text. Alignment provider is replaceable.
 - FFmpeg: chaptered M4B assembly on the workflow runner; the finished M4B is returned to the phone.
 
