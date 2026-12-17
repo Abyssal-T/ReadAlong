@@ -49,6 +49,32 @@ class EpubParserTest {
         } finally { file.delete() }
     }
 
+    @Test fun streamingImportAcceptsBooksBeyondTheFormerEightMillionCharacterCap() = runBlocking {
+        val paragraph = "word ".repeat(2_000)
+        val chapter = "<html><body>" + (1..700).joinToString("") { "<p>$paragraph</p>" } + "</body></html>"
+        val file = fixture(mapOf(
+            "OPS/package.opf" to "<package><metadata><title>Large streaming fixture</title></metadata><manifest>" +
+                "<item id='first' href='first.xhtml' media-type='application/xhtml+xml'/>" +
+                "<item id='second' href='second.xhtml' media-type='application/xhtml+xml'/>" +
+                "</manifest><spine><itemref idref='first'/><itemref idref='second'/></spine></package>",
+            "OPS/first.xhtml" to chapter,
+            "OPS/second.xhtml" to chapter))
+        try {
+            var blocks = 0
+            var characters = 0L
+            var largestBatch = 0
+            val parsed = EpubParser().parseStreaming(file) { batch ->
+                blocks += batch.size
+                characters += batch.sumOf { it.text.length.toLong() }
+                largestBatch = maxOf(largestBatch, batch.size)
+            }
+            assertEquals(1_400, parsed.blockCount)
+            assertEquals(1_400, blocks)
+            assertTrue("The fixture must exceed the old cap", characters > 8_000_000L)
+            assertTrue("No parser callback may retain an unbounded batch", largestBatch <= 200)
+        } finally { file.delete() }
+    }
+
     @Test fun frontMatterKeepsIdentityDedicationAndEpigraphAndNeverDeletesNarrativeLegalWords() {
         val file = fixture(mapOf(
             "OPS/first.xhtml" to """<html><body><section epub:type="copyright-page"><p>Original fixture</p><p>Copyright 2025. All rights reserved.</p></section><section epub:type="dedication"><p>For everyone who listens.</p></section><section epub:type="epigraph"><p>The copyright of our dreams belongs to nobody.</p></section><section epub:type="chapter"><h1>Chapter One</h1><p>He read the copyright notice: all rights reserved.</p></section></body></html>"""))
