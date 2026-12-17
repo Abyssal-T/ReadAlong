@@ -64,6 +64,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
     var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
+    var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
 
     LaunchedEffect(Unit) {
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
