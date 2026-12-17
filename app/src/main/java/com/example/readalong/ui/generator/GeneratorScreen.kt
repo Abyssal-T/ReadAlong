@@ -351,6 +351,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                     )
                     TextButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/personal-access-tokens/new")))
+                    }) { Text("Create GitHub fine-grained token") }
+                    TextButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Abyssal-T/ReadAlong/settings/secrets/actions")))
                     }) { Text("Open repository Actions secrets") }
                     Text(
