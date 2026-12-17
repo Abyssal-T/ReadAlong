@@ -24,16 +24,19 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
             require(actual.equals(expectedSha256, ignoreCase = true)) { "Generated audio checksum mismatch" }
 
             val directory = File(root, "segments").apply { mkdirs() }
-            val destination = File(directory, "$segmentId.audio")
+            val destination = File(directory, "$segmentId-$actual.audio")
             val temporary = File(directory, ".$segmentId.${System.nanoTime()}.partial")
             try {
                 FileOutputStream(temporary).use { stream ->
                     stream.write(bytes)
                     stream.fd.sync()
                 }
-                if (destination.exists() && !destination.delete()) error("Could not replace prior segment audio")
-                check(temporary.renameTo(destination)) { "Could not atomically move generated audio into project storage" }
-                val relativePath = "segments/$segmentId.audio"
+                // Content-addressed output never overwrites a previously verified take. The DB pointer
+                // switches only after this complete file is in place; a crash cannot destroy the old take.
+                if (!destination.exists()) {
+                    check(temporary.renameTo(destination)) { "Could not atomically move generated audio into project storage" }
+                }
+                val relativePath = "segments/$segmentId-$actual.audio"
                 val now = System.currentTimeMillis()
                 var committed: GeneratorSegmentEntity? = null
                 database.withTransaction {
