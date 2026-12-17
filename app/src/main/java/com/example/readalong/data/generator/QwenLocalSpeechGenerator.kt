@@ -87,6 +87,9 @@ class QwenLocalSpeechGenerator(
             repository.saveVoiceProfile(profile)
             try {
                 val native = engineFor(modelStore.voiceDesignTalker.name)
+                require(native.getModelCapabilities()?.supportsInstruction == true) {
+                    "The downloaded Qwen model does not expose VoiceDesign capability."
+                }
                 val result = native.synthesize(
                     text = sampleText,
                     params = QwenEngine.NativeParams(
@@ -133,6 +136,9 @@ class QwenLocalSpeechGenerator(
             modelStore.downloadBase()
             requireAvailableMemory(2_000L * 1024L * 1024L, "Base speech")
             val native = engineFor(modelStore.baseTalker.name)
+            require(native.getModelCapabilities()?.supportsCloning == true) {
+                "The downloaded Qwen Base model does not expose reference-voice cloning."
+            }
             val reference = voiceAssets.resolve(referencePath)
             native.setProgressCallback(onProgress)
             try {
