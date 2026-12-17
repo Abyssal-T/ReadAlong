@@ -1,6 +1,8 @@
 package com.example.readalong.data.generator
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 data class GeneratorUploadTarget(
@@ -103,6 +105,9 @@ class GeneratorJobSubmission(
             val current = repository.getJob(job.id) ?: existing
             GeneratorSubmissionResult(current, staged, alreadySubmitted = false)
         } catch (cancelled: CancellationException) {
+            if (!dispatched) {
+                withContext(NonCancellable) { runCatching { githubStager?.cleanup(job) } }
+            }
             throw cancelled
         } catch (failure: Exception) {
             if (!dispatched) runCatching { githubStager?.cleanup(job) }
