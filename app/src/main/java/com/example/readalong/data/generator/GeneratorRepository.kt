@@ -107,7 +107,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     suspend fun recordJobResult(jobId: String, status: String, remoteRunId: Long? = null, error: String? = null) {
         require(status in setOf("queued", "running", "succeeded", "failed", "cancelled", "awaiting_result"))
         database.withTransaction {
-            val job = dao.job(jobId) ?: error("Unknown job")
+            val job = dao.job(jobId) ?: kotlin.error("Unknown job")
             dao.updateJob(jobId, status, remoteRunId, error?.take(2_000), System.currentTimeMillis())
             event(job.projectId, "job_$status", error ?: "Job status changed to $status.", jobId, job.segmentId)
         }
