@@ -80,7 +80,7 @@ class GeminiAnalysisError(RuntimeError):
 class GeminiChapterAnalyzer:
     def __init__(self, api_key: str | None = None, model: str | None = None, timeout: int = 90):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
-        self.model = model or os.environ.get("GEMINI_MODEL", DEFAULT_MODEL)
+        self.model = model or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
         self.timeout = timeout
         if not self.api_key:
             raise GeminiAnalysisError("Missing GEMINI_API_KEY Actions secret")
