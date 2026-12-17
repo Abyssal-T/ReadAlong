@@ -326,10 +326,11 @@ class ImportedEpubRepository(private val context: Context, private val database:
         val speechTokenCounts = IntArray(segments.size) { tokenPattern.findAll(segments[it].text).count() }
         val totalSpeechTokens = speechTokenCounts.sum()
         val speechIndex = segments.withIndex().associate { it.value.id to it.index }
-        val matchedSegmentIndexes = mutableSetOf<Int>()
+        val matchedSegmentFlags = BooleanArray(segments.size)
         // Only one character boundary per matched transcript segment is retained; this avoids
         // keeping a boxed key for every spoken word in a multi-million-word audiobook.
-        val matchedSourceEndBySegment = mutableMapOf<Int, Int>()
+        val matchedSourceEndBySegment = IntArray(segments.size)
+        var matchedSegmentCount = 0
         var matchedTokens = 0
         var speechCursor = 0
 
@@ -453,13 +454,16 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 if (selected != null) {
                     selected!!.blocks.flatMap { it.anchors }.forEach { anchor ->
                         val sourceIndex = speechIndex[anchor.id] ?: return@forEach
-                        matchedSegmentIndexes += sourceIndex
+                        if (!matchedSegmentFlags[sourceIndex]) {
+                            matchedSegmentFlags[sourceIndex] = true
+                            matchedSegmentCount++
+                        }
                         val source = segments[sourceIndex]
-                        val from = maxOf(anchor.sourceStart ?: 0, matchedSourceEndBySegment[sourceIndex] ?: 0)
+                        val from = maxOf(anchor.sourceStart ?: 0, matchedSourceEndBySegment[sourceIndex])
                         val until = anchor.sourceEnd ?: source.text.length
                         if (until > from) {
                             matchedTokens += tokenPattern.findAll(source.text.substring(from, until)).count()
-                            matchedSourceEndBySegment[sourceIndex] = maxOf(matchedSourceEndBySegment[sourceIndex] ?: 0, until)
+                            matchedSourceEndBySegment[sourceIndex] = maxOf(matchedSourceEndBySegment[sourceIndex], until)
                         }
                     }
                     val lastMatched = selected!!.blocks.flatMap { it.anchors }.mapNotNull { speechIndex[it.id] }.maxOrNull()
@@ -484,14 +488,14 @@ class ImportedEpubRepository(private val context: Context, private val database:
             val coverage = if (totalSpeechTokens == 0) 0f else matchedTokens.toFloat() / totalSpeechTokens
             val state = when {
                 segments.isEmpty() -> "WAITING_TRANSCRIPT"
-                coverage >= .85f && (matchedSegmentIndexes.size >= 2 || matchedTokens >= 12) -> "ALIGNED"
-                matchedSegmentIndexes.isNotEmpty() -> "PARTIAL"
+                coverage >= .85f && (matchedSegmentCount >= 2 || matchedTokens >= 12) -> "ALIGNED"
+                matchedSegmentCount > 0 -> "PARTIAL"
                 else -> "UNUSABLE"
             }
             val message = when (state) {
                 "WAITING_TRANSCRIPT" -> "EPUB ready to read. It links to the audio as your ReadAlong is made."
                 "UNUSABLE" -> "No reliable matches yet. Check that this is the same book and edition. Generated text remains available."
-                else -> "${(coverage * 100).toInt()}% of available transcript words matched · ${matchedSegmentIndexes.size}/${segments.size} passages. Word highlighting uses saved speech timestamps."
+                else -> "${(coverage * 100).toInt()}% of available transcript words matched · ${matchedSegmentCount}/${segments.size} passages. Word highlighting uses saved speech timestamps."
             }
             database.bookDao().putMetadata(LibraryMetadataEntity("epub_alignment_version:$bookId", "${initial.editionId}:$ALIGNMENT_FORMAT_VERSION"))
             if (segments.isNotEmpty()) {
@@ -499,7 +503,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 database.bookDao().putMetadata(LibraryMetadataEntity("epub_alignment_segments:$bookId", segments.size.toString()))
             }
             dao.put(latest.copy(state = state, message = message, alignedRevision = snapshot.first,
-                matchedSegments = matchedSegmentIndexes.size, totalSegments = segments.size,
+                matchedSegments = matchedSegmentCount, totalSegments = segments.size,
                 matchedTokens = matchedTokens.coerceAtMost(totalSpeechTokens), totalTokens = totalSpeechTokens,
                 updatedAt = System.currentTimeMillis()))
             true
