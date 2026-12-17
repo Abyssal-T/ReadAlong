@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from job_contract import JobContractError, load_payload, validate_dispatch
+from job_contract import JobContractError, load_payload, validate_dispatch, validate_payload
 
 
 class JobContractTests(unittest.TestCase):
