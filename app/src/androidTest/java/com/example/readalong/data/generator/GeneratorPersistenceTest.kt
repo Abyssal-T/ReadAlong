@@ -209,6 +209,36 @@ class GeneratorPersistenceTest {
         assertTrue(vault.read() == null)
     }
 
+
+    @Test fun chapterAnalysisChunksMergeWithoutDuplicatingCastIdentity() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "chunk-merge-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Chunk merge", "8".repeat(64), "/private/chunks.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+        val first = """{"chapter_id":"${chapter.id}","entities":[{"canonical_name":"Mira","is_character":true,"is_possible_speaker":true,"gender_presentation":"unknown","description_evidence":"Named in the first excerpt.","voice_notes":"","confidence":0.9}],"dialogue":[{"quote":"Hello.","speaker_name":"Mira","matched_speaker_id":"","attribution_evidence":"Dialogue tag.","confidence":0.9}],"unresolved_references":[],"chunk":{"chunk_index":0,"block_offset":0,"char_offset":0,"next_block_offset":4,"next_char_offset":0,"end_reached":false}}"""
+        repository.saveChapterAnalysis(projectId, chapter.id, first)
+        val castMember = repository.getCastMembers(projectId).single()
+        val second = """{"chapter_id":"${chapter.id}","entities":[{"canonical_name":"Mira","is_character":true,"is_possible_speaker":true,"gender_presentation":"feminine","description_evidence":"Further textual evidence.","voice_notes":"Measured delivery.","confidence":0.95}],"dialogue":[{"quote":"I remember.","speaker_name":"Mira","matched_speaker_id":"${castMember.id}","attribution_evidence":"Known cast match.","confidence":0.98}],"unresolved_references":[],"chunk":{"chunk_index":1,"block_offset":4,"char_offset":0,"next_block_offset":10,"next_char_offset":0,"end_reached":true}}"""
+        repository.saveChapterAnalysis(projectId, chapter.id, second)
+
+        val saved = repository.getChapter(chapter.id)!!
+        val analysis = org.json.JSONObject(saved.analysisJson!!)
+        assertTrue(saved.status == "analyzed")
+        assertTrue(analysis.optBoolean("complete"))
+        assertTrue(analysis.optInt("last_chunk_index") == 1)
+        assertTrue(analysis.optJSONArray("chunks")!!.length() == 2)
+        assertTrue(analysis.optJSONArray("entities")!!.length() == 1)
+        assertTrue(analysis.optJSONArray("dialogue")!!.length() == 2)
+        assertTrue(repository.getCastMembers(projectId).size == 1)
+        assertTrue(repository.getCastMembers(projectId).single().id == castMember.id)
+        assertTrue(repository.getCastMembers(projectId).single().genderPresentation == "feminine")
+    }
+
     @Test fun temporaryGeminiArtifactIsSavedIntoLocalChapterRecord() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
