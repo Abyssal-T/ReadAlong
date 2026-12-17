@@ -54,7 +54,7 @@ class GeneratorChapterSegmentPlanner(
         var ordinal = 0
         var narratorCount = 0
         var dialogueCount = 0
-        var unresolvedCount = 0
+        val matchedQuoteKeys = mutableSetOf<String>()
         val blockCount = chapter.sourceEnd - chapter.sourceStart
         while (pageOffset < blockCount) {
             val page = chapterReader.readPage(projectId, chapterId, pageOffset, pageSize)
@@ -62,9 +62,7 @@ class GeneratorChapterSegmentPlanner(
             for (block in page) {
                 val spans = locateDialogue(block.text, dialogueEntries)
                 val planned = buildSpans(block.text, spans, narrator.id)
-                spans.forEach { span ->
-                    if (!span.matched) unresolvedCount++
-                }
+                spans.forEach { span -> matchedQuoteKeys += span.quoteText.lowercase() }
                 for (span in planned) {
                     val castMember = castById[span.speakerId] ?: narrator
                     val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
@@ -91,12 +89,12 @@ class GeneratorChapterSegmentPlanner(
             createdOrReusedSegments = ordinal,
             narratorSegments = narratorCount,
             dialogueSegments = dialogueCount,
-            unresolvedDialogueQuotes = unresolvedCount,
+            unresolvedDialogueQuotes = dialogueEntries.map { it.text.lowercase() }.distinct().count { it !in matchedQuoteKeys },
         )
     }
 
     private data class DialogueQuote(val text: String, val speakerId: String)
-    private data class Span(val start: Int, val end: Int, val speakerId: String, val matched: Boolean)
+    private data class Span(val start: Int, val end: Int, val speakerId: String, val quoteText: String)
     private data class TextSpan(val text: String, val sourceStart: Int, val speakerId: String)
     private data class Piece(val text: String, val start: Int, val end: Int)
 
@@ -112,7 +110,7 @@ class GeneratorChapterSegmentPlanner(
                 if (start < 0) break
                 val end = start + quote.length
                 if (found.none { start < it.end && end > it.start }) {
-                    found += Span(start, end, entry.speakerId, matched = true)
+                    found += Span(start, end, entry.speakerId, quote)
                 }
                 from = end
             }
