@@ -67,6 +67,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId ORDER BY createdAt")
     fun observeJobs(projectId: String): Flow<List<GeneratorJobEntity>>
 
+    @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId ORDER BY createdAt")
+    suspend fun jobs(projectId: String): List<GeneratorJobEntity>
+
     @Query("UPDATE generator_segments SET audioPath = :path, audioSha256 = :sha256, alignmentJson = NULL, status = 'audio_ready', updatedAt = :updatedAt WHERE id = :segmentId")
     suspend fun markSegmentAudioReady(segmentId: String, path: String, sha256: String, updatedAt: Long): Int
 
