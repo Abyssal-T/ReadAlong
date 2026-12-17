@@ -124,7 +124,7 @@ jobs:
           GENERATOR_PAYLOAD_KEY_B64: ${{ secrets.GENERATOR_PAYLOAD_KEY_B64 }}
         run: |
           test -n "$GENERATOR_PAYLOAD_KEY_B64" || { echo "Missing GENERATOR_PAYLOAD_KEY_B64 repository secret." >&2; exit 1; }
-          curl --fail --silent --show-error --location --max-time 120 "$PAYLOAD_URL" --output "$RUNNER_TEMP/job.encrypted.json"
+          curl --fail --silent --show-error --location --max-time 120 --max-filesize 3145728 "$PAYLOAD_URL" --output "$RUNNER_TEMP/job.encrypted.json"
           python tools/audiobook_generator/worker.py \
             --payload-file "$RUNNER_TEMP/job.encrypted.json" \
             --sha256 "$PAYLOAD_SHA256" \
