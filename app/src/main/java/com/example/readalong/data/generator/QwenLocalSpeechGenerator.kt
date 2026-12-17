@@ -152,6 +152,22 @@ class QwenLocalSpeechGenerator(
         }
     }
 
+    suspend fun generateChapterSegments(
+        projectId: String,
+        chapterId: String,
+        onSegment: (completed: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
+    ): Int {
+        val segments = repository.getChapterSegments(projectId, chapterId)
+        require(segments.isNotEmpty()) { "Plan this chapter's segments before generating speech." }
+        var completed = 0
+        segments.forEachIndexed { index, segment ->
+            generateSegment(segment.id)
+            completed++
+            onSegment(completed, segments.size, segment.id)
+        }
+        return completed
+    }
+
     private fun engineFor(talkerName: String): QwenEngine {
         if (engine != null && loadedTalker == talkerName) return engine!!
         engine?.close()
