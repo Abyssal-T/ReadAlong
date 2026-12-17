@@ -25,13 +25,24 @@ class GeneratorJobSubmission(
     private val uploader: GeneratorPayloadUploader,
     private val actions: GeneratorActionsClient,
     private val transferBroker: GeneratorTransferBrokerClient? = null,
+    private val githubStager: GeneratorPayloadStager? = null,
 ) {
     suspend fun submit(
         job: GeneratorJobEntity,
         plaintextPayloadJson: String,
     ): GeneratorSubmissionResult = submitInternal(job, plaintextPayloadJson) { encrypted ->
-        requireNotNull(transferBroker) { "Configure the transfer broker endpoint and token first." }
-            .createTarget(job, encrypted)
+        githubStager?.stage(job, encrypted) ?: run {
+            val broker = requireNotNull(transferBroker) {
+                "Configure GitHub encrypted payload staging or the optional transfer broker."
+            }
+            val target = broker.createTarget(job, encrypted)
+            uploader.upload(
+                encryptedPayload = encrypted,
+                uploadUrl = target.uploadUrl,
+                downloadUrl = target.downloadUrl,
+                expiresAtEpochSeconds = target.expiresAtEpochSeconds,
+            )
+        }
     }
 
     suspend fun submit(
@@ -43,7 +54,7 @@ class GeneratorJobSubmission(
     private suspend fun submitInternal(
         job: GeneratorJobEntity,
         plaintextPayloadJson: String,
-        targetProvider: suspend (ByteArray) -> GeneratorUploadTarget,
+        targetProvider: suspend (ByteArray) -> StagedGeneratorPayload,
     ): GeneratorSubmissionResult {
         require(job.projectId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid project ID." }
         require(job.id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid job ID." }
@@ -69,15 +80,10 @@ class GeneratorJobSubmission(
             "This job attempt is already ${existing.status}. Create a new job ID to retry without resetting its checkpoint."
         }
 
+        var dispatched = false
         return try {
             val encrypted = GeneratorPayloadCipher.encrypt(plaintextPayloadJson.toByteArray(Charsets.UTF_8), key)
-            val target = targetProvider(encrypted)
-            val staged = uploader.upload(
-                encryptedPayload = encrypted,
-                uploadUrl = target.uploadUrl,
-                downloadUrl = target.downloadUrl,
-                expiresAtEpochSeconds = target.expiresAtEpochSeconds,
-            )
+            val staged = targetProvider(encrypted)
             actions.dispatch(
                 projectId = job.projectId,
                 jobId = job.id,
@@ -85,12 +91,14 @@ class GeneratorJobSubmission(
                 payloadUrl = staged.downloadUrl,
                 payloadSha256 = staged.sha256,
             )
+            dispatched = true
             repository.recordJobResult(job.id, "awaiting_result")
             val current = repository.getJob(job.id) ?: existing
             GeneratorSubmissionResult(current, staged, alreadySubmitted = false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            if (!dispatched) runCatching { githubStager?.cleanup(job) }
             runCatching {
                 repository.recordJobResult(
                     jobId = job.id,
