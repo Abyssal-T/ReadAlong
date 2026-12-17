@@ -15,6 +15,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
 
     fun observeProjects(): Flow<List<GeneratorProjectEntity>> = dao.observeProjects()
     fun observeChapters(projectId: String) = dao.observeChapters(projectId)
+    suspend fun getChapters(projectId: String) = dao.chapters(projectId)
     suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
 
     suspend fun saveChapterAnalysis(projectId: String, chapterId: String, analysisJson: String) = database.withTransaction {
