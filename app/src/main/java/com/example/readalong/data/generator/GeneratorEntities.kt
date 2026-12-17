@@ -29,7 +29,7 @@ data class GeneratorChapterEntity(
     val status: String = "pending",
 )
 
-@Entity(tableName = "generator_cast", indices = [Index("projectId")])
+@Entity(tableName = "generator_cast", indices = [Index(value = ["projectId"])])
 data class GeneratorCastEntity(
     @PrimaryKey val id: String,
     val projectId: String,
@@ -42,7 +42,7 @@ data class GeneratorCastEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "generator_voice_profiles", indices = [Index("projectId"), Index(value = ["castMemberId"])])
+@Entity(tableName = "generator_voice_profiles", indices = [Index(value = ["projectId"]), Index(value = ["castMemberId"])])
 data class GeneratorVoiceProfileEntity(
     @PrimaryKey val id: String,
     val projectId: String,
@@ -59,7 +59,7 @@ data class GeneratorVoiceProfileEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "generator_segments", indices = [Index("projectId"), Index(value = ["chapterId"]), Index(value = ["voiceProfileId"]), Index(value = ["projectId", "stableKey"], unique = true)])
+@Entity(tableName = "generator_segments", indices = [Index(value = ["projectId"]), Index(value = ["chapterId"]), Index(value = ["voiceProfileId"]), Index(value = ["projectId", "stableKey"], unique = true)])
 data class GeneratorSegmentEntity(
     @PrimaryKey val id: String,
     val projectId: String,
@@ -91,7 +91,7 @@ data class GeneratorJobEntity(
     val updatedAt: Long,
 )
 
-@Entity(tableName = "generator_events", indices = [Index("projectId"), Index(value = ["createdAt"])])
+@Entity(tableName = "generator_events", indices = [Index(value = ["projectId"]), Index(value = ["createdAt"])])
 data class GeneratorEventEntity(
     @PrimaryKey val id: String,
     val projectId: String,
