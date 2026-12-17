@@ -1,6 +1,8 @@
 package com.example.readalong.data.generator
 
 import androidx.room.withTransaction
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.UUID
@@ -19,13 +21,67 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
 
     suspend fun saveChapterAnalysis(projectId: String, chapterId: String, analysisJson: String) = database.withTransaction {
-        require(analysisJson.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024) { "Chapter analysis exceeds the local storage limit." }
         val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter")
         require(chapter.projectId == projectId) { "Analysis chapter does not belong to this project." }
-        check(dao.saveChapterAnalysis(chapterId, analysisJson, System.currentTimeMillis()) == 1) {
+        val incoming = JSONObject(analysisJson)
+        require(incoming.optString("chapter_id") == chapterId) { "Gemini result chapter ID does not match the local chapter." }
+        val chunk = incoming.optJSONObject("chunk") ?: error("Gemini result is missing its resumable chunk cursor.")
+        val existing = chapter.analysisJson?.let { JSONObject(it) }
+        val chunks = existing?.optJSONArray("chunks") ?: JSONArray()
+        val chunkIndex = chunk.optInt("chunk_index", -1)
+        require(chunkIndex >= 0) { "Invalid analysis chunk index." }
+        val chunkRecord = JSONObject()
+            .put("chunk", chunk)
+            .put("entities", incoming.optJSONArray("entities") ?: JSONArray())
+            .put("dialogue", incoming.optJSONArray("dialogue") ?: JSONArray())
+            .put("unresolved_references", incoming.optJSONArray("unresolved_references") ?: JSONArray())
+        val mergedChunks = (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }
+            .filter { it.optJSONObject("chunk")?.optInt("chunk_index", -1) != chunkIndex }
+            .plus(chunkRecord)
+            .sortedBy { it.optJSONObject("chunk")?.optInt("chunk_index", Int.MAX_VALUE) ?: Int.MAX_VALUE }
+        val mergedEntities = mergeAnalysisArray(existing?.optJSONArray("entities"), incoming.optJSONArray("entities")) {
+            it.optString("canonical_name", it.optString("name")).trim().lowercase()
+        }
+        val mergedDialogue = mergeAnalysisArray(existing?.optJSONArray("dialogue"), incoming.optJSONArray("dialogue")) {
+            it.optString("speaker_id") + "|" + it.optString("quote").trim().lowercase()
+        }
+        val mergedReferences = mergeAnalysisArray(existing?.optJSONArray("unresolved_references"), incoming.optJSONArray("unresolved_references")) {
+            it.optString("reference").trim().lowercase() + "|" + it.optString("context").trim().lowercase()
+        }
+        val merged = JSONObject()
+            .put("schema_version", 1)
+            .put("chapter_id", chapterId)
+            .put("entities", mergedEntities)
+            .put("dialogue", mergedDialogue)
+            .put("unresolved_references", mergedReferences)
+            .put("chunks", JSONArray().apply { mergedChunks.forEach { put(it) } })
+            .put("last_chunk_index", chunkIndex)
+            .put("next_block_offset", chunk.optInt("next_block_offset"))
+            .put("next_char_offset", chunk.optInt("next_char_offset"))
+            .put("complete", chunk.optBoolean("end_reached"))
+        val encoded = merged.toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024) { "Merged chapter analysis exceeds the local storage limit." }
+        check(dao.saveChapterAnalysis(chapterId, encoded, System.currentTimeMillis()) == 1) {
             "Could not persist chapter analysis."
         }
-        event(projectId, "chapter_analysis_saved", "Persisted Gemini chapter analysis on the phone.", chapterId)
+        event(projectId, "chapter_analysis_saved", "Persisted Gemini chapter analysis chunk on the phone.", chapterId)
+    }
+
+    private fun mergeAnalysisArray(
+        existing: JSONArray?,
+        incoming: JSONArray?,
+        key: (JSONObject) -> String,
+    ): JSONArray {
+        val merged = JSONArray()
+        val seen = mutableSetOf<String>()
+        listOfNotNull(existing, incoming).forEach { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val identity = key(item).ifBlank { item.toString() }
+                if (seen.add(identity)) merged.put(item)
+            }
+        }
+        return merged
     }
     fun observeCast(projectId: String) = dao.observeCast(projectId)
     suspend fun getCastMember(castMemberId: String) = dao.castMember(castMemberId)
