@@ -16,7 +16,16 @@ data class StagedGeneratorPayload(
  * Uploads an already-encrypted payload to a broker-provided pre-signed PUT URL.
  * The broker must return a separate, short-lived HTTPS GET URL for the runner.
  */
-class PresignedPayloadUploader {
+fun interface GeneratorPayloadUploader {
+    override suspend fun upload(
+        encryptedPayload: ByteArray,
+        uploadUrl: String,
+        downloadUrl: String,
+        expiresAtEpochSeconds: Long,
+    ): StagedGeneratorPayload
+}
+
+class PresignedPayloadUploader : GeneratorPayloadUploader {
     suspend fun upload(
         encryptedPayload: ByteArray,
         uploadUrl: String,
