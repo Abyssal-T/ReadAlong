@@ -45,6 +45,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_segments WHERE id = :id LIMIT 1")
     suspend fun segment(id: String): GeneratorSegmentEntity?
 
+    @Query("SELECT * FROM generator_events WHERE projectId = :projectId ORDER BY createdAt DESC")
+    fun observeEvents(projectId: String): Flow<List<GeneratorEventEntity>>
+
     @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId ORDER BY createdAt")
     fun observeJobs(projectId: String): Flow<List<GeneratorJobEntity>>
 
