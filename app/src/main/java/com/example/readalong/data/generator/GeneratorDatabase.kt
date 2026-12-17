@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /** Separate database keeps generator iteration isolated from ReadAlong's established library schema. */
 @Database(
@@ -15,8 +17,9 @@ import androidx.room.RoomDatabase
         GeneratorSegmentEntity::class,
         GeneratorJobEntity::class,
         GeneratorEventEntity::class,
+        GeneratorExportEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class GeneratorDatabase : RoomDatabase() {
@@ -30,7 +33,22 @@ abstract class GeneratorDatabase : RoomDatabase() {
                 context.applicationContext,
                 GeneratorDatabase::class.java,
                 "audiobook-generator.db",
-            ).build().also { instance = it }
+            )
+                .addMigrations(MIGRATION_1_2)
+                .build().also { instance = it }
+        }
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS generator_exports (" +
+                        "id TEXT NOT NULL, projectId TEXT NOT NULL, filePath TEXT NOT NULL, " +
+                        "sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, durationMs INTEGER NOT NULL, " +
+                        "chapterCount INTEGER NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))"
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_generator_exports_projectId ON generator_exports(projectId)")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_generator_exports_sha256 ON generator_exports(sha256)")
+            }
         }
     }
 }
