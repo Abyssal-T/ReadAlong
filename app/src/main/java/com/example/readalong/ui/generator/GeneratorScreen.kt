@@ -85,6 +85,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         localJobs = projects.flatMap { project ->
             runCatching { app.generatorRepository.getJobs(project.id) }.getOrDefault(emptyList())
         }
+        castByProject = projects.associate { project ->
+            project.id to runCatching { app.generatorRepository.getCastMembers(project.id) }.getOrDefault(emptyList())
+        }
     }
 
     fun createProject(edition: ImportedEpubEntity) {
@@ -353,6 +356,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(project.title, style = MaterialTheme.typography.titleSmall)
                             Text("Project ${project.id.take(18)}… · ${project.status}", style = MaterialTheme.typography.bodySmall)
+                            castByProject[project.id].orEmpty().take(20).forEach { castMember ->
+                                Text(
+                                    "Cast: ${castMember.displayName} · ${castMember.genderPresentation} · ${if (castMember.voiceProfileId == null) "voice pending" else "voice ready"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
                             Button(
                                 enabled = tokenSaved && payloadKeySaved && brokerSaved && !loading,
                                 onClick = {
