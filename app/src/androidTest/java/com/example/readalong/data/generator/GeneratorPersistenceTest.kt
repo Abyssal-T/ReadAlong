@@ -5,6 +5,11 @@ import com.example.readalong.data.local.BookEntity
 import com.example.readalong.data.local.ImportedEpubBlockEntity
 import com.example.readalong.data.local.ImportedEpubEntity
 import com.example.readalong.data.local.ReadAlongDatabase
+import com.example.readalong.domain.model.TranscriptSegment
+import com.example.readalong.domain.model.TranscriptWord
+import com.example.readalong.domain.transcription.TranscriptionEngine
+import com.example.readalong.domain.transcription.TranscriptionInput
+import kotlinx.coroutines.flow.flowOf
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
@@ -179,6 +184,61 @@ class GeneratorPersistenceTest {
 
 
 
+
+
+    @Test fun generatedAudioAlignmentUsesRealWordTimesAndPersistsThem() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "alignment-${UUID.randomUUID()}"
+        repository.createProject(
+            projectId, "Alignment test", "f".repeat(64), "/private/alignment.epub",
+            sourceBookId = "source-book-1", sourceEditionId = "source-edition-1",
+        )
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter 1", 0, 1)
+        val segment = repository.ensureSegment(
+            projectId, chapter.id, "chapter-1-segment-1", 0,
+            "The quick brown fox jumps.", null, null,
+        )
+        repository.markSegmentAudioReady(segment.id, "segments/test.wav", "a".repeat(64))
+        val transcriptText = "The quick brown fox jumps."
+        val words = listOf(
+            TranscriptWord("The", 0L, 170L, 0.99f),
+            TranscriptWord("quick", 190L, 360L, 0.98f),
+            TranscriptWord("brown", 390L, 610L, 0.97f),
+            TranscriptWord("fox", 640L, 790L, 0.96f),
+            TranscriptWord("jumps", 830L, 1_120L, 0.95f),
+        )
+        val engine = object : TranscriptionEngine {
+            override val id = "test-whistle"
+            override fun transcribe(input: TranscriptionInput) = flowOf(
+                TranscriptSegment(
+                    id = "generated-audio-0",
+                    bookId = input.bookId,
+                    chapterId = input.chapterId,
+                    startMs = 0L,
+                    endMs = 1_500L,
+                    text = transcriptText,
+                    confidence = 0.97f,
+                    words = words,
+                )
+            )
+        }
+        val summary = GeneratorSegmentAligner(engine, repository).alignAndSave(
+            segmentId = segment.id,
+            audioUri = "file:///private/generated.wav",
+            durationMs = 1_500L,
+        )
+        val saved = repository.getSegment(segment.id)!!
+        assertTrue(summary.matchedWords == 5)
+        assertTrue(summary.coverage == 1f)
+        assertTrue(saved.status == "aligned")
+        assertTrue(saved.alignmentJson!!.contains("\"start_ms\":0"))
+        assertTrue(saved.alignmentJson!!.contains("\"end_ms\":1120"))
+    }
 
     @Test fun githubRunStatusReconcilesIntoLocalJobCheckpoint() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
