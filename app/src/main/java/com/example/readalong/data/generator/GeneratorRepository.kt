@@ -140,6 +140,20 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         dao.putVoiceProfile(profile)
     }
 
+    suspend fun assignVoiceProfile(castMemberId: String, profileId: String) = database.withTransaction {
+        val castMember = dao.castMember(castMemberId) ?: error("Unknown cast member")
+        val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
+        require(castMember.projectId == profile.projectId) { "Voice profile belongs to a different project." }
+        require(profile.castMemberId == null || profile.castMemberId == castMemberId) {
+            "Voice profile is already assigned to a different cast member."
+        }
+        require(profile.status == "ready" && profile.reusablePromptPath != null) {
+            "Voice profile assets must be fully stored before assignment."
+        }
+        check(dao.assignVoiceProfile(castMemberId, profileId, System.currentTimeMillis()) == 1)
+        event(castMember.projectId, "voice_profile_assigned", "Assigned a reusable voice profile to ${castMember.displayName}.", profileId)
+    }
+
     suspend fun commitVoiceProfileAssets(
         profileId: String,
         referenceAudio: StoredVoiceAsset,
