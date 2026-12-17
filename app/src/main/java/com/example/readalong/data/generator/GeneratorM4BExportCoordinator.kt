@@ -2,6 +2,7 @@ package com.example.readalong.data.generator
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,7 +81,13 @@ class GeneratorM4BExportCoordinator(
             jobSubmission.submit(job, payload)
             job
         } catch (failure: Throwable) {
-            if (releaseStaged) runCatching { releaseAssetStager.cleanup(jobId) }
+            val latest = runCatching { repository.getJob(jobId) }.getOrNull()
+            if (latest?.status in setOf("queued", "staging_payload")) {
+                if (releaseStaged) withContext(NonCancellable) { runCatching { releaseAssetStager.cleanup(jobId) } }
+                withContext(NonCancellable) {
+                    runCatching { repository.recordJobResult(jobId, "failed", error = failure.message ?: "M4B export submission failed.") }
+                }
+            }
             runCatching { encryptedArchive.delete() }
             throw failure
         } finally {
