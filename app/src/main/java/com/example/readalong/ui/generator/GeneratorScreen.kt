@@ -42,6 +42,8 @@ import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.UUID
 
 @Composable
 fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
@@ -350,6 +352,41 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(project.title, style = MaterialTheme.typography.titleSmall)
                             Text("Project ${project.id.take(18)}… · ${project.status}", style = MaterialTheme.typography.bodySmall)
+                            Button(
+                                enabled = tokenSaved && payloadKeySaved && brokerSaved && !loading,
+                                onClick = {
+                                    loading = true
+                                    scope.launch {
+                                        try {
+                                            val now = System.currentTimeMillis()
+                                            val job = com.example.readalong.data.generator.GeneratorJobEntity(
+                                                id = "validate-${UUID.randomUUID()}",
+                                                projectId = project.id,
+                                                segmentId = null,
+                                                operation = "validate-project",
+                                                idempotencyKey = "validate-${project.id}-${UUID.randomUUID()}",
+                                                createdAt = now,
+                                                updatedAt = now,
+                                            )
+                                            val payload = JSONObject()
+                                                .put("schema_version", 1)
+                                                .put("project_id", project.id)
+                                                .put("job_id", job.id)
+                                                .put("operation", job.operation)
+                                                .toString()
+                                            val submitted = app.generatorJobSubmission.submit(job, payload)
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            message = if (submitted.alreadySubmitted) {
+                                                "This validation job was already submitted."
+                                            } else {
+                                                "Encrypted validation job uploaded and dispatched to GitHub Actions."
+                                            }
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not submit the validation job."
+                                        } finally { loading = false }
+                                    }
+                                },
+                            ) { Text("Test encrypted GitHub job") }
                         }
                     }
                 }
