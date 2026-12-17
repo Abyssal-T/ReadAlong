@@ -21,7 +21,7 @@ The `Audiobook generator` workflow downloads the encrypted object without echoin
 
 For `analyze-chapter`, the worker also calls the Gemini Interactions API using the `GEMINI_API_KEY` repository secret. The model defaults to `gemini-3.8-flash`; optionally set the `GEMINI_MODEL` repository variable to override it. Requests use structured JSON output and `store=false`. The result is uploaded as a seven-day GitHub Actions artifact named `generator-result-<job_id>`. The Android app downloads that artifact after the run succeeds, saves the JSON into its local Room chapter record, then attempts to delete the temporary artifact.
 
-All other operation names still run contract validation only until their provider workers are connected.
+Only `validate-project` and `analyze-chapter` are executable today. `design-voice`, `generate-segment`, `align-segment`, and `assemble-m4b` are recognized by the dispatch contract but the worker now fails closed for them instead of reporting a misleading success. The Qwen adapter itself is implemented and tested without loading model weights, but it still needs a configured CUDA worker and a complete artifact round-trip before those operations can be enabled.
 
 Local test command:
 
