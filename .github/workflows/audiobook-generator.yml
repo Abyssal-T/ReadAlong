@@ -166,6 +166,29 @@ jobs:
       - name: Compile GitHub debug APK
         run: ./gradlew --no-configuration-cache testGithubDebugUnitTest assembleGithubDebug assembleGithubDebugAndroidTest
 
+      - name: Enable KVM for instrumentation tests
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Run generator persistence tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb install -r -g app/build/outputs/apk/github/debug/app-github-debug.apk
+            adb install -r -g app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
+            adb shell am instrument -w -r -e class "com.example.readalong.data.generator.GeneratorPersistenceTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee generator-instrumentation.txt
+            ! grep -q "FAILURES!!!\\|INSTRUMENTATION_FAILED\\|Process crashed" generator-instrumentation.txt
+
       - name: Preserve compile outputs for inspection
         if: always()
         uses: actions/upload-artifact@v4
