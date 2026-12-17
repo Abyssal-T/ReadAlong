@@ -453,6 +453,103 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                 }) { Text("Add narrator") }
                             }
+                            val analyzedChapters = chaptersByProject[project.id].orEmpty().filter { chapter ->
+                                runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
+                            }
+                            val allPlannedSegments = segmentsByChapter.values.flatten().filter { segment ->
+                                analyzedChapters.any { it.id == segment.chapterId }
+                            }
+                            val projectAudioSegments = allPlannedSegments.filter { it.audioPath != null && it.audioSha256 != null }
+                            val projectUnalignedSegments = projectAudioSegments.filter { it.alignmentJson == null }
+                            Text(
+                                "${analyzedChapters.size} chapters analyzed · ${allPlannedSegments.size} segments planned · ${projectAudioSegments.size} audio segments saved",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                "Create a synthetic voice for the narrator and each character first. If you create or change a voice after planning, plan again before generating.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    enabled = analyzedChapters.isNotEmpty() && !loading,
+                                    onClick = {
+                                        loading = true
+                                        qwenProgress = "Planning all analyzed chapters…"
+                                        scope.launch {
+                                            try {
+                                                val results = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
+                                                    app.generatorRepository, app.generatorChapterReader
+                                                ).planProject(project.id)
+                                                val refreshed = analyzedChapters.associate { chapter ->
+                                                    chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id)
+                                                }
+                                                segmentsByChapter = segmentsByChapter + refreshed
+                                                message = "Planned ${results.sumOf { it.createdOrReusedSegments }} segments across ${results.size} analyzed chapters."
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not plan project speech."
+                                            } finally {
+                                                loading = false
+                                                qwenProgress = null
+                                            }
+                                        }
+                                    },
+                                ) { Text("Plan analyzed chapters") }
+                                Button(
+                                    enabled = qwenSpeechReady && allPlannedSegments.isNotEmpty() && !loading,
+                                    onClick = {
+                                        loading = true
+                                        qwenProgress = "Generating all audiobook speech…"
+                                        scope.launch {
+                                            try {
+                                                val count = app.generatorQwenSpeechGenerator.generateProjectSegments(project.id) { done, total, segmentId ->
+                                                    scope.launch { qwenProgress = "Generated segment $done of $total · ${segmentId.take(16)}" }
+                                                }
+                                                val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
+                                                segmentsByChapter = segmentsByChapter + refreshed
+                                                message = "Generated or verified $count speech segments across the analyzed chapters."
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not generate project speech."
+                                            } finally {
+                                                loading = false
+                                                qwenProgress = null
+                                            }
+                                        }
+                                    },
+                                ) { Text("Generate all speech") }
+                            }
+                            OutlinedButton(
+                                enabled = projectUnalignedSegments.isNotEmpty() && !loading,
+                                onClick = {
+                                    loading = true
+                                    qwenProgress = "Aligning all real word timestamps…"
+                                    scope.launch {
+                                        var aligned = 0
+                                        var failed = 0
+                                        try {
+                                            projectUnalignedSegments.forEachIndexed { index, segment ->
+                                                try {
+                                                    val audio = app.generatorAudioStore.resolve(segment.audioPath!!)
+                                                    app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audio))
+                                                    aligned++
+                                                } catch (failure: Exception) {
+                                                    failed++
+                                                }
+                                                qwenProgress = "Aligned $aligned of ${index + 1} · ${projectUnalignedSegments.size} pending"
+                                            }
+                                            val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
+                                            segmentsByChapter = segmentsByChapter + refreshed
+                                            message = "Saved word-level timing for $aligned segments. ${if (failed > 0) "$failed segments need retry." else ""}"
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not align project speech."
+                                        } finally {
+                                            loading = false
+                                            qwenProgress = null
+                                        }
+                                    }
+                                },
+                            ) { Text("Align all word timings") }
+                            qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             chaptersByProject[project.id].orEmpty().take(1).forEach { chapter ->
                                 val chapterKey = chapter.id
                                 val chapterComplete = runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
@@ -573,12 +670,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     loading = true
                                     scope.launch {
                                         try {
-                                            val chapter = app.generatorRepository.getChapters(project.id).firstOrNull()
-                                                ?: error("No chapter sections were indexed for this project.")
+                                            val chapter = app.generatorRepository.getChapters(project.id).firstOrNull { candidate ->
+                                                candidate.analysisJson?.let { !JSONObject(it).optBoolean("complete") } ?: true
+                                            } ?: error("All indexed chapters have completed analysis.")
                                             val currentChapter = app.generatorRepository.getChapter(chapter.id) ?: chapter
                                             val previousAnalysis = currentChapter.analysisJson?.let { JSONObject(it) }
                                             require(previousAnalysis?.optBoolean("complete") != true) {
-                                                "The first chapter has already been fully analyzed."
+                                                "This chapter has already been fully analyzed."
                                             }
                                             val blockOffset = previousAnalysis?.optInt("next_block_offset") ?: 0
                                             val charOffset = previousAnalysis?.optInt("next_char_offset") ?: 0
@@ -590,7 +688,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 charOffset = charOffset,
                                                 maxChars = 60_000,
                                             )
-                                            require(textChunk.text.isNotBlank()) { "The first chapter chunk contains no readable text." }
+                                            require(textChunk.text.isNotBlank()) { "The selected chapter chunk contains no readable text." }
                                             val knownCast = JSONArray().apply {
                                                 app.generatorRepository.getCastMembers(project.id).forEach { member ->
                                                     put(JSONObject()
@@ -638,7 +736,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         } finally { loading = false }
                                     }
                                 },
-                            ) { Text("Analyze / continue first chapter") }
+                            ) { Text("Analyze / continue next chapter") }
                         }
                     }
                 }
