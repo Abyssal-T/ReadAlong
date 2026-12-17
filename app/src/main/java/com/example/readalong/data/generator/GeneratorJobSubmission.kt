@@ -105,8 +105,12 @@ class GeneratorJobSubmission(
             val current = repository.getJob(job.id) ?: existing
             GeneratorSubmissionResult(current, staged, alreadySubmitted = false)
         } catch (cancelled: CancellationException) {
-            if (!dispatched) {
-                withContext(NonCancellable) { runCatching { githubStager?.cleanup(job) } }
+            withContext(NonCancellable) {
+                if (!dispatched) {
+                    runCatching { githubStager?.cleanup(job) }
+                } else {
+                    runCatching { repository.recordJobResult(job.id, "awaiting_result") }
+                }
             }
             throw cancelled
         } catch (failure: Exception) {
