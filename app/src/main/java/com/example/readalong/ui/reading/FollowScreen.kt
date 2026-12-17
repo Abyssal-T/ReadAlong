@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import com.example.readalong.domain.reading.sentenceCues
+import com.example.readalong.domain.reading.timedParagraphWords
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -534,11 +535,21 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                             val cues = remember(paragraph, sources) { sentenceCues(paragraph, sources) }
                             val sentence = cues.getOrNull(com.example.readalong.domain.reading.activeSentenceIndex(cues, state.positionMs))
                             val activeSingle = sentence != null
-                            val focus = sentence?.let { it.start to it.end } ?: (0 to 0)
-                            val shownFocus = focus.takeIf { !readingOnly && (active != null || activeSingle) }
+                            // Resolve the actual spoken word from saved acoustic timestamps. This is
+                            // cached per paragraph; only the active range changes as playback advances.
+                            val wordTimings = remember(paragraph, sources) { timedParagraphWords(paragraph, sources) }
+                            val word = wordTimings.firstOrNull { (_, timing) ->
+                                state.positionMs >= timing.startMs && state.positionMs < timing.endMs
+                            }
+                            val wordFocus = word?.first?.let { it.first to (it.last + 1) }
+                            val sentenceFocus = sentence?.let { it.start to it.end } ?: (0 to 0)
+                            val focus = wordFocus ?: sentenceFocus
+                            val shownFocus = focus.takeIf { !readingOnly && (active != null || activeSingle || wordFocus != null) }
                             val fade = rememberSentenceFade(shownFocus)
+                            // The current word gets a subtle filled background, not just brighter text.
+                            val wordBackground = if (wordFocus != null && !readingOnly) spokenInk.copy(alpha = .18f) else Color.Transparent
                             val styled = paragraphText(paragraph, preferences.fontFamily, preferences.useEpubFonts, epubFonts,
-                                shownFocus, spokenInk, Color.Transparent, fade, restInk)
+                                shownFocus, spokenInk, wordBackground, fade, restInk)
                                 .let { text ->
                                     // Only the paragraph being written reads the per-frame cursor.
                                     if (writingRevision >= 0 && liveWriting.isWriting(paragraph.id) && writingFrame >= 0) {
