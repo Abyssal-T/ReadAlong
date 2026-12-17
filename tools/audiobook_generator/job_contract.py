@@ -48,6 +48,28 @@ def validate_payload(payload: Any, expected_project_id: str,
         raise JobContractError("Job ID does not match dispatch metadata")
     if payload.get("operation") != expected_operation:
         raise JobContractError("Operation does not match dispatch metadata")
+    if expected_operation == "analyze-chapter":
+        chapter = payload.get("chapter")
+        if not isinstance(chapter, dict):
+            raise JobContractError("analyze-chapter requires a chapter object")
+        if not ID_RE.fullmatch(str(chapter.get("chapter_id", ""))):
+            raise JobContractError("Invalid chapter_id")
+        title = chapter.get("title")
+        text = chapter.get("text")
+        if not isinstance(title, str) or len(title) > 500:
+            raise JobContractError("Chapter title must be a string of at most 500 characters")
+        if not isinstance(text, str) or not text.strip() or len(text) > 60_000:
+            raise JobContractError("Chapter analysis text must be non-empty and at most 60,000 characters")
+        known_cast = chapter.get("known_cast", [])
+        if not isinstance(known_cast, list) or len(known_cast) > 100:
+            raise JobContractError("Known cast context must contain at most 100 entries")
+        for item in known_cast:
+            if not isinstance(item, dict) or not ID_RE.fullmatch(str(item.get("speaker_id", ""))):
+                raise JobContractError("Known cast entries require a valid speaker_id")
+            if not isinstance(item.get("canonical_name"), str) or not item["canonical_name"].strip() or len(item["canonical_name"]) > 200:
+                raise JobContractError("Known cast entries require a bounded canonical_name")
+            if len(json.dumps(item, ensure_ascii=False)) > 4_000:
+                raise JobContractError("Known cast entry exceeds the 4,000-character limit")
     if expected_operation == "generate-segment":
         segment = payload.get("segment")
         if not isinstance(segment, dict):
