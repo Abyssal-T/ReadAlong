@@ -491,6 +491,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 val result = app.generatorJobMonitor.downloadChapterAnalysis(job.id)
                                                 message = "Saved chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
                                                 localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                                castByProject = castByProject + (job.projectId to app.generatorRepository.getCastMembers(job.projectId))
                                             } catch (failure: Exception) {
                                                 message = failure.message ?: "Could not download chapter analysis."
                                             } finally {
