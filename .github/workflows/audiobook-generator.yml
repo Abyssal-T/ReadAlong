@@ -1,0 +1,92 @@
+name: Audiobook generator
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: Phone-local audiobook project identifier
+        required: true
+        type: string
+      job_id:
+        description: Idempotent job identifier
+        required: true
+        type: string
+      operation:
+        description: Bounded production operation
+        required: true
+        type: choice
+        options:
+          - validate-project
+          - analyze-chapter
+          - design-voice
+          - generate-segment
+          - align-segment
+          - assemble-m4b
+      payload_url:
+        description: Short-lived HTTPS URL for encrypted job JSON (never a permanent project URL)
+        required: true
+        type: string
+      payload_sha256:
+        description: SHA-256 of the downloaded payload
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audiobook-${{ inputs.project_id }}-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run job contract tests
+        working-directory: tools/audiobook_generator
+        run: python -m unittest -v
+
+      - name: Validate dispatch metadata
+        env:
+          PROJECT_ID: ${{ inputs.project_id }}
+          JOB_ID: ${{ inputs.job_id }}
+          OPERATION: ${{ inputs.operation }}
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "tools/audiobook_generator")
+          from job_contract import validate_dispatch
+          validate_dispatch(
+              os.environ["PROJECT_ID"],
+              os.environ["JOB_ID"],
+              os.environ["OPERATION"],
+              os.environ["PAYLOAD_URL"],
+              os.environ["PAYLOAD_SHA256"],
+          )
+          print("Dispatch metadata is valid.")
+          PY
+
+      - name: Record scaffold status
+        if: always()
+        run: |
+          {
+            echo "## Audiobook job"
+            echo "- Project: \`${{ inputs.project_id }}\`"
+            echo "- Job: \`${{ inputs.job_id }}\`"
+            echo "- Operation: \`${{ inputs.operation }}\`"
+            echo ""
+            echo "This first-stage workflow validates the job contract. Provider execution is not enabled yet."
+          } >> "$GITHUB_STEP_SUMMARY"
