@@ -188,7 +188,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             }
 
             Text(
-                "Projects, cast identities, voice profiles, checkpoints, and generated audio are stored locally. GitHub Actions will run the production jobs; its temporary workspace is not your permanent storage.",
+                "Your EPUB project, cast, voice profiles, checkpoints, and generated audio stay on this phone. Qwen speech runs locally; GitHub Actions handles Gemini chapter analysis and final M4B assembly. Encrypted temporary transfer uses GitHub itself—no Cloudflare account or cloud GPU is needed.",
                 style = MaterialTheme.typography.bodyMedium,
             )
 
