@@ -117,19 +117,12 @@ class GeminiChapterAnalyzer:
             "matched_speaker_id empty and explain the uncertainty. Match known cast only when "
             "the evidence supports the same character. Do not infer gender from voice stereotypes; "
             "use unknown when the text does not establish gender presentation. Voice notes must "
-            "describe textual characterization, not imitate a real person. Return concise evidence.
-
-"
-            f"CHAPTER_ID: {chapter_id}
-"
-            f"CHAPTER_TITLE: {chapter_title[:500]}
-"
-            "KNOWN_CAST_JSON:
-"
-            f"{json.dumps(cast, ensure_ascii=False, separators=(',', ':'))}
-"
-            "EXCERPT:
-"
+            "describe textual characterization, not imitate a real person. Return concise evidence.\\n\\n"
+            f"CHAPTER_ID: {chapter_id}\\n"
+            f"CHAPTER_TITLE: {chapter_title[:500]}\\n"
+            "KNOWN_CAST_JSON:\\n"
+            f"{json.dumps(cast, ensure_ascii=False, separators=(',', ':'))}\\n"
+            "EXCERPT:\\n"
             f"{chunk_text}"
         )
         request_body = {
