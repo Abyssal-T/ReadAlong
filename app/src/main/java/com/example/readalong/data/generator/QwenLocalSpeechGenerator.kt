@@ -150,6 +150,7 @@ class QwenLocalSpeechGenerator(
             val profileId = segment.voiceProfileId ?: error("Segment has no assigned voice profile.")
             val profile = repository.getVoiceProfile(profileId) ?: error("Assigned voice profile is missing.")
             require(profile.projectId == segment.projectId) { "Voice profile belongs to another project." }
+            require(profile.status == "ready") { "Assigned voice profile is not ready yet. Finish synthetic voice creation first." }
             val promptPath = profile.reusablePromptPath ?: error("Voice profile has no reusable Qwen prompt.")
             val promptSha = profile.reusablePromptSha256 ?: error("Voice profile prompt checksum is missing.")
             require(voiceAssets.verify(promptPath, promptSha)) { "Reusable Qwen voice prompt failed checksum verification." }
@@ -189,6 +190,12 @@ class QwenLocalSpeechGenerator(
     ): Int {
         val segments = repository.getChapterSegments(projectId, chapterId)
         require(segments.isNotEmpty()) { "Plan this chapter's segments before generating speech." }
+        val missingVoices = segments.filter { segment ->
+            !(segment.audioPath != null && audioStore.verifySegment(segment.id)) && segment.voiceProfileId == null
+        }
+        require(missingVoices.isEmpty()) {
+            "${missingVoices.size} chapter segments have no voice. Create a synthetic voice for the narrator and every attributed character, then re-plan."
+        }
         var completed = 0
         segments.forEachIndexed { index, segment ->
             generateSegment(segment.id)
@@ -207,6 +214,12 @@ class QwenLocalSpeechGenerator(
             compareBy<GeneratorSegmentEntity> { chapters[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
         )
         require(segments.isNotEmpty()) { "Plan speech segments for the analyzed chapters first." }
+        val missingVoices = segments.filter { segment ->
+            !(segment.audioPath != null && audioStore.verifySegment(segment.id)) && segment.voiceProfileId == null
+        }
+        require(missingVoices.isEmpty()) {
+            "${missingVoices.size} project segments have no voice. Create synthetic voices for the narrator and all attributed characters, then re-plan analyzed chapters."
+        }
         var completed = 0
         segments.forEach { segment ->
             generateSegment(segment.id)
