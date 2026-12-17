@@ -307,6 +307,7 @@ class GeneratorPersistenceTest {
             )
         }
         val actions = object : GeneratorActionsClient {
+            override suspend fun recentRuns(limit: Int) = emptyList<GeneratorWorkflowRun>()
             override suspend fun dispatch(
                 projectId: String,
                 jobId: String,
