@@ -147,6 +147,17 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      - name: Return M4B export as a temporary artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.operation == 'assemble-m4b'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generator-export-${{ inputs.job_id }}
+          path: |
+            ${{ runner.temp }}/audiobook.m4b
+            ${{ runner.temp }}/generator-result.json
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Record scaffold status
         if: always()
         run: |
@@ -157,7 +168,7 @@ jobs:
             echo "- Job: \`${{ inputs.job_id || 'not-dispatched' }}\`"
             echo "- Operation: \`${{ inputs.operation || 'contract-tests-only' }}\`"
             echo ""
-            echo "This workflow validates encrypted payloads. The analyze-chapter operation calls Gemini and returns a seven-day temporary artifact. On-device Qwen synthesis is available in the Android app; production forced alignment and M4B worker execution remain pending."
+            echo "This workflow validates encrypted payloads. The analyze-chapter operation calls Gemini; assemble-m4b downloads the encrypted phone archive and returns a seven-day M4B artifact. Qwen speech generation and word alignment run on-device."
           } >> "$GITHUB_STEP_SUMMARY"
 
   cleanup-payload:
@@ -184,7 +195,32 @@ jobs:
             echo "::warning::Could not delete temporary encrypted payload branch (HTTP $status)."
           fi
 
+          tag="readalong-export-$suffix"
+          release_status="$(curl --silent --show-error --output "$RUNNER_TEMP/release.json" --write-out '%{http_code}' \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          if [ "$release_status" = "200" ]; then
+            release_id="$(jq -r '.id' "$RUNNER_TEMP/release.json")"
+            curl --silent --show-error --output /dev/null --request DELETE \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id" || true
+          fi
+          tag_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request DELETE \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/tags/$tag")"
+          if [ "$tag_status" != "204" ] && [ "$tag_status" != "404" ]; then
+            echo "::warning::Could not delete temporary encrypted export tag (HTTP $tag_status)."
+          fi
+
   android-build:
+    if: github.event_name == 'pull_request'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 45
