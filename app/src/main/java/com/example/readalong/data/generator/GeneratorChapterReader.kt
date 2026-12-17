@@ -61,7 +61,7 @@ class GeneratorChapterReader(
             }
             nextBlock++
             nextChar = 0
-            if (nextBlock < blockCount && output.length < maxChars) output.append('\\n')
+            if (nextBlock < blockCount && output.length < maxChars) output.append('\n')
         }
         return GeneratorChapterTextChunk(
             text = output.toString(),
