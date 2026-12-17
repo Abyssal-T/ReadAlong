@@ -82,10 +82,19 @@ class GeneratorM4BExportCoordinator(
             job
         } catch (failure: Throwable) {
             val latest = runCatching { repository.getJob(jobId) }.getOrNull()
-            if (latest?.status in setOf("queued", "staging_payload")) {
-                if (releaseStaged) withContext(NonCancellable) { runCatching { releaseAssetStager.cleanup(jobId) } }
+            if (latest?.status in setOf("queued", "failed")) {
                 withContext(NonCancellable) {
-                    runCatching { repository.recordJobResult(jobId, "failed", error = failure.message ?: "M4B export submission failed.") }
+                    if (releaseStaged) runCatching { releaseAssetStager.cleanup(jobId) }
+                    if (latest.status == "queued") {
+                        val terminalStatus = if (failure is kotlinx.coroutines.CancellationException) "cancelled" else "failed"
+                        runCatching {
+                            repository.recordJobResult(
+                                jobId,
+                                terminalStatus,
+                                error = failure.message ?: "M4B export submission did not complete.",
+                            )
+                        }
+                    }
                 }
             }
             runCatching { encryptedArchive.delete() }
