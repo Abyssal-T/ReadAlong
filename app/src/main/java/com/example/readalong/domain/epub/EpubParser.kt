@@ -11,7 +11,19 @@ import java.util.zip.ZipFile
 
 /** A bounded, offline reflowable EPUB text reader. No ZIP extraction, external fetches or executable content. */
 class EpubParser {
-    fun parse(file: File, checkpoint: () -> Unit = {}): ParsedEpub {
+    /** Compatibility collector for small callers. Production imports use [parseStreaming]. */
+    fun parse(file: File, checkpoint: () -> Unit = {}): ParsedEpub = kotlinx.coroutines.runBlocking {
+        val blocks = mutableListOf<EpubBlock>()
+        val parsed = parseStreaming(file, checkpoint) { batch -> blocks.addAll(batch) }
+        ParsedEpub(parsed.title, blocks, parsed.fonts, parsed.contents)
+    }
+
+    /** Parse one spine document at a time and emit bounded batches without retaining book text. */
+    suspend fun parseStreaming(
+        file: File,
+        checkpoint: () -> Unit = {},
+        onBatch: suspend (List<EpubBlock>) -> Unit
+    ): ParsedEpubMetadata {
         require(file.length() <= 128L * 1024 * 1024) { "This EPUB is too large (limit 128 MB)." }
         return ZipFile(file).use { zip ->
             val entries = zip.entries().asSequence().toList()
@@ -31,7 +43,7 @@ class EpubParser {
                     while (true) {
                         val n = input.read(buffer); if (n < 0) break
                         if (textBudget) readBytes += n
-                        require(out.size() + n <= (if (textBudget) 8 else 4) * 1024 * 1024 && readBytes <= 48L * 1024 * 1024) { "This EPUB exceeds the text processing limit." }
+                        require(out.size() + n <= (if (textBudget) 8 else 4) * 1024 * 1024 && readBytes <= 512L * 1024 * 1024) { "This EPUB exceeds the text processing limit." }
                         out.write(buffer, 0, n); checkpoint()
                     }
                     out.toByteArray()
@@ -153,6 +165,7 @@ class EpubParser {
                 .filter { runCatching { URI(it.attr("href")).fragment.isNullOrBlank() }.getOrDefault(false) }
                 .mapNotNull { runCatching { resolve(opfPath, it.attr("href")) }.getOrNull() }.toSet()
             val fragmentOrdinals = mutableMapOf<String, Int>()
+            val firstBlockByHref = mutableMapOf<String, Int>()
             val guideFragments = all.filter { it.tagName().substringAfter(':') == "reference" && it.attr("type") == "toc" }.mapNotNull { ref ->
                 runCatching { URI(ref.attr("href")).fragment?.takeIf { it.isNotBlank() }?.let { resolve(opfPath, ref.attr("href")) to it } }.getOrNull()
             }
@@ -162,8 +175,16 @@ class EpubParser {
             val bookTitle = all.firstOrNull { it.tagName().substringAfter(':') == "title" }?.text().orEmpty()
             val authors = all.filter { it.tagName().substringAfter(':') == "creator" }.map { it.text() }
             var storyStarted = false
-            val blocks = mutableListOf<EpubBlock>()
-            var characters = 0
+            val pendingBlocks = ArrayList<EpubBlock>(200)
+            var nextOrdinal = 0
+            var characters = 0L
+            suspend fun emit(block: EpubBlock) {
+                pendingBlocks += block
+                if (pendingBlocks.size >= 200) {
+                    onBatch(pendingBlocks.toList())
+                    pendingBlocks.clear()
+                }
+            }
             all.filter { it.tagName().substringAfter(':') == "itemref" && it.attr("linear") != "no" }.forEachIndexed { spine, ref ->
                 checkpoint()
                 val item = requireNotNull(manifest[ref.attr("idref")]) { "An EPUB chapter is missing from its manifest." }
@@ -207,7 +228,7 @@ class EpubParser {
                 val body = document.body()
                 fun declarations(element: Element): String = css[element.normalName()].orEmpty() + element.classNames().joinToString(";") { css[".$it"].orEmpty() + ";" + css["${element.normalName()}.$it"].orEmpty() } + ";" + element.attr("style")
                 val blockTags = setOf("p", "div", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "ul", "ol", "table", "tr", "td", "figure", "figcaption", "hr")
-                fun add(nodes: List<Node>, parent: Element, depth: Int) {
+                suspend fun add(nodes: List<Node>, parent: Element, depth: Int) {
                     require(depth < 128) { "This EPUB has excessively nested text." }
                     val builder = StringBuilder(); val styles = mutableListOf<EpubTextStyle>()
                     val preserve = parent.normalName() == "pre" || declarations(parent).contains(Regex("white-space\\s*:\\s*pre"))
@@ -242,8 +263,10 @@ class EpubParser {
                     val parentFont = (listOf(parent) + parent.parents()).firstNotNullOfOrNull { family(declarations(it)) }
                     if (parentBold || parentItalic || parentFont != null) styles.add(0, EpubTextStyle(0, text.length, parentBold, parentItalic, fontFamily = parentFont))
                     require(text.length <= 100_000) { "An EPUB paragraph is too large." }
-                    characters += text.length
-                    require(characters <= 8_000_000 && blocks.size < 100_000) { "This EPUB contains too much text." }
+                    characters += text.length.toLong()
+                    require(characters <= 300_000_000L && nextOrdinal < 1_000_000) {
+                        "This EPUB exceeds the safe text or paragraph limit (300 million characters / 1 million paragraphs)."
+                    }
                     val ancestors = listOf(parent) + parent.parents()
                     val kind = when {
                         parent.normalName().matches(Regex("h[1-6]")) -> parent.normalName().uppercase()
@@ -252,21 +275,27 @@ class EpubParser {
                         preserve -> "VERSE"
                         else -> "P"
                     }
+                    val ordinal = nextOrdinal++
+                    firstBlockByHref.putIfAbsent(href, ordinal)
                     (listOf(parent) + parent.parents() + nodes.filterIsInstance<Element>().flatMap { it.getAllElements() }).forEach { element ->
-                        if (element.id().isNotBlank()) fragmentOrdinals.putIfAbsent("$href#${element.id()}", blocks.size)
+                        if (element.id().isNotBlank()) fragmentOrdinals.putIfAbsent("$href#${element.id()}", ordinal)
                     }
-                    blocks += EpubBlock(blocks.size, spine, href + "#" + (parent.id().takeIf { it.isNotBlank() } ?: "readalong-${blocks.size}"), text, kind,
-                        styles.mapNotNull { s -> s.copy(end = s.end.coerceAtMost(text.length)).takeIf { it.end > it.start } }, declarations(parent).contains(Regex("text-align\\s*:\\s*center")))
+                    emit(EpubBlock(ordinal, spine, href + "#" + (parent.id().takeIf { it.isNotBlank() } ?: "readalong-$ordinal"), text, kind,
+                        styles.mapNotNull { s -> s.copy(end = s.end.coerceAtMost(text.length)).takeIf { it.end > it.start } }, declarations(parent).contains(Regex("text-align\\s*:\\s*center"))))
                     checkpoint()
                 }
-                fun walk(element: Element, depth: Int) {
+                suspend fun walk(element: Element, depth: Int) {
                     require(depth < 128) { "This EPUB has excessively nested text." }
                     var run = mutableListOf<Node>()
                     element.childNodes().forEach { child ->
                         if (child is Element && child.normalName() in blockTags) {
                             add(run, element, depth); run = mutableListOf()
-                            if (child.normalName() == "hr") blocks += EpubBlock(blocks.size, spine, "$href#readalong-${blocks.size}", "⁂", "BREAK")
-                            else walk(child, depth + 1)
+                            if (child.normalName() == "hr") {
+                                require(nextOrdinal < 1_000_000) { "This EPUB has too many paragraphs." }
+                                val ordinal = nextOrdinal++
+                                firstBlockByHref.putIfAbsent(href, ordinal)
+                                emit(EpubBlock(ordinal, spine, "$href#readalong-$ordinal", "⁂", "BREAK"))
+                            } else walk(child, depth + 1)
                         } else run += child
                     }
                     add(run, element, depth)
@@ -275,12 +304,17 @@ class EpubParser {
                 if (body.text().length > 2400 || body.select("h1,h2,h3").any {
                     it.text().matches(Regex("(?i)(chapter\\s+.+|prologue)")) }) storyStarted = true
             }
-            require(blocks.isNotEmpty()) { "This EPUB does not contain readable text." }
+            require(nextOrdinal > 0) { "This EPUB does not contain readable text." }
+            if (pendingBlocks.isNotEmpty()) {
+                onBatch(pendingBlocks.toList())
+                pendingBlocks.clear()
+            }
             val contents = navigation.distinct().mapNotNull { (title, target) ->
-                val block = fragmentOrdinals[target]?.let { blocks.getOrNull(it) } ?: blocks.firstOrNull { it.href == target } ?: blocks.firstOrNull { it.href.substringBefore('#') == target.substringBefore('#') }
-                block?.let { EpubContentsEntry(title.take(500), it.ordinal) }
+                val ordinal = fragmentOrdinals[target] ?: firstBlockByHref[target] ?: firstBlockByHref[target.substringBefore('#')]
+                ordinal?.let { EpubContentsEntry(title.take(500), it) }
             }.distinctBy { it.ordinal }
-            ParsedEpub(all.firstOrNull { it.tagName().substringAfter(':') == "title" }?.text()?.takeIf { it.isNotBlank() } ?: "My EPUB", blocks, fonts, contents)
+            ParsedEpubMetadata(all.firstOrNull { it.tagName().substringAfter(':') == "title" }?.text()?.takeIf { it.isNotBlank() } ?: "My EPUB",
+                nextOrdinal, fonts, contents)
         }
     }
 
@@ -312,6 +346,7 @@ class EpubParser {
 }
 
 data class ParsedEpub(val title: String, val blocks: List<EpubBlock>, val fonts: List<EpubFont> = emptyList(), val contents: List<EpubContentsEntry> = emptyList())
+data class ParsedEpubMetadata(val title: String, val blockCount: Int, val fonts: List<EpubFont> = emptyList(), val contents: List<EpubContentsEntry> = emptyList())
 data class EpubContentsEntry(val title: String, val ordinal: Int)
 data class EpubFont(val family: String, val weight: Int, val italic: Boolean, val bytes: ByteArray)
 data class EpubBlock(val ordinal: Int, val spine: Int, val href: String, val text: String, val kind: String = "P", val styles: List<EpubTextStyle> = emptyList(), val centered: Boolean = false)
