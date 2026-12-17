@@ -138,6 +138,25 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         dao.putVoiceProfile(profile)
     }
 
+    suspend fun commitVoiceProfileAssets(
+        profileId: String,
+        referenceAudio: StoredVoiceAsset,
+        reusablePrompt: StoredVoiceAsset,
+    ): GeneratorVoiceProfileEntity = database.withTransaction {
+        val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
+        dao.updateVoiceProfileAssets(
+            profileId = profileId,
+            referencePath = referenceAudio.relativePath,
+            referenceSha = referenceAudio.sha256,
+            promptPath = reusablePrompt.relativePath,
+            promptSha = reusablePrompt.sha256,
+            status = "ready",
+            updatedAt = System.currentTimeMillis(),
+        )
+        event(profile.projectId, "voice_profile_ready", "Stored verified synthetic reference and reusable voice prompt.", profileId)
+        dao.voiceProfile(profileId) ?: error("Could not persist voice profile assets")
+    }
+
     suspend fun ensureSegment(
         projectId: String,
         chapterId: String,
