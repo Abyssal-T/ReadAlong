@@ -48,7 +48,7 @@ class GeneratorChapterReader(
             val absoluteOffset = chapter.sourceStart + nextBlock
             val block = libraryDatabase.importedEpubDao()
                 .blockPage(bookId, editionId, 1, absoluteOffset)
-                .firstOrNull() ?: break
+                .firstOrNull() ?: error("Missing imported EPUB block at ordinal $absoluteOffset.")
             require(nextChar <= block.text.length) { "Text continuation offset is outside the source block." }
             val remaining = maxChars - output.length
             val available = block.text.length - nextChar
