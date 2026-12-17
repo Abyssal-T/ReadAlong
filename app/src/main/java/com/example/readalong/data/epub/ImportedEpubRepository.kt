@@ -513,7 +513,7 @@ class EpubAlignmentWorker(context: Context, parameters: WorkerParameters) : Coro
             android.util.Log.e("ReadAlong", "EPUB alignment ran out of memory; backing off.")
             runCatching { app.database.bookDao().putMetadata(com.example.readalong.data.local.LibraryMetadataEntity(
                 "epub_alignment_oom:$bookId", System.currentTimeMillis().toString())) }
-            runCatching { app.importedEpub.failed(bookId, editionId, "This EPUB is too large to match in one pass right now. ReadAlong will retry later; the generated text and audio remain available.") }
+            runCatching { app.importedEpub.failed(bookId, editionId, "EPUB matching ran out of memory. Your text and audio are still available; ReadAlong will retry later.") }
             Result.failure()
         }
         catch (failure: Exception) {
