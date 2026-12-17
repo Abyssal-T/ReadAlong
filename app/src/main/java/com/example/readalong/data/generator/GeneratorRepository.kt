@@ -55,6 +55,29 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         }
     }
 
+    suspend fun ensureChapter(
+        projectId: String,
+        ordinal: Int,
+        title: String,
+        sourceStart: Int,
+        sourceEnd: Int,
+    ): GeneratorChapterEntity = database.withTransaction {
+        require(dao.project(projectId) != null) { "Unknown project" }
+        require(ordinal >= 0 && sourceStart >= 0 && sourceEnd > sourceStart)
+        val existing = dao.chapterByOrdinal(projectId, ordinal)
+        if (existing != null) return@withTransaction existing
+        val planned = GeneratorChapterEntity(
+            id = stableId("$projectId:chapter:$ordinal"),
+            projectId = projectId,
+            ordinal = ordinal,
+            title = title.take(500),
+            sourceStart = sourceStart,
+            sourceEnd = sourceEnd,
+        )
+        dao.insertChapterIfAbsent(planned)
+        dao.chapterByOrdinal(projectId, ordinal) ?: error("Could not persist chapter checkpoint")
+    }
+
     suspend fun saveChapter(chapter: GeneratorChapterEntity) = database.withTransaction {
         require(dao.project(chapter.projectId) != null) { "Unknown project" }
         dao.putChapter(chapter)
