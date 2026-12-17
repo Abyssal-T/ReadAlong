@@ -12,7 +12,7 @@ from typing import Any
 
 VOICE_DESIGN_MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign"
 BASE_MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
-MAX_SEGMENT_CHARS = 20_000
+MAX_SEGMENT_CHARS = 4_000
 MAX_VOICE_DESCRIPTION_CHARS = 500
 MIN_PREVIEW_CHARS = 15
 MAX_PREVIEW_CHARS = 200
@@ -34,7 +34,7 @@ def validate_voice_design_inputs(voice_description: str, preview_text: str, lang
 
 def validate_segment_text(text: str, language: str) -> None:
     if not text.strip() or len(text) > MAX_SEGMENT_CHARS:
-        raise Qwen3TTSError("Speech segment must contain 1–20,000 characters.")
+        raise Qwen3TTSError("Speech segment must contain 1–4,000 characters.")
     if language not in SUPPORTED_LANGUAGES:
         raise Qwen3TTSError("Unsupported Qwen3-TTS language.")
 
