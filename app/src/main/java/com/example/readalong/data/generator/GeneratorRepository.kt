@@ -158,6 +158,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     fun observeCast(projectId: String) = dao.observeCast(projectId)
     suspend fun getCastMembers(projectId: String) = dao.castMembers(projectId)
     suspend fun getCastMember(castMemberId: String) = dao.castMember(castMemberId)
+    suspend fun getVoiceProfile(profileId: String) = dao.voiceProfile(profileId)
     fun observeVoices(projectId: String) = dao.observeVoiceProfiles(projectId)
     fun observeSegments(projectId: String) = dao.observeSegments(projectId)
     fun observeJobs(projectId: String) = dao.observeJobs(projectId)
@@ -317,11 +318,38 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(profile.castMemberId == null || profile.castMemberId == castMemberId) {
             "Voice profile is already assigned to a different cast member."
         }
-        require(profile.status == "ready" && profile.reusablePromptPath != null) {
-            "Voice profile assets must be fully stored before assignment."
+        require(profile.status == "ready" && profile.referenceAudioPath != null && profile.referenceAudioSha256 != null) {
+            "Voice profile reference audio must be fully stored before assignment."
         }
         check(dao.assignVoiceProfile(castMemberId, profileId, System.currentTimeMillis()) == 1)
         event(castMember.projectId, "voice_profile_assigned", "Assigned a reusable voice profile to ${castMember.displayName}.", profileId)
+    }
+
+    suspend fun commitVoiceProfileReferenceOnly(
+        profileId: String,
+        referenceAudio: StoredVoiceAsset,
+        assetStore: GeneratorVoiceAssetStore,
+    ): GeneratorVoiceProfileEntity {
+        require(assetStore.verify(referenceAudio.relativePath, referenceAudio.sha256)) {
+            "Synthetic reference audio is not verified in local storage."
+        }
+        return database.withTransaction {
+            val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
+            check(dao.updateVoiceProfileReferenceOnly(
+                profileId = profileId,
+                referencePath = referenceAudio.relativePath,
+                referenceSha = referenceAudio.sha256,
+                updatedAt = System.currentTimeMillis(),
+            ) == 1) { "Could not persist the local reference voice." }
+            event(profile.projectId, "voice_profile_reference_ready",
+                "Stored verified on-device synthetic reference audio; generation will reuse this reference clip.", profileId)
+            dao.voiceProfile(profileId) ?: error("Could not persist reference voice profile")
+        }
+    }
+
+    suspend fun updateVoiceProfileStatus(profileId: String, status: String) = database.withTransaction {
+        require(status in setOf("planned", "designing", "ready", "failed"))
+        check(dao.updateVoiceProfileStatus(profileId, status, System.currentTimeMillis()) == 1)
     }
 
     suspend fun commitVoiceProfileAssets(
