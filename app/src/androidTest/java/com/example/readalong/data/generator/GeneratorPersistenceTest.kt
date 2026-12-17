@@ -11,6 +11,7 @@ import com.example.readalong.domain.transcription.TranscriptionEngine
 import com.example.readalong.domain.transcription.TranscriptionInput
 import kotlinx.coroutines.flow.flowOf
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import androidx.test.core.app.ApplicationProvider
@@ -36,6 +37,32 @@ class GeneratorPersistenceTest {
 
     @After fun closeDatabase() {
         database?.close()
+    }
+
+
+    @Test fun m4bExportIsVerifiedAndStoredInPrivatePhoneStorage() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "export-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Export test", "7".repeat(64), "/private/export.epub")
+        val source = File(context.cacheDir, "test-${UUID.randomUUID()}.m4b")
+        val bytes = "fake-m4b-container".toByteArray()
+        source.writeBytes(bytes)
+        val sha = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val store = GeneratorM4BExportStore(context, repository)
+        val export = store.commitExport(projectId, source, sha, durationMs = 1_000, chapterCount = 1)
+        assertTrue(store.verifyExport(export.id))
+        assertTrue(store.resolve(export).isFile)
+        store.resolve(export).writeBytes("tampered".toByteArray())
+        assertFalse(store.verifyExport(export.id))
+        assertTrue(store.deleteExport(export.id))
+        assertTrue(repository.getExport(export.id) == null)
+        source.delete()
     }
 
     @Test fun verifiedAudioIsSavedBeforeCheckpointAndCanBeRecovered() = runBlocking {
