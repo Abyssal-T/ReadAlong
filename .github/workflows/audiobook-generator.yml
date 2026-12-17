@@ -131,14 +131,16 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           OPERATION: ${{ inputs.operation }}
           GENERATOR_PAYLOAD_KEY_B64: ${{ secrets.GENERATOR_PAYLOAD_KEY_B64 }}
+          GENERATOR_TRANSFER_BROKER_TOKEN: ${{ secrets.GENERATOR_TRANSFER_BROKER_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
         run: |
           test -n "$GENERATOR_PAYLOAD_KEY_B64" || { echo "Missing GENERATOR_PAYLOAD_KEY_B64 repository secret." >&2; exit 1; }
+          test -n "$GENERATOR_TRANSFER_BROKER_TOKEN" || { echo "Missing GENERATOR_TRANSFER_BROKER_TOKEN repository secret." >&2; exit 1; }
           if [ "$OPERATION" = "analyze-chapter" ]; then
             test -n "$GEMINI_API_KEY" || { echo "Missing GEMINI_API_KEY repository secret." >&2; exit 1; }
           fi
-          curl --fail --silent --show-error --location --max-time 120 --max-filesize 3145728 "$PAYLOAD_URL" --output "$RUNNER_TEMP/job.encrypted.json"
+          curl --fail --silent --show-error --location --max-time 120 --max-filesize 3145728 --header "Authorization: Bearer $GENERATOR_TRANSFER_BROKER_TOKEN" "$PAYLOAD_URL" --output "$RUNNER_TEMP/job.encrypted.json"
           python tools/audiobook_generator/worker.py \
             --payload-file "$RUNNER_TEMP/job.encrypted.json" \
             --sha256 "$PAYLOAD_SHA256" \
