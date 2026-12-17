@@ -116,11 +116,20 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         key = os.environ.get("GENERATOR_PAYLOAD_KEY_B64", "")
         decrypt_asset_file(encrypted_path, zip_path, key, str(archive.get("sha256", "")))
         with zipfile.ZipFile(zip_path, "r") as bundle:
-            if "manifest.json" not in bundle.namelist():
-                raise JobContractError("M4B export ZIP is missing its manifest")
-            for info in bundle.infolist():
+            infos = bundle.infolist()
+            if "manifest.json" not in bundle.namelist() or len(infos) > 100_001:
+                raise JobContractError("M4B export ZIP is missing its manifest or has too many entries")
+            uncompressed_bytes = sum(info.file_size for info in infos)
+            if uncompressed_bytes > 8 * 1024 * 1024 * 1024:
+                raise JobContractError("M4B export ZIP expands beyond the supported size")
+            for info in infos:
                 if info.is_dir():
                     continue
+                if info.filename == "manifest.json":
+                    if info.file_size > 4 * 1024 * 1024:
+                        raise JobContractError("M4B export manifest is too large")
+                elif not info.filename.startswith("segments/") or info.file_size > 64 * 1024 * 1024:
+                    raise JobContractError("M4B export ZIP contains an unexpected or oversized file")
                 target = _safe_archive_path(extract_root, info.filename)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.open(info, "r") as source, target.open("wb") as output:
@@ -156,6 +165,9 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         result_file.parent.mkdir(parents=True, exist_ok=True)
         output_path = result_file.with_name("audiobook.m4b")
         assembly = assemble_m4b(segments, {str(k): str(v) for k, v in metadata.items()}, output_path)
+        if assembly["chapter_count"] != int(archive.get("chapter_count", -1)):
+            output_path.unlink(missing_ok=True)
+            raise JobContractError("Assembled M4B chapter count does not match the source project")
         result = {
             "status": "success",
             "operation": "assemble-m4b",
