@@ -20,7 +20,7 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
         withContext(Dispatchers.IO) {
             require(segmentId.matches(Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}"))) { "Invalid segment ID" }
             require(bytes.isNotEmpty()) { "Generated audio is empty" }
-            val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 0xff) }
             require(actual.equals(expectedSha256, ignoreCase = true)) { "Generated audio checksum mismatch" }
 
             val directory = File(root, "segments").apply { mkdirs() }
