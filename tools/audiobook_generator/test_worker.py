@@ -99,8 +99,7 @@ class WorkerTests(unittest.TestCase):
             fake = type("FakeGemini", (), {
                 "analyze_chunk": lambda self, **kwargs: analysis,
             })()
-            with patch("sys.argv", argv), patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \\
-                    patch("worker.GeminiChapterAnalyzer", return_value=fake), contextlib.redirect_stdout(output):
+            with patch("sys.argv", argv), patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), patch("worker.GeminiChapterAnalyzer", return_value=fake), contextlib.redirect_stdout(output):
                 self.assertEqual(main(), 0)
             self.assertEqual(json.loads(result_path.read_text()), analysis)
             self.assertNotIn("PRIVATE CHAPTER TEXT", output.getvalue())
