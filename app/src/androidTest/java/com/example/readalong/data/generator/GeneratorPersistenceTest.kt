@@ -178,6 +178,71 @@ class GeneratorPersistenceTest {
 
 
 
+
+    @Test fun encryptedJobSubmissionIsCheckpointedAndIdempotent() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "submit-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Submission test", "a".repeat(64), "/private/submit.epub")
+        val keyVault = GeneratorPayloadKeyVault(context)
+        keyVault.save(keyVault.generateBase64Key())
+        var uploads = 0
+        var dispatches = 0
+        val uploader = GeneratorPayloadUploader { encrypted, _, downloadUrl, expiry ->
+            uploads++
+            assertFalse(String(encrypted, Charsets.UTF_8).contains("private chapter text"))
+            StagedGeneratorPayload(
+                downloadUrl,
+                GeneratorPayloadCipher.sha256(encrypted),
+                encrypted.size,
+                expiry,
+            )
+        }
+        val actions = object : GeneratorActionsClient {
+            override suspend fun dispatch(
+                projectId: String,
+                jobId: String,
+                operation: String,
+                payloadUrl: String,
+                payloadSha256: String,
+            ) {
+                dispatches++
+                assertTrue(payloadUrl.startsWith("https://"))
+                assertTrue(payloadSha256.length == 64)
+            }
+        }
+        val submission = GeneratorJobSubmission(repository, keyVault, uploader, actions)
+        val now = System.currentTimeMillis()
+        val job = GeneratorJobEntity(
+            id = "job-${UUID.randomUUID()}",
+            projectId = projectId,
+            segmentId = null,
+            operation = "validate-project",
+            idempotencyKey = "submission-once",
+            createdAt = now,
+            updatedAt = now,
+        )
+        val payload = """{"schema_version":1,"project_id":"$projectId","job_id":"${job.id}","operation":"validate-project","private_text":"private chapter text"}"""
+        val target = GeneratorUploadTarget(
+            "https://upload.example/presigned",
+            "https://download.example/presigned",
+            System.currentTimeMillis() / 1000L + 600,
+        )
+
+        val first = submission.submit(job, payload, target)
+        assertTrue(first.job.status == "awaiting_result")
+        assertTrue(!first.alreadySubmitted)
+        assertTrue(uploads == 1 && dispatches == 1)
+        val second = submission.submit(job, payload, target)
+        assertTrue(second.alreadySubmitted)
+        assertTrue(uploads == 1 && dispatches == 1)
+        keyVault.clear()
+    }
+
     @Test fun syntheticVoiceAssetsAreVerifiedAndCommittedLocally() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
