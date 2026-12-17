@@ -4,7 +4,6 @@ import androidx.room.Room
 import com.example.readalong.data.local.BookEntity
 import com.example.readalong.data.local.ImportedEpubBlockEntity
 import com.example.readalong.data.local.ImportedEpubEntity
-import com.example.readalong.data.local.LibraryMetadataEntity
 import com.example.readalong.data.local.ReadAlongDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
