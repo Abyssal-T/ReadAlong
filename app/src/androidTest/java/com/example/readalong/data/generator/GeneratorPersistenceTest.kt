@@ -156,6 +156,20 @@ class GeneratorPersistenceTest {
             assertTrue(secondPage.map { it.ordinal } == (30 until 40).toList())
             assertTrue(lastPage.map { it.ordinal } == (40 until 45).toList())
             assertTrue(reader.readPage(projectId, secondChapter.id, 25, 10).isEmpty())
+
+            val firstTextChunk = reader.readTextChunk(projectId, secondChapter.id, 0, maxChars = 15, maxBlocks = 5)
+            assertTrue(firstTextChunk.text.length == 15)
+            assertTrue(firstTextChunk.nextBlockOffset == 1)
+            assertTrue(firstTextChunk.nextCharOffset == 1)
+            val continuation = reader.readTextChunk(
+                projectId,
+                secondChapter.id,
+                firstTextChunk.nextBlockOffset,
+                firstTextChunk.nextCharOffset,
+                maxChars = 15,
+                maxBlocks = 5,
+            )
+            assertTrue(continuation.text.startsWith("ext block 21"))
         } finally {
             library.close()
             generator.close()
