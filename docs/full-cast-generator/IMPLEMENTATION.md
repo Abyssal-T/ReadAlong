@@ -55,7 +55,9 @@ No provider API key is committed. Required GitHub secrets will be documented whe
 
 ## Current implementation stage
 
-This commit establishes the architecture contract, a strict job-payload validator, and a manually dispatched GitHub workflow that runs contract tests and validates a payload. It is intentionally not represented as completed TTS generation: the phone-to-runner encrypted transfer adapter, Gemini adapter, Qwen VoiceDesign adapter, forced aligner, and M4B exporter remain the next implementation slices.
+This branch now includes the architecture contract, strict job-payload validator, manually dispatched workflow, and the first Android persistence slice. The generator uses a separate Room database so it cannot invalidate or destructively migrate the existing ReadAlong library database. It stores projects, chapters, cast identities, voice profiles, segments, jobs, and append-only events. Segment audio is written to app-private storage using content-addressed filenames; the file is flushed and verified before the Room checkpoint is committed. Replanning a segment with the same stable source key returns the existing row instead of resetting its completed state. Instrumentation tests cover checksum rejection, local audio verification, and idempotent planning. The workflow now compiles both the GitHub debug APK and its instrumentation-test APK.
+
+This is still not a usable generation feature or a completed TTS pipeline. The phone-to-runner encrypted transfer adapter, GitHub dispatch/status client, Gemini adapter, Qwen VoiceDesign adapter, forced aligner, M4B exporter, and production UI remain unimplemented. In particular, no claim is made that GitHub-hosted runners provide a suitable GPU for Qwen inference; the eventual worker will need a configured external inference endpoint or a separately managed GPU runner.
 
 ## Next slices
 
