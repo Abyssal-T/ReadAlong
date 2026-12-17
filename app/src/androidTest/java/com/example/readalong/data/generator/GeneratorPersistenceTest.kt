@@ -8,6 +8,11 @@ import com.example.readalong.data.local.ReadAlongDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
+import android.util.Base64
+import org.json.JSONObject
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
@@ -64,6 +69,30 @@ class GeneratorPersistenceTest {
         assertTrue(persisted.status == "audio_ready")
         assertTrue(persisted.audioSha256 == digest)
         assertTrue(store.resolve(persisted.audioPath!!).isFile)
+    }
+
+
+    @Test fun androidPayloadEnvelopeRoundTripsWithAesGcm() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vault = GeneratorPayloadKeyVault(context)
+        val key = vault.generateBase64Key()
+        vault.save(key)
+        assertTrue(vault.read() == key)
+
+        val plaintext = """{"schema_version":1,"project_id":"project-1"}""".toByteArray()
+        val encrypted = GeneratorPayloadCipher.encrypt(plaintext, key)
+        val envelope = JSONObject(String(encrypted, Charsets.UTF_8))
+        assertTrue(envelope.getString("encryption") == "AES-256-GCM")
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            SecretKeySpec(Base64.decode(key, Base64.DEFAULT), "AES"),
+            GCMParameterSpec(128, Base64.decode(envelope.getString("nonce"), Base64.NO_WRAP)),
+        )
+        cipher.updateAAD("readalong-audiobook-generator:v1".toByteArray(Charsets.UTF_8))
+        val decoded = cipher.doFinal(Base64.decode(envelope.getString("ciphertext"), Base64.NO_WRAP))
+        assertTrue(decoded.contentEquals(plaintext))
+        vault.clear()
     }
 
     @Test fun githubTokenIsEncryptedAndCanBeCleared() = runBlocking {
