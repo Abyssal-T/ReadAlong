@@ -18,6 +18,19 @@ data class GeneratorWorkflowRun(
     val headSha: String,
 )
 
+data class GeneratorArtifact(
+    val id: Long,
+    val name: String,
+    val sizeBytes: Long,
+    val expired: Boolean,
+    val expiresAt: String,
+)
+
+interface GeneratorArtifactSource {
+    suspend fun listArtifacts(runId: Long): List<GeneratorArtifact>
+    suspend fun downloadArtifactZip(artifactId: Long): ByteArray
+}
+
 /**
  * Narrow GitHub Actions REST client. It accepts only metadata; job bytes must first be
  * encrypted and uploaded to a short-lived transfer URL by the separate transport adapter.
@@ -26,7 +39,7 @@ interface GeneratorWorkflowRunSource {
     suspend fun recentRuns(limit: Int): List<GeneratorWorkflowRun>
 }
 
-interface GeneratorActionsClient : GeneratorWorkflowRunSource {
+interface GeneratorActionsClient : GeneratorWorkflowRunSource, GeneratorArtifactSource {
     suspend fun dispatch(
         projectId: String,
         jobId: String,
@@ -96,6 +109,80 @@ class GitHubActionsClient(
         }
     }
 
+    override suspend fun listArtifacts(runId: Long): List<GeneratorArtifact> = withContext(Dispatchers.IO) {
+        require(runId > 0)
+        val json = request("GET", "/actions/runs/$runId/artifacts?per_page=100", null, expected = setOf(200))
+        val array = JSONObject(json).optJSONArray("artifacts") ?: JSONArray()
+        buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                add(
+                    GeneratorArtifact(
+                        id = item.optLong("id"),
+                        name = item.optString("name"),
+                        sizeBytes = item.optLong("size_in_bytes"),
+                        expired = item.optBoolean("expired"),
+                        expiresAt = item.optString("expires_at"),
+                    )
+                )
+            }
+        }
+    }
+
+    override suspend fun downloadArtifactZip(artifactId: Long): ByteArray = withContext(Dispatchers.IO) {
+        require(artifactId > 0)
+        val token = tokenVault.read() ?: error("Add a GitHub token with Actions: read permission first.")
+        val apiConnection = URL("$apiRoot/actions/artifacts/$artifactId/zip").openConnection() as HttpURLConnection
+        apiConnection.instanceFollowRedirects = false
+        apiConnection.requestMethod = "GET"
+        apiConnection.connectTimeout = 15_000
+        apiConnection.readTimeout = 30_000
+        apiConnection.setRequestProperty("Accept", "application/vnd.github+json")
+        apiConnection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        apiConnection.setRequestProperty("Authorization", "Bearer $token")
+        apiConnection.setRequestProperty("User-Agent", "ReadAlong-Audiobook-Generator")
+        val status: Int
+        val location: String?
+        try {
+            status = apiConnection.responseCode
+            location = apiConnection.getHeaderField("Location")
+            if (status == 200) return@withContext readBounded(apiConnection.inputStream, MAX_ARTIFACT_ZIP_BYTES)
+            if (status !in setOf(301, 302, 303, 307, 308) || location.isNullOrBlank()) {
+                error("GitHub artifact download failed (HTTP $status).")
+            }
+        } finally {
+            apiConnection.disconnect()
+        }
+        val signedUrl = URL(location)
+        require(signedUrl.protocol == "https") { "GitHub returned a non-HTTPS artifact redirect." }
+        val downloadConnection = signedUrl.openConnection() as HttpURLConnection
+        downloadConnection.instanceFollowRedirects = true
+        downloadConnection.requestMethod = "GET"
+        downloadConnection.connectTimeout = 15_000
+        downloadConnection.readTimeout = 60_000
+        try {
+            val downloadStatus = downloadConnection.responseCode
+            if (downloadStatus != 200) error("Artifact storage download failed (HTTP $downloadStatus).")
+            readBounded(downloadConnection.inputStream, MAX_ARTIFACT_ZIP_BYTES)
+        } finally {
+            downloadConnection.disconnect()
+        }
+    }
+
+    private fun readBounded(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                if (output.size() + count > maxBytes) error("Artifact download exceeds the size limit.")
+                output.write(buffer, 0, count)
+            }
+            return output.toByteArray()
+        }
+    }
+
     private suspend fun request(method: String, path: String, body: String?, expected: Set<Int>): String {
         val token = tokenVault.read() ?: error("Add a GitHub token with Actions: write permission first.")
         val connection = URL(apiRoot + path).openConnection() as HttpURLConnection
@@ -127,6 +214,7 @@ class GitHubActionsClient(
 
     companion object {
         private val ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+        private const val MAX_ARTIFACT_ZIP_BYTES = 5 * 1024 * 1024
         private val OPERATIONS = setOf("validate-project", "analyze-chapter", "design-voice", "generate-segment", "align-segment", "assemble-m4b")
     }
 }
