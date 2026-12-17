@@ -326,8 +326,11 @@ class ImportedEpubRepository(private val context: Context, private val database:
         val speechTokenCounts = IntArray(segments.size) { tokenPattern.findAll(segments[it].text).count() }
         val totalSpeechTokens = speechTokenCounts.sum()
         val speechIndex = segments.withIndex().associate { it.value.id to it.index }
-        val matchedSegmentIds = mutableSetOf<String>()
-        val matchedSpeechWordKeys = mutableSetOf<Long>()
+        val matchedSegmentIndexes = mutableSetOf<Int>()
+        // Only one character boundary per matched transcript segment is retained; this avoids
+        // keeping a boxed key for every spoken word in a multi-million-word audiobook.
+        val matchedSourceEndBySegment = mutableMapOf<Int, Int>()
+        var matchedTokens = 0
         var speechCursor = 0
 
         database.withTransaction {
@@ -449,14 +452,14 @@ class ImportedEpubRepository(private val context: Context, private val database:
 
                 if (selected != null) {
                     selected!!.blocks.flatMap { it.anchors }.forEach { anchor ->
-                        matchedSegmentIds += anchor.id
-                        val sourceIndex = speechIndex[anchor.id]
-                        if (sourceIndex != null) {
-                            val source = segments[sourceIndex]
-                            val from = anchor.sourceStart ?: 0
-                            val until = anchor.sourceEnd ?: source.text.length
-                            tokenPattern.findAll(source.text).filter { it.range.first >= from && it.range.last + 1 <= until }
-                                .forEach { matchedSpeechWordKeys.add((sourceIndex.toLong() shl 32) or (it.range.first.toLong() and 0xffffffffL)) }
+                        val sourceIndex = speechIndex[anchor.id] ?: return@forEach
+                        matchedSegmentIndexes += sourceIndex
+                        val source = segments[sourceIndex]
+                        val from = maxOf(anchor.sourceStart ?: 0, matchedSourceEndBySegment[sourceIndex] ?: 0)
+                        val until = anchor.sourceEnd ?: source.text.length
+                        if (until > from) {
+                            matchedTokens += tokenPattern.findAll(source.text.substring(from, until)).count()
+                            matchedSourceEndBySegment[sourceIndex] = maxOf(matchedSourceEndBySegment[sourceIndex] ?: 0, until)
                         }
                     }
                     val lastMatched = selected!!.blocks.flatMap { it.anchors }.mapNotNull { speechIndex[it.id] }.maxOrNull()
@@ -478,18 +481,17 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 dao.clearAutomaticAlignment(bookId)
                 return@withTransaction false
             }
-            val matchedTokens = matchedSpeechWordKeys.size
             val coverage = if (totalSpeechTokens == 0) 0f else matchedTokens.toFloat() / totalSpeechTokens
             val state = when {
                 segments.isEmpty() -> "WAITING_TRANSCRIPT"
-                coverage >= .85f && (matchedSegmentIds.size >= 2 || matchedTokens >= 12) -> "ALIGNED"
-                matchedSegmentIds.isNotEmpty() -> "PARTIAL"
+                coverage >= .85f && (matchedSegmentIndexes.size >= 2 || matchedTokens >= 12) -> "ALIGNED"
+                matchedSegmentIndexes.isNotEmpty() -> "PARTIAL"
                 else -> "UNUSABLE"
             }
             val message = when (state) {
                 "WAITING_TRANSCRIPT" -> "EPUB ready to read. It links to the audio as your ReadAlong is made."
                 "UNUSABLE" -> "No reliable matches yet. Check that this is the same book and edition. Generated text remains available."
-                else -> "${(coverage * 100).toInt()}% of available transcript words matched · ${matchedSegmentIds.size}/${segments.size} passages. Word highlighting uses saved speech timestamps."
+                else -> "${(coverage * 100).toInt()}% of available transcript words matched · ${matchedSegmentIndexes.size}/${segments.size} passages. Word highlighting uses saved speech timestamps."
             }
             database.bookDao().putMetadata(LibraryMetadataEntity("epub_alignment_version:$bookId", "${initial.editionId}:$ALIGNMENT_FORMAT_VERSION"))
             if (segments.isNotEmpty()) {
@@ -497,7 +499,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 database.bookDao().putMetadata(LibraryMetadataEntity("epub_alignment_segments:$bookId", segments.size.toString()))
             }
             dao.put(latest.copy(state = state, message = message, alignedRevision = snapshot.first,
-                matchedSegments = matchedSegmentIds.size, totalSegments = segments.size,
+                matchedSegments = matchedSegmentIndexes.size, totalSegments = segments.size,
                 matchedTokens = matchedTokens.coerceAtMost(totalSpeechTokens), totalTokens = totalSpeechTokens,
                 updatedAt = System.currentTimeMillis()))
             true
