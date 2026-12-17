@@ -6,19 +6,93 @@ import json
 import os
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from payload_crypto import AAD
+from payload_crypto import AAD, ASSET_AAD, ASSET_MAGIC
 from job_contract import JobContractError
-from worker import main, require_implemented_operation
+from worker import main, require_implemented_operation, _assemble_export
 
 
 class WorkerTests(unittest.TestCase):
     def test_m4b_assembly_is_a_supported_worker_operation(self):
         require_implemented_operation("assemble-m4b")
+
+    def test_worker_decrypts_and_assembles_encrypted_phone_archive(self):
+        key = bytes(range(32))
+        key_b64 = base64.b64encode(key).decode("ascii")
+        job_id = "m4b-job-1"
+        project_id = "book-1"
+        audio = b"fake generated audio bytes"
+        audio_sha = hashlib.sha256(audio).hexdigest()
+        manifest = {
+            "schema_version": 1,
+            "project_id": project_id,
+            "metadata": {"title": "Test audiobook", "album": "Test audiobook"},
+            "segments": [{
+                "path": "segments/segment-0000000.audio",
+                "sha256": audio_sha,
+                "chapter_id": "chapter-1",
+                "chapter_title": "Chapter 1",
+                "chapter_ordinal": 0,
+                "segment_ordinal": 0,
+            }],
+        }
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            bundle.writestr("manifest.json", json.dumps(manifest))
+            bundle.writestr("segments/segment-0000000.audio", audio)
+        nonce = bytes(range(12))
+        encrypted = ASSET_MAGIC + nonce + AESGCM(key).encrypt(nonce, zip_buffer.getvalue(), ASSET_AAD)
+        encrypted_sha = hashlib.sha256(encrypted).hexdigest()
+        tag = "readalong-export-" + hashlib.sha256(job_id.encode()).hexdigest()[:20]
+        payload = {
+            "archive": {
+                "format": "zip",
+                "encryption": "AES-256-GCM",
+                "magic": "RLA1",
+                "aad": "readalong-audiobook-generator:asset:v1",
+                "sha256": encrypted_sha,
+                "bytes": len(encrypted),
+                "release_id": 42,
+                "release_tag": tag,
+                "chapter_count": 1,
+                "segment_count": 1,
+                "chunks": [{
+                    "name": "archive-000.enc",
+                    "url": f"https://github.com/Abyssal-T/ReadAlong/releases/download/{tag}/archive-000.enc",
+                    "sha256": encrypted_sha,
+                    "bytes": len(encrypted),
+                }],
+            }
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            result_path = Path(directory) / "generator-result.json"
+            args = type("Args", (), {
+                "job_id": job_id,
+                "project_id": project_id,
+                "result_file": str(result_path),
+            })()
+            def copy_encrypted_chunk(url, destination, expected_sha, expected_bytes):
+                with destination.open("ab") as output:
+                    output.write(encrypted)
+            fake_assembly = {
+                "path": str(Path(directory) / "audiobook.m4b"),
+                "sha256": "c" * 64,
+                "bytes": 12,
+                "duration_ms": 1000,
+                "chapter_count": 1,
+            }
+            with patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \
+                 patch("worker._download_release_chunk", side_effect=copy_encrypted_chunk), \
+                 patch("worker.assemble_m4b", return_value=fake_assembly):
+                result = _assemble_export(payload, args)
+            self.assertEqual(result["operation"], "assemble-m4b")
+            self.assertEqual(result["export"]["chapter_count"], 1)
+            self.assertEqual(json.loads(result_path.read_text())["job_id"], job_id)
 
     def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
         key = bytes(range(32))
