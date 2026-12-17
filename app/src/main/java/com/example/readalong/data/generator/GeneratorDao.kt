@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putProject(value: GeneratorProjectEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertChapterIfAbsent(value: GeneratorChapterEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChapter(value: GeneratorChapterEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCastMember(value: GeneratorCastEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putVoiceProfile(value: GeneratorVoiceProfileEntity)
@@ -26,6 +27,9 @@ interface GeneratorDao {
 
     @Query("SELECT * FROM generator_projects WHERE id = :id LIMIT 1")
     suspend fun project(id: String): GeneratorProjectEntity?
+
+    @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId AND ordinal = :ordinal LIMIT 1")
+    suspend fun chapterByOrdinal(projectId: String, ordinal: Int): GeneratorChapterEntity?
 
     @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal")
     fun observeChapters(projectId: String): Flow<List<GeneratorChapterEntity>>
