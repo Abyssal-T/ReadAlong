@@ -196,7 +196,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             onClick = {
                                 scope.launch {
                                     runCatching { app.generatorPayloadKeyVault.save(payloadKey.trim()) }
-                                        .onSuccess { payloadKey = ""; payloadKeySaved = true; message = "Payload key saved encrypted on this device." }
+                                        .onSuccess {
+                                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                                .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", payloadKey.trim()))
+                                            payloadKey = ""
+                                            payloadKeySaved = true
+                                            message = "Payload key saved encrypted and copied. Add the copied value to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
+                                        }
                                         .onFailure { message = it.message ?: "Could not save the payload key." }
                                 }
                             },
