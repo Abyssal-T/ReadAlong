@@ -15,6 +15,7 @@ on:
       - 'app/src/main/java/com/example/readalong/ui/about/SettingsScreen.kt'
       - 'app/src/main/java/com/example/readalong/ui/generator/**'
       - 'app/src/androidTest/java/com/example/readalong/data/generator/**'
+      - 'app/src/test/java/com/example/readalong/domain/alignment/**'
       - 'app/build.gradle.kts'
       - 'gradle/**'
   pull_request:
@@ -163,7 +164,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Compile GitHub debug APK
-        run: ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest
+        run: ./gradlew --no-configuration-cache testGithubDebugUnitTest assembleGithubDebug assembleGithubDebugAndroidTest
 
       - name: Preserve compile outputs for inspection
         if: always()
