@@ -86,6 +86,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         return merged
     }
     fun observeCast(projectId: String) = dao.observeCast(projectId)
+    suspend fun getCastMembers(projectId: String) = dao.castMembers(projectId)
     suspend fun getCastMember(castMemberId: String) = dao.castMember(castMemberId)
     fun observeVoices(projectId: String) = dao.observeVoiceProfiles(projectId)
     fun observeSegments(projectId: String) = dao.observeSegments(projectId)
