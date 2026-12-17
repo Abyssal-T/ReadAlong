@@ -69,6 +69,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var qwenVoiceDesignReady by remember { mutableStateOf(false) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
+    var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
 
     LaunchedEffect(Unit) {
         qwenBaseReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isBaseModelReady() }
@@ -95,6 +97,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         castByProject = projects.associate { project ->
             project.id to runCatching { app.generatorRepository.getCastMembers(project.id) }.getOrDefault(emptyList())
         }
+        chaptersByProject = projects.associate { project ->
+            project.id to runCatching { app.generatorRepository.getChapters(project.id) }.getOrDefault(emptyList())
+        }
+        segmentsByChapter = projects.flatMap { project ->
+            runCatching { app.generatorRepository.getSegments(project.id) }.getOrDefault(emptyList())
+        }.groupBy { it.chapterId }
     }
 
     fun createProject(edition: ImportedEpubEntity) {
@@ -123,6 +131,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     app.database,
                     app.generatorRepository,
                 ).index(project.id, edition.bookId, edition.editionId)
+                chaptersByProject = chaptersByProject + (project.id to chapters)
                 message = "Project ready: ${project.title}. Indexed ${chapters.size} chapter sections in bounded pages. Your EPUB remains on this phone."
             } catch (failure: Exception) {
                 message = failure.message ?: "Could not create the project."
@@ -484,6 +493,52 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                 }) { Text("Add narrator") }
                             }
+                            chaptersByProject[project.id].orEmpty().take(1).forEach { chapter ->
+                                val chapterKey = chapter.id
+                                val chapterComplete = runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
+                                val plannedSegments = segmentsByChapter[chapterKey].orEmpty()
+                                Text("First chapter: ${chapter.title} · ${if (chapterComplete) "analysis complete" else "analysis pending"} · ${plannedSegments.size} speech segments", style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        enabled = chapterComplete && !loading,
+                                        onClick = {
+                                            loading = true
+                                            scope.launch {
+                                                try {
+                                                    val result = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
+                                                        app.generatorRepository, app.generatorChapterReader
+                                                    ).planChapter(project.id, chapter.id)
+                                                    segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                    message = "Planned ${result.createdOrReusedSegments} segments: ${result.narratorSegments} narrator and ${result.dialogueSegments} character dialogue."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not plan chapter speech."
+                                                } finally { loading = false }
+                                            }
+                                        },
+                                    ) { Text("Plan segments") }
+                                    Button(
+                                        enabled = qwenBaseReady && plannedSegments.isNotEmpty() && !loading,
+                                        onClick = {
+                                            loading = true
+                                            qwenProgress = "Generating chapter speech…"
+                                            scope.launch {
+                                                try {
+                                                    val count = app.generatorQwenSpeechGenerator.generateChapterSegments(project.id, chapter.id) { done, total, segmentId ->
+                                                        scope.launch { qwenProgress = "Generated segment $done of $total · ${segmentId.take(16)}" }
+                                                    }
+                                                    segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                    message = "Generated or verified $count chapter speech segments on this phone."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not generate chapter speech."
+                                                } finally {
+                                                    loading = false
+                                                    qwenProgress = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Generate speech") }
+                                }
+                            }
                             Button(
                                 enabled = tokenSaved && payloadKeySaved && brokerSaved && !loading,
                                 onClick = {
@@ -613,6 +668,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 message = "Saved chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
                                                 localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                                 castByProject = castByProject + (job.projectId to app.generatorRepository.getCastMembers(job.projectId))
+                                                chaptersByProject = chaptersByProject + (job.projectId to app.generatorRepository.getChapters(job.projectId))
                                             } catch (failure: Exception) {
                                                 message = failure.message ?: "Could not download chapter analysis."
                                             } finally {
