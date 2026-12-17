@@ -82,6 +82,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Validate Cloudflare transfer broker syntax
+        run: node --check tools/audiobook_generator/transfer_broker/worker.js
+
       - name: Install FFmpeg for M4B integration tests
         run: |
           sudo apt-get update
