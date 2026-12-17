@@ -13,6 +13,16 @@ on:
       - 'app/src/main/java/com/example/readalong/ReadAlongApplication.kt'
       - 'app/build.gradle.kts'
       - 'gradle/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/audiobook-generator.yml'
+      - 'tools/audiobook_generator/**'
+      - 'docs/full-cast-generator/**'
+      - 'app/src/main/java/com/example/readalong/data/generator/**'
+      - 'app/src/main/java/com/example/readalong/ReadAlongApplication.kt'
+      - 'app/build.gradle.kts'
+      - 'gradle/**'
   workflow_dispatch:
     inputs:
       project_id:
