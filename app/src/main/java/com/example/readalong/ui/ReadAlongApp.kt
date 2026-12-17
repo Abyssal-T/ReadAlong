@@ -224,7 +224,7 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
         }
         composable("settings") { entry ->
             com.example.readalong.ui.about.SettingsScreen(app, { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
-                { navController.navigate("speech-model") }, { navController.navigate(Routes.About) }, { navController.navigate("link") })
+                { navController.navigate("speech-model") }, { navController.navigate(Routes.About) }, { navController.navigate("link") }, { navController.navigate(Routes.Generator) })
         }
         composable(Routes.Generator) { entry ->
             com.example.readalong.ui.generator.GeneratorScreen(app) {
