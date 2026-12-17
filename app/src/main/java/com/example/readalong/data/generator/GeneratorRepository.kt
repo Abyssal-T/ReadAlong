@@ -15,6 +15,16 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
 
     fun observeProjects(): Flow<List<GeneratorProjectEntity>> = dao.observeProjects()
     fun observeChapters(projectId: String) = dao.observeChapters(projectId)
+
+    suspend fun saveChapterAnalysis(projectId: String, chapterId: String, analysisJson: String) = database.withTransaction {
+        require(analysisJson.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024) { "Chapter analysis exceeds the local storage limit." }
+        val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter")
+        require(chapter.projectId == projectId) { "Analysis chapter does not belong to this project." }
+        check(dao.saveChapterAnalysis(chapterId, analysisJson, System.currentTimeMillis()) == 1) {
+            "Could not persist chapter analysis."
+        }
+        event(projectId, "chapter_analysis_saved", "Persisted Gemini chapter analysis on the phone.", chapterId)
+    }
     fun observeCast(projectId: String) = dao.observeCast(projectId)
     suspend fun getCastMember(castMemberId: String) = dao.castMember(castMemberId)
     fun observeVoices(projectId: String) = dao.observeVoiceProfiles(projectId)
