@@ -14,6 +14,7 @@ interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putVoiceProfile(value: GeneratorVoiceProfileEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertSegmentIfAbsent(value: GeneratorSegmentEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSegment(value: GeneratorSegmentEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertJobIfAbsent(value: GeneratorJobEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJob(value: GeneratorJobEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun appendEvent(value: GeneratorEventEntity)
 
@@ -44,7 +45,7 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId ORDER BY createdAt")
     fun observeJobs(projectId: String): Flow<List<GeneratorJobEntity>>
 
-    @Query("UPDATE generator_segments SET audioPath = :path, audioSha256 = :sha256, status = 'audio_ready', updatedAt = :updatedAt WHERE id = :segmentId")
+    @Query("UPDATE generator_segments SET audioPath = :path, audioSha256 = :sha256, alignmentJson = NULL, status = 'audio_ready', updatedAt = :updatedAt WHERE id = :segmentId")
     suspend fun markSegmentAudioReady(segmentId: String, path: String, sha256: String, updatedAt: Long): Int
 
     @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId AND idempotencyKey = :key LIMIT 1")
