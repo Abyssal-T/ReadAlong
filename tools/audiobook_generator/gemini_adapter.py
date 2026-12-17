@@ -194,19 +194,35 @@ def validate_analysis(result: Any, expected_chapter_id: str, known_speaker_ids: 
         raise GeminiAnalysisError("Invalid unresolved reference list")
     allowed_gender = {"feminine", "masculine", "androgynous", "neutral", "unknown"}
     for entity in entities:
-        if not isinstance(entity, dict) or not isinstance(entity.get("canonical_name"), str):
+        if not isinstance(entity, dict):
             raise GeminiAnalysisError("Invalid character entity")
+        if not isinstance(entity.get("mention_text"), str) or len(entity["mention_text"]) > 200:
+            raise GeminiAnalysisError("Invalid entity mention text")
+        if not isinstance(entity.get("canonical_name"), str) or not entity["canonical_name"].strip() or len(entity["canonical_name"]) > 200:
+            raise GeminiAnalysisError("Invalid canonical character name")
+        if not isinstance(entity.get("is_character"), bool) or not isinstance(entity.get("is_possible_speaker"), bool):
+            raise GeminiAnalysisError("Invalid character/speaker classification")
         if entity.get("gender_presentation") not in allowed_gender:
             raise GeminiAnalysisError("Invalid gender presentation value")
+        if not isinstance(entity.get("description_evidence"), str) or len(entity["description_evidence"]) > 2_000:
+            raise GeminiAnalysisError("Invalid character evidence")
+        if not isinstance(entity.get("voice_notes"), str) or len(entity["voice_notes"]) > 500:
+            raise GeminiAnalysisError("Invalid voice notes")
         confidence = entity.get("confidence")
-        if not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
             raise GeminiAnalysisError("Invalid entity confidence")
     for item in dialogue:
-        if not isinstance(item, dict) or not isinstance(item.get("quote"), str) or not item["quote"].strip():
+        if not isinstance(item, dict) or not isinstance(item.get("quote"), str) or not item["quote"].strip() or len(item["quote"]) > 5_000:
             raise GeminiAnalysisError("Invalid dialogue quote")
+        if not isinstance(item.get("speaker_name"), str) or len(item["speaker_name"]) > 200:
+            raise GeminiAnalysisError("Invalid dialogue speaker name")
+        if not isinstance(item.get("attribution_evidence"), str) or len(item["attribution_evidence"]) > 2_000:
+            raise GeminiAnalysisError("Invalid dialogue attribution evidence")
         speaker_id = item.get("matched_speaker_id", "")
-        if speaker_id and speaker_id not in known_speaker_ids:
+        if not isinstance(speaker_id, str) or (speaker_id and speaker_id not in known_speaker_ids):
             raise GeminiAnalysisError("Gemini assigned an unknown cast ID")
         confidence = item.get("confidence")
-        if not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
             raise GeminiAnalysisError("Invalid dialogue confidence")
+    if any(not isinstance(item, str) or len(item) > 200 for item in unresolved):
+        raise GeminiAnalysisError("Invalid unresolved reference")
