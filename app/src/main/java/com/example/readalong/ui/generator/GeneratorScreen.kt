@@ -412,6 +412,17 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 maxChars = 60_000,
                                             )
                                             require(textChunk.text.isNotBlank()) { "The first chapter chunk contains no readable text." }
+                                            val knownCast = JSONArray().apply {
+                                                app.generatorRepository.getCastMembers(project.id).forEach { member ->
+                                                    put(JSONObject()
+                                                        .put("speaker_id", member.id)
+                                                        .put("canonical_name", member.displayName)
+                                                        .put("identity_kind", member.identityKind)
+                                                        .put("gender_presentation", member.genderPresentation)
+                                                        .put("notes", member.notes)
+                                                        .put("voice_profile_id", member.voiceProfileId))
+                                                }
+                                            }
                                             val now = System.currentTimeMillis()
                                             val job = com.example.readalong.data.generator.GeneratorJobEntity(
                                                 id = "analysis-${UUID.randomUUID()}",
@@ -431,7 +442,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     .put("chapter_id", chapter.id)
                                                     .put("title", chapter.title)
                                                     .put("text", textChunk.text)
-                                                    .put("known_cast", JSONArray()))
+                                                    .put("known_cast", knownCast))
                                                 .put("chunk", JSONObject()
                                                     .put("chunk_index", chunkIndex)
                                                     .put("block_offset", blockOffset)
