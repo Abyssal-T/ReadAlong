@@ -170,7 +170,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             scope.launch {
                                 try {
                                     runs = app.generatorGitHubActions.recentRuns(10)
-                                    message = "GitHub connection checked."
+                                    projects.forEach { project -> app.generatorJobMonitor.sync(project.id) }
+                                    localJobs = projects.flatMap { project -> app.generatorRepository.getJobs(project.id) }
+                                    message = "GitHub connection and local job checkpoints refreshed."
                                 } catch (failure: Exception) {
                                     message = failure.message ?: "GitHub connection failed."
                                 } finally { loading = false }
