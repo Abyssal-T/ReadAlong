@@ -191,6 +191,7 @@ class ReadAlongApplication : Application() {
     val generatorDatabase by lazy { com.example.readalong.data.generator.GeneratorDatabase.get(this) }
     val generatorRepository by lazy { com.example.readalong.data.generator.GeneratorRepository(generatorDatabase) }
     val generatorAudioStore by lazy { com.example.readalong.data.generator.GeneratorAudioStore(this, generatorDatabase) }
+    val generatorM4BExportStore by lazy { com.example.readalong.data.generator.GeneratorM4BExportStore(this, generatorRepository) }
     val generatorGitHubTokenVault by lazy { com.example.readalong.data.generator.GitHubTokenVault(this) }
     val generatorGitHubActions by lazy { com.example.readalong.data.generator.GitHubActionsClient(generatorGitHubTokenVault) }
     val generatorPayloadKeyVault by lazy { com.example.readalong.data.generator.GeneratorPayloadKeyVault(this) }
