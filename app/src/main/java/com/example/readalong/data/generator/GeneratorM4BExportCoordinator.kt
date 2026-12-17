@@ -82,7 +82,7 @@ class GeneratorM4BExportCoordinator(
             job
         } catch (failure: Throwable) {
             val latest = withContext(NonCancellable) { runCatching { repository.getJob(jobId) }.getOrNull() }
-            if (latest?.status in setOf("queued", "failed")) {
+            if (latest != null && latest.status in setOf("queued", "failed")) {
                 withContext(NonCancellable) {
                     if (releaseStaged) runCatching { releaseAssetStager.cleanup(jobId) }
                     if (latest.status == "queued") {
