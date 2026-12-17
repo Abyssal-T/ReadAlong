@@ -321,7 +321,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Encrypted GitHub job transfer", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "No separate storage account is needed. The phone encrypts job data with AES-256-GCM and stages only ciphertext in a temporary GitHub branch. GitHub Actions downloads it and removes that branch when the job finishes.",
+                        "No separate storage account is needed. The phone encrypts job data and audio archives with AES-256-GCM. Small job payloads use a temporary GitHub branch; large M4B audio archives use temporary encrypted GitHub Release assets. GitHub Actions removes the temporary branch, release, and tag after processing.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
@@ -393,6 +393,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     TextButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/personal-access-tokens/new")))
                     }) { Text("Create GitHub fine-grained token") }
+                    Text(
+                        "For this repository, give the fine-grained token Actions: write and Contents: write. The token stays encrypted in Android Keystore; the AES key is stored separately as the repository secret.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     TextButton(onClick = {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Abyssal-T/ReadAlong/settings/secrets/actions")))
                     }) { Text("Open repository Actions secrets") }
