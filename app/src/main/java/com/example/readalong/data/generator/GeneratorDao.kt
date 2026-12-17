@@ -43,6 +43,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_cast WHERE projectId = :projectId ORDER BY createdAt")
     fun observeCast(projectId: String): Flow<List<GeneratorCastEntity>>
 
+    @Query("SELECT * FROM generator_voice_profiles WHERE id = :id LIMIT 1")
+    suspend fun voiceProfile(id: String): GeneratorVoiceProfileEntity?
+
     @Query("UPDATE generator_voice_profiles SET referenceAudioPath = :referencePath, referenceAudioSha256 = :referenceSha, reusablePromptPath = :promptPath, reusablePromptSha256 = :promptSha, status = :status, updatedAt = :updatedAt WHERE id = :profileId")
     suspend fun updateVoiceProfileAssets(profileId: String, referencePath: String, referenceSha: String, promptPath: String, promptSha: String, status: String, updatedAt: Long): Int
 
