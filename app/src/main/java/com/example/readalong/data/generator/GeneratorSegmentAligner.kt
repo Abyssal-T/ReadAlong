@@ -1,5 +1,6 @@
 package com.example.readalong.data.generator
 
+import android.net.Uri
 import com.example.readalong.domain.alignment.EpubAligner
 import com.example.readalong.domain.epub.EpubBlock
 import com.example.readalong.domain.transcription.TranscriptionEngine
@@ -22,21 +23,22 @@ data class GeneratorSegmentAlignmentSummary(
 class GeneratorSegmentAligner(
     private val engine: TranscriptionEngine,
     private val repository: GeneratorRepository,
+    private val audioStore: GeneratorAudioStore,
     private val aligner: EpubAligner = EpubAligner(),
 ) {
     suspend fun alignAndSave(
         segmentId: String,
-        audioUri: String,
         durationMs: Long,
         minimumCoverage: Float = 0.70f,
     ): GeneratorSegmentAlignmentSummary {
-        require(audioUri.isNotBlank()) { "Generated audio URI is required." }
         require(durationMs in 1..(24L * 60 * 60 * 1000)) { "Invalid generated audio duration." }
         require(minimumCoverage in 0f..1f)
         val segment = repository.getSegment(segmentId) ?: error("Unknown generator segment.")
-        require(segment.audioPath != null && segment.audioSha256 != null) {
-            "Generated audio must be downloaded, verified, and checkpointed before alignment."
+        require(segment.audioPath != null && segment.audioSha256 != null && audioStore.verifySegment(segmentId)) {
+            "Generated audio must be checksum-verified in local storage before alignment."
         }
+        val audioFile = audioStore.resolve(segment.audioPath)
+        val audioUri = Uri.fromFile(audioFile).toString()
         val project = repository.getProject(segment.projectId) ?: error("Unknown generator project.")
         val sourceBookId = project.sourceBookId ?: error("Project is not linked to its imported EPUB book.")
 
