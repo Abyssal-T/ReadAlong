@@ -104,6 +104,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_exports WHERE id = :id LIMIT 1")
     suspend fun export(id: String): GeneratorExportEntity?
 
+    @Query("SELECT * FROM generator_exports WHERE projectId = :projectId ORDER BY createdAt DESC")
+    suspend fun exports(projectId: String): List<GeneratorExportEntity>
+
     @Query("DELETE FROM generator_exports WHERE id = :id")
     suspend fun deleteExport(id: String): Int
 
