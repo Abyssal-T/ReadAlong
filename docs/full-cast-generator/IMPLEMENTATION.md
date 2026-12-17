@@ -5,7 +5,7 @@ This feature extends ReadAlong. It does not replace the existing player, EPUB re
 ## Locked deployment decisions
 
 - **Processing:** GitHub Actions. Work is submitted as small, independently retryable jobs. The phone controls and monitors production.
-- **Voice creation:** Qwen3-TTS VoiceDesign. Each character receives a designed voice profile. Existing-M4B voice cloning is not part of the selected workflow.
+- **Voice creation:** Qwen3-TTS VoiceDesign is the source of every character voice. For consistency across many passages, generate and save a short synthetic reference with VoiceDesign, then create a reusable Qwen Base voice prompt from that generated reference. This is voice-design-based reuse, not cloning from an existing M4B. Existing-M4B voice cloning is not part of the selected workflow.
 - **Persistent storage:** Android phone. The phone's app-private storage and Room database are authoritative for the project, cast, checkpoints, generated audio, alignments, and exports.
 - **GitHub is not permanent storage.** Workflow workspaces and artifacts are temporary transfer/execution surfaces. The app must download and verify outputs before marking work complete locally.
 
@@ -15,7 +15,7 @@ This feature extends ReadAlong. It does not replace the existing player, EPUB re
 2. Parse it incrementally and persist stable chapter/block/paragraph IDs on the phone.
 3. Ask Gemini to analyze one bounded chapter window at a time. Persist structured analysis and story memory locally.
 4. Resolve speakers against a persistent cast registry. Unnamed but potentially recurring speakers receive stable provisional IDs and deterministic provisional voice assignments. Anonymous incidental speakers use a separate neutral pool.
-5. Create/reuse a Qwen VoiceDesign profile for each cast identity. Store the complete design prompt, provider/model/version, voice reference metadata, and profile fingerprint on the phone.
+5. Create/reuse a Qwen VoiceDesign profile for each cast identity. Generate a short, neutral synthetic reference passage from the designed persona, then use Qwen Base to create a reusable prompt from that synthetic reference. Store the design prompt, reference WAV, reference transcript, model/provider versions, reusable-prompt metadata, and profile fingerprint on the phone. Reuse that voice prompt for every segment assigned to the character.
 6. Split dialogue/narration into bounded segments with exact source text and stable IDs.
 7. Dispatch each segment as an independent GitHub job. The workflow calls configured provider adapters; secrets remain in GitHub Actions secrets and are never embedded in the APK or committed.
 8. Return audio and metadata. The phone verifies checksums, atomically stores the audio, then commits the segment checkpoint in Room.
@@ -47,7 +47,7 @@ The worker validates the payload digest and schema before doing any work. Do not
 ## Provider boundaries
 
 - Gemini: chapter analysis, speaker attribution, performance directions, and compact story-memory updates.
-- Qwen3-TTS VoiceDesign: create voice profiles and synthesize each bounded speech segment.
+- Qwen3-TTS VoiceDesign: create each original character identity from a natural-language voice description. Qwen Base: reuse the synthetic VoiceDesign reference to preserve that identity across segments. No existing audiobook/M4B audio is used as the voice source.
 - Alignment: forced alignment against the exact generated audio and original text. Alignment provider is replaceable.
 - FFmpeg: chaptered M4B assembly on the workflow runner; the finished M4B is returned to the phone.
 
@@ -62,7 +62,7 @@ This commit establishes the architecture contract, a strict job-payload validato
 1. Add the Android Room entities/repositories and migration for projects, chapters, cast, voice profiles, segments, and job checkpoints.
 2. Add phone-side encrypted short-lived payload transfer and GitHub workflow dispatch/status polling.
 3. Add Gemini analysis and cast-resolution contracts.
-4. Add Qwen VoiceDesign provider adapter and voice preview.
+4. Add Qwen VoiceDesign provider adapter, synthetic reference generation, reusable Base prompt creation, and voice preview.
 5. Add resumable segment generation and local result ingestion.
 6. Add forced alignment, audio QC, and local M4B export.
 7. Add end-to-end tests using one chapter, one narrator, and two characters.
