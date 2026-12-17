@@ -47,6 +47,10 @@ The Android uploader deliberately does not assume a particular cloud vendor. A b
 
 The broker/object store is temporary transport only. The phone remains the permanent project/audio store. Configure automatic deletion/short retention on the broker side. Do not send unencrypted EPUBs or audiobook audio through this path.
 
+## M4B assembly
+
+`m4b_assembler.py` normalizes checksum-verified segment files to mono 24 kHz PCM, concatenates them in validated chapter/segment order, encodes AAC, embeds book metadata and chapter markers, then verifies the resulting M4B with FFprobe before atomically publishing it. Its integration tests use real FFmpeg and generate a small two-chapter M4B. The assembler is not yet wired into the workflow worker or the phone's export UI.
+
 ## Current worker scope
 
 Supported operation names are defined in `job_contract.py`. At this stage the worker validates payloads only. Gemini analysis, Qwen VoiceDesign/TTS inference, forced alignment, and M4B assembly are not enabled.
