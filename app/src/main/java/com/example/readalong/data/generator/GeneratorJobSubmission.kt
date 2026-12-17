@@ -49,7 +49,14 @@ class GeneratorJobSubmission(
         job: GeneratorJobEntity,
         plaintextPayloadJson: String,
         target: GeneratorUploadTarget,
-    ): GeneratorSubmissionResult = submitInternal(job, plaintextPayloadJson) { target }
+    ): GeneratorSubmissionResult = submitInternal(job, plaintextPayloadJson) { encrypted ->
+        uploader.upload(
+            encryptedPayload = encrypted,
+            uploadUrl = target.uploadUrl,
+            downloadUrl = target.downloadUrl,
+            expiresAtEpochSeconds = target.expiresAtEpochSeconds,
+        )
+    }
 
     private suspend fun submitInternal(
         job: GeneratorJobEntity,
