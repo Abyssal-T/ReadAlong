@@ -82,16 +82,27 @@ def assemble_m4b(
     ordered = sorted(segments, key=lambda item: (int(item["chapter_ordinal"]), int(item["segment_ordinal"])))
     chapter_ids: list[str] = []
     grouped: dict[str, list[dict[str, Any]]] = {}
+    chapter_ordinals: dict[str, int] = {}
     for item in ordered:
         chapter_id = str(item.get("chapter_id", ""))
         chapter_title = str(item.get("chapter_title", "")).strip()
-        if not chapter_id or not chapter_title:
-            raise M4BAssemblyError("Every segment must identify its chapter and chapter title.")
+        chapter_ordinal = int(item.get("chapter_ordinal", -1))
+        if not chapter_id or not chapter_title or chapter_ordinal < 0:
+            raise M4BAssemblyError("Every segment must identify its chapter, chapter ordinal, and title.")
+        if chapter_id in chapter_ordinals and chapter_ordinals[chapter_id] != chapter_ordinal:
+            raise M4BAssemblyError(f"Chapter {chapter_id} has inconsistent chapter ordinals.")
+        chapter_ordinals[chapter_id] = chapter_ordinal
         grouped.setdefault(chapter_id, []).append(item)
         if chapter_id not in chapter_ids:
             chapter_ids.append(chapter_id)
 
+    ordered_chapter_ordinals = [chapter_ordinals[chapter_id] for chapter_id in chapter_ids]
+    if ordered_chapter_ordinals != list(range(len(chapter_ids))):
+        raise M4BAssemblyError("Chapter ordinals must be unique, ordered, and contiguous from zero.")
     for chapter_id, items in grouped.items():
+        titles = {str(item.get("chapter_title", "")).strip() for item in items}
+        if len(titles) != 1:
+            raise M4BAssemblyError(f"Chapter {chapter_id} has inconsistent titles.")
         ordinals = [int(item["segment_ordinal"]) for item in items]
         if ordinals != list(range(len(ordinals))):
             raise M4BAssemblyError(f"Chapter {chapter_id} has missing or duplicate segment ordinals.")
