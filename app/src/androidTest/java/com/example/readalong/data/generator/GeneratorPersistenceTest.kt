@@ -10,6 +10,9 @@ import com.example.readalong.domain.model.TranscriptWord
 import com.example.readalong.domain.transcription.TranscriptionEngine
 import com.example.readalong.domain.transcription.TranscriptionInput
 import kotlinx.coroutines.flow.flowOf
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import android.content.Context
@@ -185,6 +188,61 @@ class GeneratorPersistenceTest {
 
 
 
+
+
+    @Test fun temporaryGeminiArtifactIsSavedIntoLocalChapterRecord() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "artifact-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Artifact test", "9".repeat(64), "/private/artifact.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 1)
+        val now = System.currentTimeMillis()
+        val job = GeneratorJobEntity(
+            id = "analysis-job-${UUID.randomUUID()}",
+            projectId = projectId,
+            segmentId = null,
+            operation = "analyze-chapter",
+            idempotencyKey = "analysis-artifact-key",
+            createdAt = now,
+            updatedAt = now,
+        )
+        repository.enqueueJob(job)
+        repository.recordJobResult(job.id, "succeeded", remoteRunId = 9876L)
+        val resultJson = """{"chapter_id":"${chapter.id}","entities":[{"canonical_name":"Mira"}],"dialogue":[{"quote":"Hello."}],"unresolved_references":[]}"""
+        val zipBytes = ByteArrayOutputStream().also { buffer ->
+            ZipOutputStream(buffer).use { zip ->
+                zip.putNextEntry(ZipEntry("generator-result.json"))
+                zip.write(resultJson.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        val artifacts = object : GeneratorArtifactSource {
+            override suspend fun listArtifacts(runId: Long) = listOf(
+                GeneratorArtifact(
+                    id = 123L,
+                    name = "generator-result-${job.id}",
+                    sizeBytes = zipBytes.size.toLong(),
+                    expired = false,
+                    expiresAt = "2026-12-24T00:00:00Z",
+                )
+            )
+            override suspend fun downloadArtifactZip(artifactId: Long) = zipBytes
+        }
+        val runs = object : GeneratorWorkflowRunSource {
+            override suspend fun recentRuns(limit: Int) = emptyList<GeneratorWorkflowRun>()
+        }
+
+        val downloaded = GeneratorJobMonitor(repository, runs, artifacts).downloadChapterAnalysis(job.id)
+        val savedChapter = repository.getChapter(chapter.id)!!
+        assertTrue(downloaded.chapterId == chapter.id)
+        assertTrue(downloaded.entityCount == 1 && downloaded.dialogueCount == 1)
+        assertTrue(savedChapter.status == "analyzed")
+        assertTrue(savedChapter.analysisJson == resultJson)
+    }
 
     @Test fun generatedAudioAlignmentUsesRealWordTimesAndPersistsThem() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
