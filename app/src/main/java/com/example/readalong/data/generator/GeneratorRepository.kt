@@ -25,6 +25,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         title: String,
         sourceFingerprint: String,
         sourceEpubPath: String,
+        sourceBookId: String? = null,
+        sourceEditionId: String? = null,
     ): GeneratorProjectEntity = database.withTransaction {
         require(id.isNotBlank() && title.isNotBlank())
         require(sourceFingerprint.matches(Regex("[a-fA-F0-9]{64}"))) { "EPUB fingerprint must be SHA-256" }
@@ -33,11 +35,19 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             require(existing.sourceFingerprint.equals(sourceFingerprint, ignoreCase = true)) {
                 "Project ID already belongs to a different EPUB"
             }
-            if (existing.sourceEpubPath != sourceEpubPath) {
+            if (existing.sourceEpubPath != sourceEpubPath ||
+                existing.sourceBookId != sourceBookId ||
+                existing.sourceEditionId != sourceEditionId
+            ) {
                 val now = System.currentTimeMillis()
-                dao.updateProjectSourcePath(id, sourceEpubPath, now)
-                event(id, "source_path_refreshed", "Updated the local EPUB file location without resetting project progress.")
-                return@withTransaction existing.copy(sourceEpubPath = sourceEpubPath, updatedAt = now)
+                dao.updateProjectSource(id, sourceEpubPath, sourceBookId, sourceEditionId, now)
+                event(id, "source_path_refreshed", "Updated the local EPUB reference without resetting project progress.")
+                return@withTransaction existing.copy(
+                    sourceEpubPath = sourceEpubPath,
+                    sourceBookId = sourceBookId,
+                    sourceEditionId = sourceEditionId,
+                    updatedAt = now,
+                )
             }
             return@withTransaction existing
         }
@@ -47,6 +57,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             title = title.trim(),
             sourceFingerprint = sourceFingerprint.lowercase(),
             sourceEpubPath = sourceEpubPath,
+            sourceBookId = sourceBookId,
+            sourceEditionId = sourceEditionId,
             createdAt = now,
             updatedAt = now,
         ).also {
