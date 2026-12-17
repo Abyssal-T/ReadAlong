@@ -1,5 +1,5 @@
 const DEFAULT_MAX_BYTES = 3 * 1024 * 1024;
-const DEFAULT_TTL_SECONDS = 3600;
+const DEFAULT_TTL_SECONDS = 21600;
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const OPERATIONS = new Set([
   "validate-project", "analyze-chapter", "design-voice",
