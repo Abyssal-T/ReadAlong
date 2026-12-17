@@ -366,6 +366,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
         }
 
         val aligner = EpubAligner()
+        val alignmentJob = coroutineContext[Job]
         var blockOffset = 0
         while (true) {
             coroutineContext.ensureActive()
@@ -402,7 +403,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                             scanEnd++
                         }
                         val candidate = aligner.align(epubBlocks, segments.subList(scanStart, scanEnd)) {
-                            coroutineContext.ensureActive()
+                            alignmentJob?.ensureActive()
                         }
                         if (candidate.matchedSegments > 0) {
                             selected = candidate
