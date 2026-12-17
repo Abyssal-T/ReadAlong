@@ -175,7 +175,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
                                     message = "Qwen Speech model downloaded and SHA-256 verified on this phone."
                                 } catch (failure: Exception) {
-                                    message = failure.message ?: "Could not download Qwen Base."
+                                    message = failure.message ?: "Could not download Qwen CustomVoice."
                                 } finally {
                                     loading = false
                                     qwenProgress = null
