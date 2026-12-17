@@ -65,8 +65,14 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
     var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
     var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
+    var qwenBaseReady by remember { mutableStateOf(false) }
+    var qwenVoiceDesignReady by remember { mutableStateOf(false) }
+    var qwenProgress by remember { mutableStateOf<String?>(null) }
+    var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     LaunchedEffect(Unit) {
+        qwenBaseReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isBaseModelReady() }
+        qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
         payloadKeySaved = app.generatorPayloadKeyVault.read() != null
@@ -140,6 +146,67 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 "Projects, cast identities, voice profiles, checkpoints, and generated audio are stored locally. GitHub Actions will run the production jobs; its temporary workspace is not your permanent storage.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("On-device Qwen speech", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Speech can run locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. Download the 0.6B Base model (~884 MB) for character speech and the 1.7B VoiceDesign model (~1.4 GB) to create original synthetic character voices. Both share the tokenizer.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text("Base model: ${if (qwenBaseReady) "verified and ready" else "not downloaded"} · VoiceDesign: ${if (qwenVoiceDesignReady) "verified and ready" else "not downloaded"}", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !loading && !qwenBaseReady, onClick = {
+                            loading = true
+                            qwenProgress = "Preparing Base model download…"
+                            scope.launch {
+                                try {
+                                    app.generatorQwenSpeechGenerator.downloadBaseModel { progress ->
+                                        scope.launch {
+                                            val total = progress.totalBytes?.let { " / ${it / (1024 * 1024)} MB" }.orEmpty()
+                                            qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB$total"
+                                        }
+                                    }
+                                    qwenBaseReady = app.generatorQwenSpeechGenerator.isBaseModelReady()
+                                    message = "Qwen Base model downloaded and SHA-256 verified on this phone."
+                                } catch (failure: Exception) {
+                                    message = failure.message ?: "Could not download Qwen Base."
+                                } finally {
+                                    loading = false
+                                    qwenProgress = null
+                                }
+                            }
+                        }) { Text(if (qwenBaseReady) "Base ready" else "Download Base") }
+                        Button(enabled = !loading && !qwenVoiceDesignReady, onClick = {
+                            loading = true
+                            qwenProgress = "Preparing VoiceDesign download…"
+                            scope.launch {
+                                try {
+                                    app.generatorQwenSpeechGenerator.downloadVoiceDesignModel { progress ->
+                                        scope.launch {
+                                            val total = progress.totalBytes?.let { " / ${it / (1024 * 1024)} MB" }.orEmpty()
+                                            qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB$total"
+                                        }
+                                    }
+                                    qwenVoiceDesignReady = app.generatorQwenSpeechGenerator.isVoiceDesignModelReady()
+                                    message = "Qwen VoiceDesign model downloaded and SHA-256 verified on this phone."
+                                } catch (failure: Exception) {
+                                    message = failure.message ?: "Could not download Qwen VoiceDesign."
+                                } finally {
+                                    loading = false
+                                    qwenProgress = null
+                                }
+                            }
+                        }) { Text(if (qwenVoiceDesignReady) "VoiceDesign ready" else "Download VoiceDesign") }
+                    }
+                    qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    Text(
+                        "Model files stay in private phone storage. The first download is large; interrupted downloads resume, and each completed file is checksum-verified before use.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -358,10 +425,64 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             Text(project.title, style = MaterialTheme.typography.titleSmall)
                             Text("Project ${project.id.take(18)}… · ${project.status}", style = MaterialTheme.typography.bodySmall)
                             castByProject[project.id].orEmpty().take(20).forEach { castMember ->
-                                Text(
-                                    "Cast: ${castMember.displayName} · ${castMember.genderPresentation} · ${if (castMember.voiceProfileId == null) "voice pending" else "voice ready"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Cast: ${castMember.displayName} · ${castMember.genderPresentation} · ${if (castMember.voiceProfileId == null) "voice pending" else "voice ready"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    val defaultVoicePrompt = when (castMember.genderPresentation) {
+                                        "feminine" -> "A natural adult feminine voice, expressive but restrained, clear diction, warm mid-range tone."
+                                        "masculine" -> "A natural adult masculine voice, expressive but restrained, clear diction, warm mid-range tone."
+                                        "androgynous" -> "A natural androgynous adult voice, expressive but restrained, clear diction, balanced mid-range tone."
+                                        else -> "A natural adult neutral voice, expressive but restrained, clear diction, warm balanced tone."
+                                    }
+                                    OutlinedTextField(
+                                        value = voicePromptByCast[castMember.id] ?: defaultVoicePrompt,
+                                        onValueChange = { value -> voicePromptByCast = voicePromptByCast + (castMember.id to value) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Voice design · ${castMember.displayName}") },
+                                    )
+                                    OutlinedButton(
+                                        enabled = qwenVoiceDesignReady && !loading,
+                                        onClick = {
+                                            loading = true
+                                            qwenProgress = "Designing voice for ${castMember.displayName}…"
+                                            scope.launch {
+                                                try {
+                                                    val prompt = voicePromptByCast[castMember.id] ?: defaultVoicePrompt
+                                                    app.generatorQwenSpeechGenerator.createDesignedVoice(
+                                                        projectId = project.id,
+                                                        castMemberId = castMember.id,
+                                                        designPrompt = prompt,
+                                                        onProgress = { progress ->
+                                                            scope.launch { qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB" }
+                                                        },
+                                                    )
+                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                    message = "Created and saved an original synthetic voice for ${castMember.displayName}."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not create the character voice."
+                                                } finally {
+                                                    loading = false
+                                                    qwenProgress = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text(if (castMember.voiceProfileId == null) "Create synthetic voice" else "Regenerate synthetic voice") }
+                                }
+                            }
+                            if (castByProject[project.id].orEmpty().none { it.displayName.equals("Narrator", ignoreCase = true) }) {
+                                OutlinedButton(enabled = !loading, onClick = {
+                                    scope.launch {
+                                        try {
+                                            app.generatorRepository.ensureProvisionalCastMember(project.id, "Narrator", "Narration voice for the audiobook.")
+                                            castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                            message = "Added a narrator voice slot."
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not add narrator."
+                                        }
+                                    }
+                                }) { Text("Add narrator") }
                             }
                             Button(
                                 enabled = tokenSaved && payloadKeySaved && brokerSaved && !loading,
@@ -509,7 +630,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             if (loading) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
             Text(
-                "Chapter analysis can run through Gemini after a short-lived transfer broker and the GEMINI_API_KEY repository secret are configured. Qwen3-TTS speech generation still needs a CUDA GPU worker and result transfer. The current EPUB import path also retains ReadAlong's existing 128 MiB archive and 48 MiB extracted-text limits.",
+                "Qwen voice design and Base speech synthesis now have an on-device CPU path. The production worker still needs segment planning, automated speech generation orchestration, word alignment, and M4B export integration. Gemini chapter analysis still needs the short-lived transfer broker and GEMINI_API_KEY secret. The legacy EPUB importer still has its 128 MiB archive and 48 MiB extracted-text limits.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
