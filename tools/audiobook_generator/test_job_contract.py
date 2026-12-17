@@ -55,6 +55,37 @@ class JobContractTests(unittest.TestCase):
                 load_payload(path, hashlib.sha256(raw).hexdigest(),
                              "book-1", "job-1", "validate-project")
 
+    def test_analyze_chapter_accepts_bounded_excerpt_and_known_cast(self):
+        from job_contract import validate_payload
+        payload = {
+            "schema_version": 1,
+            "project_id": "book-1",
+            "job_id": "job-1",
+            "operation": "analyze-chapter",
+            "chapter": {
+                "chapter_id": "chapter-1",
+                "title": "First Chapter",
+                "text": "A short chapter excerpt.",
+                "known_cast": [{"speaker_id": "cast-narrator", "canonical_name": "Narrator"}],
+            },
+        }
+        self.assertEqual(
+            validate_payload(payload, "book-1", "job-1", "analyze-chapter")["chapter"]["chapter_id"],
+            "chapter-1",
+        )
+
+    def test_analyze_chapter_rejects_oversized_excerpt(self):
+        from job_contract import validate_payload
+        payload = {
+            "schema_version": 1,
+            "project_id": "book-1",
+            "job_id": "job-1",
+            "operation": "analyze-chapter",
+            "chapter": {"chapter_id": "chapter-1", "title": "Chapter", "text": "x" * 60_001},
+        }
+        with self.assertRaises(JobContractError):
+            validate_payload(payload, "book-1", "job-1", "analyze-chapter")
+
     def test_generate_segment_requires_voice_and_text(self):
         payload = {"schema_version": 1, "project_id": "book-1",
                    "job_id": "job-1", "operation": "generate-segment",
