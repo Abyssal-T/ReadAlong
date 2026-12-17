@@ -323,8 +323,12 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(profile.status == "ready" && profile.referenceAudioPath != null && profile.referenceAudioSha256 != null) {
             "Voice profile reference audio must be fully stored before assignment."
         }
-        check(dao.assignVoiceProfile(castMemberId, profileId, System.currentTimeMillis()) == 1)
-        event(castMember.projectId, "voice_profile_assigned", "Assigned a reusable voice profile to ${castMember.displayName}.", profileId)
+        val now = System.currentTimeMillis()
+        if (castMember.voiceProfileId != profileId) {
+            dao.invalidateSegmentsForVoiceChange(castMemberId, profileId, now)
+        }
+        check(dao.assignVoiceProfile(castMemberId, profileId, now) == 1)
+        event(castMember.projectId, "voice_profile_assigned", "Assigned a voice profile to ${castMember.displayName}; prior audio and timings for this character were invalidated only when the voice changed.", profileId)
     }
 
     suspend fun commitVoiceProfileReferenceOnly(
