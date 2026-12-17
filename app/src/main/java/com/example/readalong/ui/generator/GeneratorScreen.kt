@@ -55,6 +55,30 @@ import java.util.UUID
 fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val saveM4bLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mp4")) { uri ->
+        val selected = pendingExport
+        if (uri != null && selected != null) {
+            scope.launch {
+                try {
+                    val source = app.generatorM4BExportStore.resolve(selected)
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open the selected destination.")
+                        output.use { destination ->
+                            FileInputStream(source).use { input -> input.copyTo(destination) }
+                        }
+                    }
+                    message = "Saved " + (selected.bytes / (1024L * 1024L)) + " MB M4B to the selected folder."
+                } catch (failure: Exception) {
+                    message = failure.message ?: "Could not save the M4B file."
+                } finally {
+                    pendingExport = null
+                }
+            }
+        } else {
+            pendingExport = null
+        }
+    }
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
     val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
     var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
