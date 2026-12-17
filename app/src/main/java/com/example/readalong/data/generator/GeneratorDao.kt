@@ -1,0 +1,48 @@
+package com.example.readalong.data.generator
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface GeneratorDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putProject(value: GeneratorProjectEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChapter(value: GeneratorChapterEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCastMember(value: GeneratorCastEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putVoiceProfile(value: GeneratorVoiceProfileEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSegment(value: GeneratorSegmentEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJob(value: GeneratorJobEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun appendEvent(value: GeneratorEventEntity)
+
+    @Query("SELECT * FROM generator_projects ORDER BY updatedAt DESC")
+    fun observeProjects(): Flow<List<GeneratorProjectEntity>>
+
+    @Query("SELECT * FROM generator_projects WHERE id = :id LIMIT 1")
+    suspend fun project(id: String): GeneratorProjectEntity?
+
+    @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal")
+    fun observeChapters(projectId: String): Flow<List<GeneratorChapterEntity>>
+
+    @Query("SELECT * FROM generator_cast WHERE projectId = :projectId ORDER BY createdAt")
+    fun observeCast(projectId: String): Flow<List<GeneratorCastEntity>>
+
+    @Query("SELECT * FROM generator_voice_profiles WHERE projectId = :projectId ORDER BY createdAt")
+    fun observeVoiceProfiles(projectId: String): Flow<List<GeneratorVoiceProfileEntity>>
+
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal")
+    fun observeSegments(projectId: String): Flow<List<GeneratorSegmentEntity>>
+
+    @Query("SELECT * FROM generator_segments WHERE id = :id LIMIT 1")
+    suspend fun segment(id: String): GeneratorSegmentEntity?
+
+    @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId ORDER BY createdAt")
+    fun observeJobs(projectId: String): Flow<List<GeneratorJobEntity>>
+
+    @Query("UPDATE generator_segments SET audioPath = :path, audioSha256 = :sha256, status = 'audio_ready', updatedAt = :updatedAt WHERE id = :segmentId")
+    suspend fun markSegmentAudioReady(segmentId: String, path: String, sha256: String, updatedAt: Long): Int
+
+    @Query("UPDATE generator_jobs SET status = :status, remoteRunId = :runId, lastError = :error, updatedAt = :updatedAt WHERE id = :jobId")
+    suspend fun updateJob(jobId: String, status: String, runId: Long?, error: String?, updatedAt: Long): Int
+}
