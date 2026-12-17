@@ -9,13 +9,25 @@ from job_contract import JobContractError, load_payload, validate_dispatch
 
 class JobContractTests(unittest.TestCase):
     def test_dispatch_accepts_valid_metadata(self):
-        validate_dispatch("book-1", "job-1", "generate-segment",
-                          "https://transfer.example/jobs/abc", "a" * 64)
+        branch = "generator-payload-" + hashlib.sha256(b"job-1").hexdigest()[:20]
+        url = f"https://raw.githubusercontent.com/Abyssal-T/ReadAlong/{branch}/.generator-payloads/payload.enc"
+        validate_dispatch("book-1", "job-1", "generate-segment", url, "a" * 64)
 
     def test_dispatch_rejects_non_https_url(self):
         with self.assertRaises(JobContractError):
             validate_dispatch("book-1", "job-1", "generate-segment",
                               "http://example.com/job", "a" * 64)
+
+    def test_dispatch_rejects_external_https_host(self):
+        with self.assertRaises(JobContractError):
+            validate_dispatch("book-1", "job-1", "generate-segment",
+                              "https://attacker.example/payload", "a" * 64)
+
+    def test_dispatch_rejects_another_jobs_mailbox(self):
+        other_branch = "generator-payload-" + hashlib.sha256(b"another-job").hexdigest()[:20]
+        url = f"https://raw.githubusercontent.com/Abyssal-T/ReadAlong/{other_branch}/.generator-payloads/payload.enc"
+        with self.assertRaises(JobContractError):
+            validate_dispatch("book-1", "job-1", "generate-segment", url, "a" * 64)
 
     def test_dispatch_rejects_unknown_operation(self):
         with self.assertRaises(JobContractError):
