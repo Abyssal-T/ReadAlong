@@ -82,7 +82,7 @@ The Android app now includes a CPU-only Qwen3-TTS native runtime. It downloads c
 
 The M4B export path is now connected end to end in code: the phone verifies every generated segment, streams them into an AES-256-GCM encrypted ZIP, splits it into temporary GitHub Release assets, and dispatches an `assemble-m4b` job. The worker validates the release manifest, downloads and verifies every encrypted chunk, decrypts the archive, verifies each segment, assembles a chaptered AAC M4B with FFmpeg, and returns a seven-day artifact. The phone streams the artifact download, verifies its size/checksum/chapter count, stores it in app-private storage, and can copy it to Downloads through Android's document picker. Temporary payload branches, release assets, and tags are removed by a cleanup job. The user only needs Android, a GitHub token with Actions/Contents write permissions, the AES key secret, and a Gemini API key for AI chapter analysis.
 
-Large chapter text is read lazily after import, but the legacy EPUB import parser still has archive/text-size limits and is not yet a fully streaming importer. The generated word alignments are persisted in the generator database; integrating them directly into the main ReadAlong playback timeline remains to be verified. The latest M4B and UI changes are awaiting CI and real-device testing.
+The reader now imports EPUBs incrementally: the archive is parsed one spine document at a time, paragraphs are committed to Room in bounded batches, and the previous edition stays readable until the replacement is fully published. The reader continues to load only paged paragraphs on demand. The import ceiling is 512 MiB for the EPUB archive, with 512 MiB of expanded text processing, a per-entry 8 MiB bound, and a one-million-paragraph ceiling to keep memory bounded. Failed/cancelled imports clean up their staged rows and files. The large-EPUB branch's chunked alignment, OOM backoff, manual-sync preservation, and exact word-timing highlight have also been ported. Word highlighting uses actual saved acoustic word timestamps; unmatched words remain unhighlighted.
 
 ## Next slices
 
@@ -90,5 +90,5 @@ Large chapter text is read lazily after import, but the legacy EPUB import parse
 2. Run a real-device test on the target Android phone: download the Qwen models, design the narrator and character voices, synthesize a short chapter, and measure CPU speed, memory use, heat, and battery.
 3. Exercise the full-book flow across multiple chapters, including continuing Gemini analysis, voice assignment, resumable speech generation, and real word alignment.
 4. Verify M4B export with a multi-chapter book over GitHub Releases, artifact download, local storage, and Save to Downloads.
-5. Replace the remaining legacy EPUB import archive/text-size limits with a streaming importer.
+5. Validate the 512 MiB streaming EPUB import on real large books and tune safe limits from device testing.
 6. Integrate the generator's saved word timestamps with the main ReadAlong playback timeline and run an end-to-end read-along test.
