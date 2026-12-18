@@ -43,7 +43,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                     while (true) {
                         coroutineContext.ensureActive()
                         val n = input.read(buffer); if (n < 0) break
-                        count += n; require(count <= 128L * 1024 * 1024) { "This EPUB is too large (limit 128 MB)." }; output.write(buffer, 0, n)
+                        count += n; require(count <= 512L * 1024 * 1024) { "This EPUB is too large (limit 512 MB)." }; output.write(buffer, 0, n)
                     }
                 }
             }
