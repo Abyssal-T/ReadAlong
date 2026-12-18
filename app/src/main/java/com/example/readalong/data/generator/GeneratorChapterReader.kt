@@ -40,6 +40,7 @@ class GeneratorChapterReader(
         val bookId = project.sourceBookId ?: error("Project is not linked to an imported EPUB.")
         val editionId = project.sourceEditionId ?: error("Project is missing its imported EPUB edition.")
         val blockCount = chapter.sourceEnd - chapter.sourceStart
+        require(blockOffset <= blockCount) { "Block continuation offset is outside the chapter." }
         var nextBlock = blockOffset
         var nextChar = charOffset
         val output = StringBuilder(minOf(maxChars, 8_192))
