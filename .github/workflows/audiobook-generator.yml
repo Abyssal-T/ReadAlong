@@ -257,10 +257,11 @@ jobs:
       - name: Run generator and large EPUB persistence tests on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          # The bundled Whisper/Needle native library is arm64-only; test on a matching ARM64 image.
+          api-level: 30
           target: google_apis
-          arch: x86_64
-          profile: pixel_6
+          arch: arm64-v8a
+          profile: pixel_4
           cores: 4
           ram-size: 4096M
           disable-animations: true
