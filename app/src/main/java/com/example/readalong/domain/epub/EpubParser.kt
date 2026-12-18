@@ -24,7 +24,7 @@ class EpubParser {
         checkpoint: () -> Unit = {},
         onBatch: suspend (List<EpubBlock>) -> Unit
     ): ParsedEpubMetadata {
-        require(file.length() <= 128L * 1024 * 1024) { "This EPUB is too large (limit 128 MB)." }
+        require(file.length() <= 512L * 1024 * 1024) { "This EPUB is too large (limit 512 MB)." }
         return ZipFile(file).use { zip ->
             val entries = zip.entries().asSequence().toList()
             require(entries.size <= 10_000) { "This EPUB has too many files." }
