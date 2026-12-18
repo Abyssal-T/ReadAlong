@@ -13,6 +13,8 @@ import com.example.readalong.data.processing.*
 import com.example.readalong.data.reading.toEntity
 import com.example.readalong.data.reading.TranscriptRepository
 import com.example.readalong.data.transcription.SpeechModelStore
+import com.example.readalong.domain.model.TranscriptSegment
+import com.example.readalong.domain.model.TranscriptWord
 import com.example.readalong.ui.reading.ReadingViewModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -31,6 +33,20 @@ class ImportedEpubTest {
             "package.opf" to """<package><metadata><title>Original matching edition</title></metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>""",
             "chapter.xhtml" to """<html><body><h1>At the river</h1><p>$first</p><p>♪ ♫ ♬</p><p><em>$second</em></p></body></html>""")
         ZipOutputStream(file.outputStream()).use { z -> entries.forEach { (name, text) -> z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray()); z.closeEntry() } }
+        return file
+    }
+    private fun largeEpub(app: ReadAlongApplication, paragraphs: List<String>): File {
+        val file = File(app.cacheDir, "large-alignment-${System.nanoTime()}.epub")
+        val packageText = """<package><metadata><title>Large word-sync fixture</title></metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="chapter"/></spine></package>"""
+        val chapter = "<html><body>" + paragraphs.joinToString("") { "<p>$it</p>" } + "</body></html>"
+        val entries = linkedMapOf(
+            "mimetype" to "application/epub+zip",
+            "META-INF/container.xml" to """<container><rootfile full-path="package.opf"/></container>""",
+            "package.opf" to packageText,
+            "chapter.xhtml" to chapter)
+        ZipOutputStream(file.outputStream()).use { zip ->
+            entries.forEach { (name, text) -> zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() }
+        }
         return file
     }
     private suspend fun book(db: ReadAlongDatabase): String {
@@ -92,6 +108,12 @@ class ImportedEpubTest {
             val expected = words[first.split(' ').size].startMs
             assertEquals(expected, row.startMs)
             assertEquals(first.length + 1, row.toReadingSegment().anchors.single().sourceStart)
+            val spokenSource = db.readingDao().segment("split")!!.toSegment()
+            val gardenWord = com.example.readalong.domain.reading.timedParagraphWords(
+                row.toReadingSegment(), mapOf("split" to spokenSource)).single { (range, _) ->
+                row.text.substring(range.first, range.last + 1) == "garden"
+            }
+            assertEquals(words[text.split(' ').indexOf("garden")].startMs, gardenWord.second.startMs)
             assertEquals(row.ordinal, db.importedEpubDao().indexAt(id, expected + 100))
             db.bookDao().putMetadata(LibraryMetadataEntity("epub_alignment_version:$id", "${edition.editionId}:2"))
             db.importedEpubDao().putBlocks(listOf(row.copy(startMs = 1000)))
@@ -100,6 +122,51 @@ class ImportedEpubTest {
             assertEquals(1L, db.readingDao().findVersion(id)!!.transcriptRevision)
             assertEquals(42_123L, db.bookDao().progress(id)!!.audioPositionMs)
         } finally { file.delete(); db.close() }
+    }
+
+    @Test fun largeEpubAlignsAcrossDatabasePagesAndKeepsWordByWordAudioTiming() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
+        val db = Room.inMemoryDatabaseBuilder(app, ReadAlongDatabase::class.java).build()
+        val id = book(db)
+        val paragraphs = (0 until 700).map { chapter ->
+            (0 until 100).joinToString(" ") { word -> "chapter${chapter}word$word" }
+        }
+        val file = largeEpub(app, paragraphs)
+        try {
+            db.readingDao().clearTranscript(id)
+            val segments = paragraphs.mapIndexed { index, text ->
+                val start = 1_000L + index * 3_000L
+                val words = text.split(' ').mapIndexed { wordIndex, word ->
+                    TranscriptWord(word, start + wordIndex * 20L, start + wordIndex * 20L + 15L)
+                }
+                TranscriptSegment("large-$index", id, "$id-file", start, start + 2_500L, text, words = words)
+            }
+            db.readingDao().putSegments(segments.map { it.toEntity() })
+            db.readingDao().putVersion(db.readingDao().findVersion(id)!!.copy(transcriptRevision = 2))
+            db.bookDao().findBook(id)?.let { db.bookDao().upsertBooks(listOf(it.copy(durationMs = 2_200_000L))) }
+            db.mediaDao().audioFiles(id).firstOrNull()?.let { db.mediaDao().putAudio(listOf(it.copy(durationMs = 2_200_000L))) }
+
+            val repository = ImportedEpubRepository(app, db)
+            repository.import(id, Uri.fromFile(file))
+            assertTrue(repository.align(id))
+            val edition = db.importedEpubDao().find(id)!!
+            assertEquals("ALIGNED", edition.state)
+            val blocks = db.importedEpubDao().blocks(id, edition.editionId)
+            assertEquals(700, blocks.size)
+            assertTrue("Every chapter paragraph should receive audio timing", blocks.all { it.startMs >= 0 })
+            val last = blocks.last()
+            val source = segments.last()
+            val expected = source.words[42]
+            val timed = com.example.readalong.domain.reading.timedParagraphWords(
+                last.toReadingSegment(), mapOf(source.id to source)).single { (range, _) ->
+                last.text.substring(range.first, range.last + 1) == expected.word
+            }
+            assertEquals(expected.startMs, timed.second.startMs)
+        } finally {
+            db.importedEpubDao().all().forEach { ImportedEpubRepository(app, db).remove(it.bookId) }
+            db.close()
+            file.delete()
+        }
     }
 
     @Test fun manualSyncOverridesAutomaticSurvivesRealignmentAndResetsWithoutChangingSources() = runBlocking {
