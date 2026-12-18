@@ -11,6 +11,7 @@ import com.example.readalong.data.local.*
 import com.example.readalong.data.preferences.ReaderPreferencesStore
 import com.example.readalong.data.processing.*
 import com.example.readalong.data.reading.toEntity
+import com.example.readalong.data.reading.toSegment
 import com.example.readalong.data.reading.TranscriptRepository
 import com.example.readalong.data.transcription.SpeechModelStore
 import com.example.readalong.domain.model.TranscriptSegment
