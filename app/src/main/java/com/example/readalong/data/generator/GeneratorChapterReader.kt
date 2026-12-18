@@ -42,19 +42,19 @@ class GeneratorChapterReader(
         val blockCount = chapter.sourceEnd - chapter.sourceStart
         var nextBlock = blockOffset
         var nextChar = charOffset
-        var blocksRead = 0
         val output = StringBuilder(minOf(maxChars, 8_192))
-        while (nextBlock < blockCount && output.length < maxChars && blocksRead < maxBlocks) {
-            val absoluteOffset = chapter.sourceStart + nextBlock
-            val block = libraryDatabase.importedEpubDao()
-                .blockPage(bookId, editionId, 1, absoluteOffset)
-                .firstOrNull() ?: error("Missing imported EPUB block at ordinal $absoluteOffset.")
+        val page = libraryDatabase.importedEpubDao()
+            .blockPage(bookId, editionId, minOf(maxBlocks, blockCount - blockOffset), chapter.sourceStart + blockOffset)
+        require(page.isNotEmpty() || blockOffset >= blockCount) {
+            "Missing imported EPUB block at ordinal ${chapter.sourceStart + blockOffset}."
+        }
+        for (block in page) {
+            if (output.length >= maxChars) break
             require(nextChar <= block.text.length) { "Text continuation offset is outside the source block." }
             val remaining = maxChars - output.length
             val available = block.text.length - nextChar
             val take = minOf(available, remaining)
             if (take > 0) output.append(block.text, nextChar, nextChar + take)
-            blocksRead++
             if (take < available) {
                 nextChar += take
                 break
