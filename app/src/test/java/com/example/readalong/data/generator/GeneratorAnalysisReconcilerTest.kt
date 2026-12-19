@@ -1,6 +1,7 @@
 package com.example.readalong.data.generator
 
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -65,6 +66,16 @@ class GeneratorAnalysisReconcilerTest {
         }.toSet()
         assertTrue(types.contains("entity_confidence_conflict"))
         assertTrue(types.contains("dialogue_confidence_conflict"))
+    }
+
+    @Test fun discrepancyIdsRemainStableAcrossRetries() {
+        val cloud = """{"chapter_id":"chapter-1","dialogue":[{"quote":"Stop!","speaker_name":"Kai"}]}"""
+        val local = """{"chapter_id":"chapter-1","dialogue":[{"quote":"Stop!","speaker_name":"Mira"}]}"""
+        val first = GeneratorAnalysisReconciler.compare(cloud, local)
+        val second = GeneratorAnalysisReconciler.compare(cloud, local)
+        val firstId = first.getJSONArray("discrepancies").getJSONObject(0).getString("id")
+        val secondId = second.getJSONArray("discrepancies").getJSONObject(0).getString("id")
+        assertEquals(firstId, secondId)
     }
 
     @Test fun resultsForDifferentChaptersAreRejected() {
