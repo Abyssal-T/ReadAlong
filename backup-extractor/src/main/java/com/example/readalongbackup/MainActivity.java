@@ -207,10 +207,10 @@ public final class MainActivity extends Activity {
                 boolean zero = true;
                 for (byte b : header) if (b != 0) { zero = false; break; }
                 if (zero) break;
-                String name = new String(header, 0, 100, StandardCharsets.UTF_8).replace("\\0", "").trim();
-                String prefix = new String(header, 345, 155, StandardCharsets.UTF_8).replace("\\0", "").trim();
+                String name = new String(header, 0, 100, StandardCharsets.UTF_8).replace(String.valueOf((char) 0), "").trim();
+                String prefix = new String(header, 345, 155, StandardCharsets.UTF_8).replace(String.valueOf((char) 0), "").trim();
                 String path = prefix.isEmpty() ? name : prefix + "/" + name;
-                String sizeText = new String(header, 124, 12, StandardCharsets.US_ASCII).replace("\\0", "").trim();
+                String sizeText = new String(header, 124, 12, StandardCharsets.US_ASCII).replace(String.valueOf((char) 0), "").trim();
                 long size = sizeText.isEmpty() ? 0 : Long.parseLong(sizeText, 8);
                 if (path.equals("databases/readalong.db")) foundDatabase = true;
                 long remaining = size;
