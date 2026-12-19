@@ -459,6 +459,8 @@ object FullBackupRestoreManager {
     }
 
     private fun checkpointLegacyDatabase(file: File) {
+        // Shared-memory locks are process/device-local; let SQLite rebuild this file from the WAL.
+        File(file.absolutePath + "-shm").delete()
         val database = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
         try {
             database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
