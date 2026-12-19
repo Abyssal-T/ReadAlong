@@ -258,9 +258,20 @@ class GeneratorProjectArchive(
                 }
             }
             voices.forEach { voice ->
-                listOfNotNull(voice.referenceAudioPath, voice.reusablePromptPath).forEach { relative ->
+                voice.referenceAudioPath?.let { relative ->
                     val path = "assets/voices/${safeRelative(relative)}"
-                    val sourceFile = verifiedAssets[path] ?: error("Archive is missing voice asset for profile ${voice.id}.")
+                    val sourceFile = verifiedAssets[path] ?: error("Archive is missing voice reference for profile ${voice.id}.")
+                    require(voice.referenceAudioSha256 != null && sha256(sourceFile).equals(voice.referenceAudioSha256, ignoreCase = true)) {
+                        "Voice reference checksum does not match its database record: ${voice.id}."
+                    }
+                    installAsset(sourceFile, File(voiceRoot, safeRelative(relative)), installed)
+                }
+                voice.reusablePromptPath?.let { relative ->
+                    val path = "assets/voices/${safeRelative(relative)}"
+                    val sourceFile = verifiedAssets[path] ?: error("Archive is missing reusable voice prompt for profile ${voice.id}.")
+                    require(voice.reusablePromptSha256 != null && sha256(sourceFile).equals(voice.reusablePromptSha256, ignoreCase = true)) {
+                        "Reusable voice prompt checksum does not match its database record: ${voice.id}."
+                    }
                     installAsset(sourceFile, File(voiceRoot, safeRelative(relative)), installed)
                 }
             }
