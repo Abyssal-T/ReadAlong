@@ -1223,9 +1223,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 ),
                                                 allowCloudFallback = generatorPreferences.generatorCloudFallbackAllowed,
                                             )
-                                            require(providerPlan.canStart && providerPlan.primary.firstOrNull() == com.example.readalong.data.generator.GeneratorAnalysisProvider.CLOUD) {
-                                                providerPlan.blockedReason ?: "The selected local analysis provider is not available on this device yet."
+                                            require(providerPlan.canStart) {
+                                                providerPlan.blockedReason ?: "No permitted audiobook analysis provider is ready."
                                             }
+                                            val primaryProvider = providerPlan.primary.first()
+                                            val verifyLocally = providerPlan.verification.contains(com.example.readalong.data.generator.GeneratorAnalysisProvider.LOCAL) ||
+                                                (analysisMode == com.example.readalong.data.generator.GeneratorAnalysisMode.HYBRID &&
+                                                    providerPlan.primary.contains(com.example.readalong.data.generator.GeneratorAnalysisProvider.LOCAL))
                                             val previousAnalysis = currentChapter.analysisJson?.let { JSONObject(it) }
                                             require(previousAnalysis?.optBoolean("complete") != true) {
                                                 "This chapter has already been fully analyzed."
@@ -1238,11 +1242,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 chapterId = chapter.id,
                                                 blockOffset = blockOffset,
                                                 charOffset = charOffset,
-                                                maxChars = 60_000,
+                                                maxChars = if (primaryProvider == com.example.readalong.data.generator.GeneratorAnalysisProvider.LOCAL || verifyLocally) 12_000 else 60_000,
                                             )
                                             require(textChunk.text.isNotBlank()) { "The selected chapter chunk contains no readable text." }
                                             val knownCast = JSONArray().apply {
-                                                app.generatorRepository.getCastMembers(project.id).forEach { member ->
+                                                app.generatorRepository.getCastMembers(project.id).take(50).forEach { member ->
                                                     put(JSONObject()
                                                         .put("speaker_id", member.id)
                                                         .put("canonical_name", member.displayName)
@@ -1280,10 +1284,56 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     .put("next_char_offset", textChunk.nextCharOffset)
                                                     .put("end_reached", textChunk.endReached))
                                                 .toString()
-                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-submit", "Submitting cloud job operation=${job.operation}; job=${job.id}")
-                                            app.generatorJobSubmission.submit(job, payload)
+                                            if (primaryProvider == com.example.readalong.data.generator.GeneratorAnalysisProvider.LOCAL) {
+                                                val localJob = job.copy(
+                                                    id = "local-analysis-${UUID.randomUUID()}",
+                                                    operation = "analyze-chapter-local",
+                                                    idempotencyKey = "local-analysis-${project.id}-${UUID.randomUUID()}",
+                                                )
+                                                app.generatorRepository.enqueueJob(localJob)
+                                                try {
+                                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis", "Running local chapter analysis; job=${localJob.id}; chunk=${chunkIndex}")
+                                                    val raw = app.generatorLocalAnalysisEngine.generate(
+                                                        com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
+                                                        com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(
+                                                            chapter.id, chapter.title, textChunk.text, knownCast,
+                                                        ),
+                                                    )
+                                                    val knownIds = (0 until knownCast.length()).mapNotNull { index ->
+                                                        knownCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
+                                                    }.toSet()
+                                                    val analysis = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
+                                                        raw, chapter.id, textChunk.text, knownIds, JSONObject(payload).getJSONObject("chunk"),
+                                                    )
+                                                    app.generatorRepository.saveChapterAnalysis(project.id, chapter.id, analysis.toString())
+                                                    app.generatorRepository.recordJobResult(localJob.id, "result_saved")
+                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                    chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                    message = "Local Qwen3 analysis saved for chunk ${chunkIndex + 1} of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
+                                                } catch (localFailure: Exception) {
+                                                    app.generatorRepository.recordJobResult(localJob.id, "failed", error = localFailure.message ?: "Local analysis failed.")
+                                                    if (com.example.readalong.data.generator.GeneratorAnalysisProvider.CLOUD in providerPlan.fallback) {
+                                                        val fallbackJob = job.copy(
+                                                            id = "analysis-cloud-${UUID.randomUUID()}",
+                                                            idempotencyKey = "analysis-cloud-${project.id}-${UUID.randomUUID()}",
+                                                        )
+                                                        val fallbackPayload = JSONObject(payload)
+                                                            .put("job_id", fallbackJob.id)
+                                                            .put("operation", fallbackJob.operation)
+                                                            .toString()
+                                                        com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-fallback", "Local analysis failed; explicit cloud fallback permitted; job=${fallbackJob.id}", localFailure)
+                                                        app.generatorJobSubmission.submit(fallbackJob, fallbackPayload)
+                                                        message = "Local analysis failed validation. Your enabled cloud fallback was submitted."
+                                                    } else {
+                                                        throw localFailure
+                                                    }
+                                                }
+                                            } else {
+                                                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-submit", "Submitting cloud job operation=${job.operation}; job=${job.id}")
+                                                app.generatorJobSubmission.submit(job, payload)
+                                                message = "Submitted chapter chunk ${chunkIndex + 1} (${textChunk.text.length} characters) of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
+                                            }
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
-                                            message = "Submitted chapter chunk ${chunkIndex + 1} (${textChunk.text.length} characters) of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
                                         } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not submit chapter analysis."
