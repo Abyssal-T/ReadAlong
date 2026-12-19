@@ -14,7 +14,7 @@ class GeneratorM4BExportStore(
     context: Context,
     private val repository: GeneratorRepository,
 ) {
-    private val root = File(context.filesDir, "generator_exports").apply { mkdirs() }
+    private val appContext = context.applicationContext\n    private val root = File(context.filesDir, "generator_exports").apply { mkdirs() }
 
     suspend fun commitExport(
         projectId: String,
@@ -23,7 +23,7 @@ class GeneratorM4BExportStore(
         durationMs: Long,
         chapterCount: Int,
     ): GeneratorExportEntity = withContext(Dispatchers.IO) {
-        require(sourceFile.isFile && sourceFile.length() > 0) { "M4B source file is missing or empty." }
+        com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export", "Starting M4B export commit; bytes=${sourceFile.length()}; chapters=$chapterCount")\n        require(sourceFile.isFile && sourceFile.length() > 0) { "M4B source file is missing or empty." }
         require(expectedSha256.matches(Regex("[a-fA-F0-9]{64}"))) { "Invalid M4B SHA-256." }
         require(durationMs > 0 && chapterCount > 0) { "Invalid M4B duration or chapter count." }
         require(root.mkdirs() || root.isDirectory) { "Could not create private M4B export storage." }
