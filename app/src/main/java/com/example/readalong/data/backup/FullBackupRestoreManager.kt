@@ -206,8 +206,14 @@ object FullBackupRestoreManager {
                             "Backup checksum verification failed: $path"
                         }
                     }
-                    validateDatabase(File(staged, "databases/$READALONG_DB"), MAX_READALONG_DB_VERSION)
-                    validateDatabase(File(staged, "databases/$GENERATOR_DB"), MAX_GENERATOR_DB_VERSION)
+                    val readalongDatabase = File(staged, "databases/$READALONG_DB")
+                    val generatorDatabase = File(staged, "databases/$GENERATOR_DB")
+                    validateDatabase(readalongDatabase, MAX_READALONG_DB_VERSION)
+                    validateDatabase(generatorDatabase, MAX_GENERATOR_DB_VERSION)
+                    require(manifest.optInt("readalong_db_version", -1) == dbVersion(readalongDatabase) &&
+                        manifest.optInt("generator_db_version", -1) == dbVersion(generatorDatabase)) {
+                        "Backup database version metadata does not match the database files."
+                    }
                     FullBackupRestoreSummary(
                         fileCount = expected.size,
                         bytes = totalBytes,
