@@ -179,8 +179,14 @@ class GeneratorProjectArchive(
                             if (count < 0) break
                             size += count
                             total = Math.addExact(total, count.toLong())
-                            require(size <= MAX_ASSET_BYTES && total <= MAX_TOTAL_BYTES) {
+                            val entryLimit = if (name == "project.json") MAX_METADATA_BYTES.toLong() else MAX_ASSET_BYTES
+                            require(size <= entryLimit && total <= MAX_TOTAL_BYTES) {
                                 "Archive expands beyond the allowed storage limit."
+                            }
+                            if (total % DISK_CHECK_INTERVAL < count) {
+                                require(android.os.StatFs(app.cacheDir.absolutePath).availableBytes > MIN_IMPORT_RESERVE_BYTES) {
+                                    "Not enough free storage to safely import this project archive."
+                                }
                             }
                             output.write(buffer, 0, count)
                         }
@@ -466,5 +472,7 @@ class GeneratorProjectArchive(
         private const val MAX_ASSET_BYTES = 4L * 1024 * 1024 * 1024
         private const val MAX_TOTAL_BYTES = 8L * 1024 * 1024 * 1024
         private const val MAX_METADATA_BYTES = 128 * 1024 * 1024
+        private const val DISK_CHECK_INTERVAL = 8L * 1024 * 1024
+        private const val MIN_IMPORT_RESERVE_BYTES = 256L * 1024 * 1024
     }
 }
