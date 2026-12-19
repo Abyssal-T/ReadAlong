@@ -64,7 +64,20 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             entity.put("gender_presentation", gender)
             if (!member.identityLocked) dao.updateProvisionalCastDetails(member.id, gender, evidence, now)
         }
-        val castByName = dao.castMembers(projectId).associateBy { normalizeCastName(it.displayName) }
+        val aliasCandidates = mutableMapOf<String, MutableList<GeneratorCastEntity>>()
+        dao.castMembers(projectId).forEach { member ->
+            val names = mutableListOf(member.displayName)
+            runCatching {
+                val aliases = JSONArray(member.aliasesJson)
+                for (aliasIndex in 0 until aliases.length()) names += aliases.optString(aliasIndex)
+            }
+            names.map(::normalizeCastName).filter { it.isNotBlank() }.distinct().forEach { normalizedName ->
+                aliasCandidates.getOrPut(normalizedName) { mutableListOf() }.add(member)
+            }
+        }
+        // A shared alias is ambiguous: leave it unresolved instead of guessing.
+        val castByName = aliasCandidates.filterValues { it.distinctBy { member -> member.id }.size == 1 }
+            .mapValues { (_, candidates) -> candidates.first() }
         val dialogueArray = incoming.optJSONArray("dialogue") ?: JSONArray()
         for (index in 0 until dialogueArray.length()) {
             val dialogue = dialogueArray.optJSONObject(index) ?: continue
