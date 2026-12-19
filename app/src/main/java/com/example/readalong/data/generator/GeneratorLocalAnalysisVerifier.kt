@@ -4,6 +4,8 @@ import com.example.readalong.BuildConfig
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.data.diagnostics.DebugLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,7 +37,8 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
         if (preferences.generatorLocalAnalysisValidatedVersion != appBuild) {
             return GeneratorLocalVerificationResult(0, 0, 0, 0, 0, "Run the local model self-test before local verification.")
         }
-        if (!app.generatorAnalysisModelStore.status().verified || !app.generatorLocalAnalysisEngine.isAvailable()) {
+        val modelVerified = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
+        if (!modelVerified || !app.generatorLocalAnalysisEngine.isAvailable()) {
             return GeneratorLocalVerificationResult(0, 0, 0, 0, 0, "The local analysis model or required memory is not ready.")
         }
 
