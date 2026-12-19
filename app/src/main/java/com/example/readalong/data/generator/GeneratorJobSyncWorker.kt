@@ -141,7 +141,7 @@ class GeneratorJobSyncWorker(
                     if (verification.verifiedChunks > 0) {
                         DebugLog.record(app, "generator-background-local-verification", verification.message)
                     }
-                    if (verification.pendingChunks > verification.skippedChunks && verification.verifiedChunks > 0) {
+                    if (verification.pendingChunks > 0 && verification.verifiedChunks > 0) {
                         retryNeeded = true
                     }
                 } catch (cancelled: CancellationException) {
