@@ -1176,6 +1176,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 val comparedChunkIndices = buildSet {
                                     val indices = providerComparison?.optJSONArray("compared_chunk_indices") ?: JSONArray()
                                     for (index in 0 until indices.length()) indices.optInt(index, -1).takeIf { it >= 0 }?.let { add(it) }
+                                    if (indices.length() == 0) {
+                                        val legacyCount = providerComparison?.optInt("chunks_compared", 0) ?: 0
+                                        for (index in 0 until minOf(legacyCount, chapterChunks.length())) {
+                                            chapterChunks.optJSONObject(index)?.optJSONObject("chunk")?.optInt("chunk_index", -1)
+                                                ?.takeIf { it >= 0 }?.let { add(it) }
+                                        }
+                                    }
                                     val rows = providerComparison?.optJSONArray("discrepancies") ?: JSONArray()
                                     for (index in 0 until rows.length()) rows.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let { add(it) }
                                 }
