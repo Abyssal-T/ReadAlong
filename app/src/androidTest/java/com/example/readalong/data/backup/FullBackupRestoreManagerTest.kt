@@ -51,6 +51,24 @@ class FullBackupRestoreManagerTest {
     }
 
     @Test
+    fun committedRestoreMarkerFinishesCleanupAfterProcessDeath() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
+        val output = ByteArrayOutputStream()
+        FullBackupRestoreManager.export(app, output)
+        FullBackupRestoreManager.prepareRestore(app, ByteArrayInputStream(output.toByteArray()))
+        FullBackupRestoreManager.scheduleRestore(app)
+
+        // Simulate process death after the restored files were committed but before cleanup.
+        java.io.File(app.noBackupFilesDir, "full-restore-committed").writeText("committed")
+        val outcome = FullBackupRestoreManager.restorePending(app)
+
+        assertTrue(outcome?.restored == true)
+        assertTrue(!java.io.File(app.noBackupFilesDir, "full-restore.pending").exists())
+        assertTrue(!java.io.File(app.noBackupFilesDir, "full-restore-staged").exists())
+        assertTrue(!java.io.File(app.noBackupFilesDir, "full-restore-rollback").exists())
+    }
+
+    @Test
     fun exportedBackupCanBeFullyValidatedAndStaged() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
         val output = ByteArrayOutputStream()
