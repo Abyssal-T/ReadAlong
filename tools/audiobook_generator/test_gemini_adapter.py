@@ -65,7 +65,10 @@ class GeminiAdapterTests(unittest.TestCase):
             "chapter-1", "First chapter", "Mira said, 'Stay behind me.'",
             [{"speaker_id": "cast-mira", "canonical_name": "Mira"}],
         )
-        self.assertEqual(result, self.result)
+        self.assertEqual({key: value for key, value in result.items() if key != "provenance"}, self.result)
+        self.assertEqual(result["provenance"]["provider"], "Gemini")
+        self.assertEqual(result["provenance"]["model"], "gemini-3.8-flash")
+        self.assertFalse(result["provenance"]["store"])
         request = mocked_urlopen.call_args.args[0]
         body = json.loads(request.data)
         self.assertFalse(body["store"])
