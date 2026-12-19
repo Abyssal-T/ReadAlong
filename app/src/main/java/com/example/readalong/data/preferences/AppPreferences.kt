@@ -68,6 +68,8 @@ data class AppPreferences(
     val generatorAnalysisMode: String = "CLOUD_FIRST",
     val generatorCloudAllowed: Boolean = true,
     val generatorCloudFallbackAllowed: Boolean = false,
+    /** App version for which the installed local model completed its on-device smoke test. */
+    val generatorLocalAnalysisValidatedVersion: String = "",
 )
 
 val ResumeRewinds = listOf("OFF", "SHORT", "LONG", "SMART", "SENTENCE")
@@ -122,6 +124,7 @@ class AppPreferencesStore(private val context: Context) {
         p[stringPreferencesKey("generator_analysis_mode")]?.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "CLOUD_FIRST",
         p[booleanPreferencesKey("generator_cloud_allowed")] ?: true,
         p[booleanPreferencesKey("generator_cloud_fallback_allowed")] ?: false,
+        p[stringPreferencesKey("generator_local_analysis_validated_version")] ?: "",
     )
     val preferences = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map(::decode)
     suspend fun update(change: (AppPreferences) -> AppPreferences) {
@@ -172,6 +175,7 @@ class AppPreferencesStore(private val context: Context) {
         p[stringPreferencesKey("generator_analysis_mode")] = value.generatorAnalysisMode.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "CLOUD_FIRST"
         p[booleanPreferencesKey("generator_cloud_allowed")] = value.generatorCloudAllowed
         p[booleanPreferencesKey("generator_cloud_fallback_allowed")] = value.generatorCloudFallbackAllowed
+        p[stringPreferencesKey("generator_local_analysis_validated_version")] = value.generatorLocalAnalysisValidatedVersion.take(64)
         }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.readalong.ui.launch.LaunchAppearance.request(context, decode(saved)) }
     }
