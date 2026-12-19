@@ -184,9 +184,35 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter.")
         require(chapter.projectId == projectId) { "Comparison chapter does not belong to this project." }
         val comparison = GeneratorAnalysisReconciler.compare(cloudResultJson, localResultJson)
-        val existing = chapter.analysisJson?.let { JSONObject(it) } ?: JSONObject()
-        existing.put("provider_comparison", comparison)
-        val encoded = existing.toString()
+        val cloudChunk = runCatching { JSONObject(cloudResultJson).optJSONObject("chunk") }.getOrNull()
+        val chunkIndex = cloudChunk?.optInt("chunk_index", -1) ?: -1
+        require(chunkIndex >= 0) { "Provider comparison is missing its source chunk index." }
+        val analysis = chapter.analysisJson?.let { JSONObject(it) } ?: JSONObject()
+        val previous = analysis.optJSONObject("provider_comparison")
+        val combined = JSONArray()
+        val previousRows = previous?.optJSONArray("discrepancies") ?: JSONArray()
+        for (index in 0 until previousRows.length()) {
+            val item = previousRows.optJSONObject(index) ?: continue
+            if (item.optInt("chunk_index", -1) != chunkIndex) combined.put(item)
+        }
+        val incomingRows = comparison.optJSONArray("discrepancies") ?: JSONArray()
+        for (index in 0 until incomingRows.length()) {
+            val item = incomingRows.optJSONObject(index) ?: continue
+            item.put("chunk_index", chunkIndex)
+            item.put("id", "$chunkIndex-" + item.optString("id"))
+            combined.put(item)
+        }
+        val unresolved = (0 until combined.length()).count { index ->
+            combined.optJSONObject(index)?.optString("resolution") == "needs_review"
+        }
+        comparison.put("chunk_index", chunkIndex)
+        comparison.put("discrepancies", combined)
+        comparison.put("discrepancy_count", combined.length())
+        comparison.put("unresolved_count", unresolved)
+        comparison.put("chunks_compared", (previous?.optInt("chunks_compared", 0) ?: 0) + 1)
+        comparison.put("status", if (unresolved == 0) "reviewed" else "needs_review")
+        analysis.put("provider_comparison", comparison)
+        val encoded = analysis.toString()
         require(encoded.toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) {
             "Provider comparison exceeds the local chapter analysis storage limit."
         }
