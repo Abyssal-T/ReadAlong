@@ -9,7 +9,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 public final class BackupUserService extends IBackupService.Stub {
-    @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+    @Override public boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
         if (code == 16777115) {
             System.exit(0);
             return true;
