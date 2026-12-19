@@ -1332,6 +1332,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     } else {
                                                         throw localFailure
                                                     }
+                                                } finally {
+                                                    runCatching { app.generatorLocalAnalysisEngine.unload() }
                                                 }
                                             } else {
                                                 com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-submit", "Submitting cloud job operation=${job.operation}; job=${job.id}")
@@ -1454,6 +1456,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     } catch (verificationFailure: Exception) {
                                                         message = "Cloud analysis was saved. Local verification could not complete: " + (verificationFailure.message ?: "unknown local verification error")
                                                         com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify-error", "Cloud result saved but local verification failed", verificationFailure)
+                                                    } finally {
+                                                        runCatching { app.generatorLocalAnalysisEngine.unload() }
                                                     }
                                                 }
                                                 localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
