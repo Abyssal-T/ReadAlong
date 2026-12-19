@@ -120,7 +120,7 @@ class GeneratorChapterSegmentPlanner(
 
     private data class DialogueQuote(val text: String, val speakerId: String?)
     private data class Span(val start: Int, val end: Int, val speakerId: String?, val quoteText: String)
-    private data class TextSpan(val text: String, val sourceStart: Int, val speakerId: String)
+    private data class TextSpan(val text: String, val sourceStart: Int, val speakerId: String?)
     private data class Piece(val text: String, val start: Int, val end: Int)
 
     private fun locateDialogue(text: String, entries: List<DialogueQuote>): List<Span> {
