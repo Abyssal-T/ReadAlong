@@ -46,14 +46,7 @@ class GeneratorChapterSegmentPlanner(
             "Chapter analysis is not complete yet. Continue analysis before planning speech."
         }
         val cast = repository.getCastMembers(projectId)
-        val narrator = cast.firstOrNull { it.castRole == "narrator" }
-            ?: repository.ensureProvisionalCastMember(projectId, "Narrator", "Narration voice.").also { created ->
-                repository.updateCastIdentity(
-                    created.id, created.displayName, emptyList(), created.notes,
-                    created.identityLocked, "narrator",
-                )
-            }
-        val castById = (cast + narrator).associateBy { it.id }
+        val castById = cast.associateBy { it.id }
         val dialogue = analysis.optJSONArray("dialogue")
         val dialogueEntries = (0 until (dialogue?.length() ?: 0)).mapNotNull { index ->
             dialogue?.optJSONObject(index)?.let { item ->
@@ -67,8 +60,7 @@ class GeneratorChapterSegmentPlanner(
                         it in castById && castById[it]?.castRole != "narrator" &&
                             (confidence >= 0.75 || manuallyReviewed)
                     }
-                    // Keep uncertain dialogue as its own unassigned span; never hide it in narration.
-                    DialogueQuote(quote, acceptedSpeakerId)
+                    // A missing or weak attribution is rejected by the guard below, never narrated.
                 }
             }
         }
@@ -76,6 +68,14 @@ class GeneratorChapterSegmentPlanner(
         require(unresolvedCount == 0) {
             "$unresolvedCount dialogue passages need a reviewed character assignment before speech planning."
         }
+        val narrator = cast.firstOrNull { it.castRole == "narrator" }
+            ?: repository.ensureProvisionalCastMember(projectId, "Narrator", "Narration voice.").also { created ->
+                repository.updateCastIdentity(
+                    created.id, created.displayName, emptyList(), created.notes,
+                    created.identityLocked, "narrator",
+                )
+            }
+        val castByIdWithNarrator = (cast + narrator).associateBy { it.id }
 
         var pageOffset = 0
         var ordinal = 0
@@ -89,7 +89,7 @@ class GeneratorChapterSegmentPlanner(
                 val spans = locateDialogue(block.text, dialogueEntries)
                 val planned = buildSpans(block.text, spans, narrator.id)
                 for (span in planned) {
-                    val castMember = span.speakerId?.let { castById[it] }
+                    val castMember = span.speakerId?.let { castByIdWithNarrator[it] }
                     val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
                     for (piece in pieces) {
                         if (piece.text.isBlank()) continue
