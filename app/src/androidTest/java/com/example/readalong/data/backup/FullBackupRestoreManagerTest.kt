@@ -2,7 +2,9 @@ package com.example.readalong.data.backup
 
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import android.database.sqlite.SQLiteDatabase
 import com.example.readalong.ReadAlongApplication
+import java.util.UUID
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -89,6 +91,27 @@ class FullBackupRestoreManagerTest {
         assertTrue(entries.any { it.first == "databases/readalong.db" })
         assertTrue(entries.any { it.first == "databases/audiobook-generator.db" })
 
+        // Force a committed Room write to remain in the WAL, then archive the main DB and sidecars
+        // exactly as the legacy extractor did when it copied the stopped app's databases/ folder.
+        val walProjectId = "legacy-wal-${UUID.randomUUID()}"
+        val generatorDb = app.generatorDatabase.openHelper.writableDatabase
+        generatorDb.execSQL("PRAGMA journal_mode=WAL")
+        generatorDb.execSQL("PRAGMA wal_autocheckpoint=0")
+        app.generatorRepository.createProject(
+            walProjectId,
+            "WAL restore test",
+            "w".repeat(64),
+            "/private/legacy-wal.epub",
+        )
+        val generatorDbFile = app.getDatabasePath("audiobook-generator.db")
+        val walFile = File(generatorDbFile.absolutePath + "-wal")
+        assertTrue("Test must create a non-empty SQLite WAL", walFile.isFile && walFile.length() > 0)
+        entries.removeAll { it.first == "databases/audiobook-generator.db" }
+        entries += "databases/audiobook-generator.db" to generatorDbFile.readBytes()
+        entries += "databases/audiobook-generator.db-wal" to walFile.readBytes()
+        val shmFile = File(generatorDbFile.absolutePath + "-shm")
+        if (shmFile.isFile) entries += "databases/audiobook-generator.db-shm" to shmFile.readBytes()
+
         val legacyArchive = File(app.cacheDir, "legacy-backup-${System.nanoTime()}.tar.gz")
         FileOutputStream(legacyArchive).use { file ->
             GZIPOutputStream(file).use { tar ->
@@ -109,6 +132,23 @@ class FullBackupRestoreManagerTest {
             assertTrue(prepared.sourceAppVersion.contains("Legacy TAR.GZ"))
             assertTrue(File(staged, "databases/readalong.db").isFile)
             assertTrue(File(staged, "databases/audiobook-generator.db").isFile)
+            assertTrue(!File(staged, "databases/audiobook-generator.db-wal").exists())
+            val restoredGeneratorDb = SQLiteDatabase.openDatabase(
+                File(staged, "databases/audiobook-generator.db").absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY,
+            )
+            try {
+                restoredGeneratorDb.rawQuery(
+                    "SELECT title FROM generator_projects WHERE id=?",
+                    arrayOf(walProjectId),
+                ).use { cursor ->
+                    assertTrue("Committed WAL transaction must survive restore", cursor.moveToFirst())
+                    assertEquals("WAL restore test", cursor.getString(0))
+                }
+            } finally {
+                restoredGeneratorDb.close()
+            }
             assertTrue(File(staged, "files/legacy-restore-check.txt").readText() == "restored")
             assertTrue(!File(staged, "shared_prefs").exists())
             assertTrue(!File(staged, "files/generator-analysis-models").exists())
