@@ -92,3 +92,18 @@ The reader now imports EPUBs incrementally: the archive is parsed one spine docu
 4. Verify M4B export with a multi-chapter book over GitHub Releases, artifact download, local storage, and Save to Downloads.
 5. Validate the 512 MiB streaming EPUB import on real large books and tune safe limits from device testing.
 6. Integrate the generator's saved word timestamps with the main ReadAlong playback timeline and run an end-to-end read-along test.
+
+## Character-list integration contract
+
+The cast shown in the generator is the book's character list, not a second AI-only roster. Keep one canonical cast record per project and attach generation metadata to that record. Gemini analysis proposes additions and evidence; it must not silently replace user-confirmed character data.
+
+- Reconcile a speaker to an existing cast identity before creating a new one. Use stable IDs across chapters; names are display labels, not primary keys.
+- Store aliases and alternate spellings separately from the canonical display name. Similar names or shared aliases are suggestions for review, never automatic merges.
+- Preserve user-authored descriptions, aliases, notes, voice choices, and locked identities. AI analysis may append sourced evidence and propose edits, but user-confirmed fields win.
+- Each character entry should expose: canonical name, aliases, concise identity/appearance/personality notes, first/last known chapter, evidence/confidence, narrator/character/incidental role, and voice-design status/profile.
+- Keep narrator as a special cast entry with its own voice profile. Narration is not a catch-all speaker for dialogue that Gemini could not identify.
+- Every planned dialogue segment stores the stable cast ID plus its voice-profile ID. Every narration segment stores the narrator ID. Unknown attribution remains explicitly unresolved until reviewed; do not guess a character merely to fill the field.
+- From the character list, the user must be able to edit identity details, add aliases, lock an identity, review uncertain speaker matches, assign/regenerate a voice, and see which chapters/segments use that character.
+- A voice change invalidates only that character's generated audio and downstream alignment. Editing notes or aliases must not invalidate audio.
+
+The current implementation already persists `GeneratorCastEntity` records and renders a cast section in `GeneratorScreen`. The next integration pass must make that section the single editable character-list experience and expand it with aliases, evidence, identity locking, chapter presence, and speaker-review actions. Do not create a parallel character roster or overwrite confirmed entries with later Gemini responses.
