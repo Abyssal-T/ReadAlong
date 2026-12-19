@@ -45,4 +45,4 @@ jobs:
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none
-          script: ./gradlew connectedDebugAndroidTest -PreadalongAbi=x86_64 --stacktrace
+          script: ./gradlew connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 --stacktrace
