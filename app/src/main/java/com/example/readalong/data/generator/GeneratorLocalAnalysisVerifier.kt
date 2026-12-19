@@ -98,7 +98,10 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                     }
                 }
                 val candidates = (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }
-                    .filter { record -> (record.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1) !in compared }
+                    .filter { record ->
+                        record.optString("provider", "cloud") == "cloud" &&
+                            (record.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1) !in compared
+                    }
                 pendingTotal += candidates.size
                 for (record in candidates) {
                     if (verified >= maxChunks) break
