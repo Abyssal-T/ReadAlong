@@ -71,6 +71,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                 android.widget.Toast.makeText(context, fullBackupMessage, android.widget.Toast.LENGTH_LONG).show()
             } catch (failure: Exception) {
                 fullBackupMessage = failure.message ?: "Full backup export failed."
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "full-backup-export-error", "Full backup export failed", failure)
                 android.widget.Toast.makeText(context, fullBackupMessage, android.widget.Toast.LENGTH_LONG).show()
             } finally {
                 fullBackupBusy = false
@@ -87,6 +88,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                 pendingFullRestore = com.example.readalong.data.backup.FullBackupRestoreManager.prepareRestore(context, input)
             } catch (failure: Exception) {
                 fullBackupMessage = failure.message ?: "Full backup validation failed."
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "full-backup-validate-error", "Full backup validation failed", failure)
                 android.widget.Toast.makeText(context, fullBackupMessage, android.widget.Toast.LENGTH_LONG).show()
             } finally {
                 fullBackupBusy = false
