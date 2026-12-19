@@ -327,6 +327,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val member = dao.castMember(castMemberId) ?: error("Unknown character.")
         require(member.projectId == projectId) { "Character belongs to another project." }
         require(member.castRole != "narrator") { "Choose a character identity for dialogue, not the narrator entry." }
+        if (member.identityKind != "confirmed") dao.putCastMember(member.copy(identityKind = "confirmed"))
         val analysis = chapter.analysisJson?.let(::JSONObject) ?: error("Chapter has no saved analysis.")
         require(analysis.optBoolean("complete")) {
             "Finish chapter analysis before reviewing speakers so later chunks cannot overwrite your decision."
