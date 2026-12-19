@@ -21,8 +21,20 @@ class GeneratorAnalysisProviderPolicyTest {
         val availability = GeneratorAnalysisAvailability(localReady = false, cloudReady = true, cloudPermitted = true)
         val blocked = GeneratorAnalysisProviderPolicy.plan(GeneratorAnalysisMode.LOCAL_FIRST, availability)
         assertFalse(blocked.canStart)
-        val allowed = GeneratorAnalysisProviderPolicy.plan(GeneratorAnalysisMode.LOCAL_FIRST, availability, allowCloudFallback = true)
-        assertEquals(listOf(GeneratorAnalysisProvider.CLOUD), allowed.primary)
+        val allowed = GeneratorAnalysisProviderPolicy.plan(
+            GeneratorAnalysisMode.LOCAL_FIRST,
+            GeneratorAnalysisAvailability(localReady = true, cloudReady = true, cloudPermitted = true),
+            allowCloudFallback = true,
+        )
+        assertEquals(listOf(GeneratorAnalysisProvider.LOCAL), allowed.primary)
+        assertTrue(allowed.verification.isEmpty())
+        assertEquals(listOf(GeneratorAnalysisProvider.CLOUD), allowed.fallback)
+        val unavailableLocal = GeneratorAnalysisProviderPolicy.plan(
+            GeneratorAnalysisMode.LOCAL_FIRST,
+            availability,
+            allowCloudFallback = true,
+        )
+        assertEquals(listOf(GeneratorAnalysisProvider.CLOUD), unavailableLocal.primary)
     }
 
     @Test fun cloudFirstCanRequestLocalVerification() {
