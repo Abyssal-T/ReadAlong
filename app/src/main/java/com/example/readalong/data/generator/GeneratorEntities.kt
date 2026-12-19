@@ -40,6 +40,9 @@ data class GeneratorCastEntity(
     val genderPresentation: String = "neutral",
     val voiceProfileId: String? = null,
     val notes: String = "",
+    /** AI-observed evidence is separate from user-authored identity notes. */
+    val analysisEvidence: String = "",
+    val analysisConfidence: Double = 0.0,
     /** User-maintained alternate names stay attached to the canonical cast ID. */
     val aliasesJson: String = "[]",
     /** Locked identities are not silently altered by later chapter analysis. */
