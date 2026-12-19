@@ -314,8 +314,10 @@ jobs:
 
       - name: Enable KVM for instrumentation tests
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=/dev/kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          test -e /dev/kvm || { echo "ARM64 runner does not expose /dev/kvm"; exit 1; }
+          ls -l /dev/kvm
+          sudo chmod 666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
 
       - name: Run generator and large EPUB persistence tests on ARM64 emulator
         uses: reactivecircus/android-emulator-runner@v2
