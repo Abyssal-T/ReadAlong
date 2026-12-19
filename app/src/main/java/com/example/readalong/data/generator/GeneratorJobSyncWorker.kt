@@ -45,8 +45,22 @@ class GeneratorJobSyncWorker(
         var retryNeeded = false
         var localVerificationBudget = 2
         try {
-            val token = app.generatorGitHubTokenVault.read()
-            val payloadKey = app.generatorPayloadKeyVault.read()
+            val token = try {
+                app.generatorGitHubTokenVault.read()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                DebugLog.record(app, "generator-background-token-error", "Could not read the saved GitHub token; local reconciliation will continue.", failure)
+                null
+            }
+            val payloadKey = try {
+                app.generatorPayloadKeyVault.read()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                DebugLog.record(app, "generator-background-key-error", "Could not read the saved payload key; local reconciliation will continue.", failure)
+                null
+            }
             val canSyncCloudJobs = !token.isNullOrBlank() && !payloadKey.isNullOrBlank() && hasValidatedInternet()
             if (!canSyncCloudJobs) {
                 DebugLog.record(app, "generator-background-sync-deferred", "Cloud artifact recovery is waiting for the GitHub token and payload key; local-only reconciliation can still run.")
