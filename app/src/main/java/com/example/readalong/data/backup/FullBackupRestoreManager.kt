@@ -225,6 +225,8 @@ object FullBackupRestoreManager {
         val rollbackFiles = File(rollback, "files")
         val rollbackDatabases = File(rollback, "databases")
         var oldFilesMoved = false
+        var newFilesCreated = false
+        val installedDatabases = mutableSetOf<String>()
         try {
             require(File(staged, "databases/$READALONG_DB").isFile && File(staged, "databases/$GENERATOR_DB").isFile) {
                 "The staged full backup is incomplete."
@@ -257,6 +259,7 @@ object FullBackupRestoreManager {
                 oldFilesMoved = true
             }
             check(currentFiles.mkdirs()) { "Could not create the restored app files directory." }
+            newFilesCreated = true
             val stagedFiles = File(staged, "files")
             if (stagedFiles.exists()) stagedFiles.copyRecursively(currentFiles, overwrite = true)
 
@@ -264,6 +267,7 @@ object FullBackupRestoreManager {
                 val source = File(staged, "databases/$name")
                 val target = context.getDatabasePath(name)
                 source.copyTo(target, overwrite = true)
+                installedDatabases += name
             }
 
             val completed = File(currentFiles, "full-restore-complete.txt")
@@ -274,15 +278,16 @@ object FullBackupRestoreManager {
             return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
         } catch (failure: Exception) {
             runCatching {
-                context.filesDir.deleteRecursively()
-                if (oldFilesMoved && rollbackFiles.exists()) {
-                    rollbackFiles.renameTo(context.filesDir)
-                }
+                if (newFilesCreated) context.filesDir.deleteRecursively()
+                if (oldFilesMoved && rollbackFiles.exists()) rollbackFiles.renameTo(context.filesDir)
             }
             runCatching {
-                listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
+                installedDatabases.forEach { name ->
                     val target = context.getDatabasePath(name)
                     listOf("", "-wal", "-shm").forEach { suffix -> File(target.absolutePath + suffix).delete() }
+                }
+                listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
+                    val target = context.getDatabasePath(name)
                     val backup = File(rollbackDatabases, target.name)
                     if (backup.isFile) backup.copyTo(target, overwrite = true)
                     val wal = File(rollbackDatabases, target.name + "-wal")
