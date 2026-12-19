@@ -40,14 +40,16 @@ class GeneratorSegmentAligner(
         val audioFile = audioStore.resolve(segment.audioPath)
         val audioUri = Uri.fromFile(audioFile).toString()
         val project = repository.getProject(segment.projectId) ?: error("Unknown generator project.")
-        val sourceBookId = project.sourceBookId ?: error("Project is not linked to its imported EPUB book.")
+        // Portable project imports intentionally detach from the destination library's book IDs.
+        // The recognizer only needs a stable transcript owner; use the project ID when no library book exists.
+        val transcriptionBookId = project.sourceBookId ?: project.id
 
         val transcript = mutableListOf<com.example.readalong.domain.model.TranscriptSegment>()
         var offsetMs = 0L
         while (offsetMs < durationMs) {
             val endMs = minOf(offsetMs + MAX_TRANSCRIPTION_WINDOW_MS, durationMs)
             val input = TranscriptionInput(
-                bookId = sourceBookId,
+                bookId = transcriptionBookId,
                 chapterId = segment.chapterId,
                 audioUri = audioUri,
                 startMs = offsetMs,
