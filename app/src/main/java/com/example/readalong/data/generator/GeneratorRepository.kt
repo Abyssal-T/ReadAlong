@@ -362,7 +362,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         }
         require(matches.size <= 1) { "That name matches more than one character alias. Resolve the ambiguous identities first." }
         val member = matches.singleOrNull()
-            ?: ensureProvisionalCastMemberInternal(projectId, cleanName, notes)
+            ?: ensureProvisionalCastMemberInternal(projectId, cleanName)
         val confirmed = member.copy(
             identityKind = "confirmed",
             notes = notes.takeIf { it.isNotBlank() }?.take(4_000) ?: member.notes,
