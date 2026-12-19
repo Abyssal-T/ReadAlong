@@ -54,7 +54,15 @@ class GeneratorJobSyncWorker(
             val projects = app.generatorRepository.observeProjects().first()
             for (project in projects) {
                 if (canSyncCloudJobs) {
-                    val jobs = app.generatorJobMonitor.sync(project.id)
+                    val jobs = try {
+                        app.generatorJobMonitor.sync(project.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        DebugLog.record(app, "generator-background-sync-error", "Could not refresh remote job states for a project; local verification will still run.", failure)
+                        retryNeeded = true
+                        emptyList()
+                    }
                     for (job in jobs) {
                     if (job.status != "succeeded") continue
                     try {
