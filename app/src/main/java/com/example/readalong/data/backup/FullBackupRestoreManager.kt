@@ -241,6 +241,266 @@ object FullBackupRestoreManager {
             }
         }
 
+
+    private fun isGzip(file: File): Boolean = FileInputStream(file).use { input ->
+        input.read() == 0x1f && input.read() == 0x8b
+    }
+
+    /**
+     * Imports the older Shizuku extractor's databases/shared_prefs/files tar.gz format.
+     * SharedPreferences are intentionally skipped because they may contain ciphertext tied
+     * to the old device's non-exportable Android Keystore keys. DataStore under files/ is kept.
+     */
+    private fun prepareLegacyTarBackup(
+        context: Context,
+        archive: File,
+        staged: File,
+    ): FullBackupRestoreSummary {
+        val seen = linkedSetOf<String>()
+        val restoredFiles = linkedMapOf<String, File>()
+        val databaseEntries = setOf(
+            "databases/$READALONG_DB",
+            "databases/$GENERATOR_DB",
+            "databases/$READALONG_DB-wal",
+            "databases/$READALONG_DB-shm",
+            "databases/$READALONG_DB-journal",
+            "databases/$GENERATOR_DB-wal",
+            "databases/$GENERATOR_DB-shm",
+            "databases/$GENERATOR_DB-journal",
+        )
+        var expandedBytes = 0L
+        var entryCount = 0
+        var foundEndMarker = false
+        require(StatFs(context.noBackupFilesDir.absolutePath).availableBytes >= MIN_FREE_RESERVE) {
+            "Free at least 1 GB before importing this legacy backup."
+        }
+
+        GZIPInputStream(FileInputStream(archive).buffered()).use { gzip ->
+            DataInputStream(gzip).use { input ->
+                val header = ByteArray(512)
+                while (true) {
+                    try {
+                        input.readFully(header)
+                    } catch (_: EOFException) {
+                        break
+                    }
+                    if (header.all { it == 0.toByte() }) {
+                        foundEndMarker = true
+                        break
+                    }
+                    entryCount++
+                    require(entryCount <= MAX_FILES) { "Legacy backup contains too many TAR entries." }
+
+                    val expectedChecksum = parseTarOctal(header, 148, 8)
+                    var actualChecksum = 0L
+                    header.forEachIndexed { index, byte ->
+                        actualChecksum += if (index in 148..155) 32 else byte.toInt() and 0xff
+                    }
+                    require(expectedChecksum == actualChecksum) { "Legacy backup contains a damaged TAR header." }
+
+                    val name = tarString(header, 0, 100)
+                    val prefix = tarString(header, 345, 155)
+                    val rawPath = (if (prefix.isBlank()) name else "$prefix/$name").removePrefix("./")
+                    val path = rawPath.trimEnd('/')
+                    val type = header[156].toInt().toChar()
+                    val isDirectory = type == '5'
+                    require(isDirectory || type == '0' || type == '\u0000') {
+                        "Legacy backup contains an unsupported TAR link or special file."
+                    }
+                    if (path.isBlank() && isDirectory) continue
+                    require(path.isNotBlank()) { "Legacy backup contains an empty TAR path." }
+                    val size = parseTarOctal(header, 124, 12)
+                    require(size in 0..MAX_FILE_BYTES) { "Legacy backup contains a file larger than the supported limit." }
+                    expandedBytes = Math.addExact(expandedBytes, size)
+                    require(expandedBytes <= MAX_TOTAL_BYTES) { "Legacy backup expands beyond the 20 GB limit." }
+                    require(seen.add(path)) { "Legacy backup contains a duplicate path: $path" }
+
+                    if (isDirectory) {
+                        skipExactly(input, size)
+                    } else {
+                        val isSharedPreferences = path == "shared_prefs" || path.startsWith("shared_prefs/")
+                        val isDatabasePath = path.startsWith("databases/")
+                        val isFilesPath = path.startsWith("files/")
+                        require(isSharedPreferences || isDatabasePath || isFilesPath) {
+                            "Legacy backup contains an unsupported location: $path"
+                        }
+                        if (isDatabasePath) require(path in databaseEntries) {
+                            "Legacy backup contains an unexpected database sidecar: $path"
+                        }
+                        if (isFilesPath) validateArchivePath(path)
+
+                        val excluded = isSharedPreferences || (isFilesPath && isExcludedLegacyFile(path))
+                        if (excluded) {
+                            skipExactly(input, size)
+                        } else {
+                            val destination = resolveUnder(staged, path)
+                            check(destination.parentFile?.exists() == true || destination.parentFile?.mkdirs() == true) {
+                                "Could not create legacy restore folders."
+                            }
+                            val digest = MessageDigest.getInstance("SHA-256")
+                            var copied = 0L
+                            FileOutputStream(destination).use { output ->
+                                val buffer = ByteArray(256 * 1024)
+                                while (copied < size) {
+                                    val count = input.read(buffer, 0, minOf(buffer.size.toLong(), size - copied).toInt())
+                                    if (count < 0) throw EOFException("Legacy backup entry is truncated: $path")
+                                    copied = Math.addExact(copied, count.toLong())
+                                    digest.update(buffer, 0, count)
+                                    output.write(buffer, 0, count)
+                                    if (copied % (64L * 1024 * 1024) < count.toLong()) {
+                                        require(StatFs(context.noBackupFilesDir.absolutePath).availableBytes >= MIN_FREE_RESERVE) {
+                                            "Restore stopped to protect free storage. Free more space and retry."
+                                        }
+                                    }
+                                }
+                                output.fd.sync()
+                            }
+                            if (isDatabasePath && !path.endsWith("-wal") && !path.endsWith("-shm") && !path.endsWith("-journal")) {
+                                restoredFiles[path] = destination
+                            } else if (isFilesPath) {
+                                restoredFiles[path] = destination
+                            }
+                        }
+                    }
+                    val padding = (512 - (size % 512)) % 512
+                    skipExactly(input, padding)
+                }
+
+                require(foundEndMarker) { "Legacy TAR archive is missing its end marker." }
+                val trailing = ByteArray(8 * 1024)
+                while (true) {
+                    val count = input.read(trailing)
+                    if (count < 0) break
+                    require((0 until count).all { trailing[it] == 0.toByte() }) {
+                        "Legacy TAR archive contains unexpected data after its end marker."
+                    }
+                }
+            }
+        }
+
+        val readalongDatabase = File(staged, "databases/$READALONG_DB")
+        val generatorDatabase = File(staged, "databases/$GENERATOR_DB")
+        require(readalongDatabase.isFile) { "Legacy backup is missing databases/$READALONG_DB." }
+        var createdGeneratorDatabase = false
+        if (!generatorDatabase.isFile) {
+            createEmptyGeneratorDatabase(context, generatorDatabase)
+            createdGeneratorDatabase = true
+        }
+        checkpointLegacyDatabase(readalongDatabase)
+        checkpointLegacyDatabase(generatorDatabase)
+
+        restoredFiles["databases/$READALONG_DB"] = readalongDatabase
+        restoredFiles["databases/$GENERATOR_DB"] = generatorDatabase
+        val manifestFiles = JSONArray()
+        var restoredBytes = 0L
+        restoredFiles.toSortedMap().forEach { (path, file) ->
+            val bytes = file.length()
+            restoredBytes = Math.addExact(restoredBytes, bytes)
+            require(restoredBytes <= MAX_TOTAL_BYTES) { "Legacy backup exceeds the supported restore size." }
+            manifestFiles.put(JSONObject()
+                .put("path", path)
+                .put("bytes", bytes)
+                .put("sha256", sha256(file)))
+        }
+        validateDatabase(readalongDatabase, MAX_READALONG_DB_VERSION)
+        validateDatabase(generatorDatabase, MAX_GENERATOR_DB_VERSION)
+
+        val createdAt = archive.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
+        val sourceVersion = buildString {
+            append("Legacy TAR.GZ backup; SharedPreferences and device-bound credentials excluded")
+            if (createdGeneratorDatabase) append("; generator database initialized empty")
+        }
+        val manifest = JSONObject()
+            .put("format", FORMAT)
+            .put("format_version", FORMAT_VERSION)
+            .put("created_at", createdAt)
+            .put("app_version", sourceVersion)
+            .put("readalong_db_version", dbVersion(readalongDatabase))
+            .put("generator_db_version", dbVersion(generatorDatabase))
+            .put("external_media_note", "Audio and documents stored outside ReadAlong's private app storage are references only and may need to be selected again after restore.")
+            .put("credentials_note", "Legacy SharedPreferences and Android Keystore keys are not restored. Re-enter cloud credentials after restoring.")
+            .put("files", manifestFiles)
+        File(staged, MANIFEST).writeText(manifest.toString(), Charsets.UTF_8)
+        return FullBackupRestoreSummary(restoredFiles.size, restoredBytes, createdAt, sourceVersion)
+    }
+
+    private fun tarString(header: ByteArray, offset: Int, length: Int): String =
+        String(header, offset, length, Charsets.UTF_8).substringBefore('\u0000')
+
+    private fun parseTarOctal(header: ByteArray, offset: Int, length: Int): Long {
+        val value = String(header, offset, length, Charsets.US_ASCII)
+            .trim { it == '\u0000' || it == ' ' }
+        require(value.isNotEmpty() && value.all { it in '0'..'7' }) {
+            "Legacy backup contains an unsupported TAR numeric field."
+        }
+        return value.toLong(8)
+    }
+
+    private fun skipExactly(input: DataInputStream, bytes: Long) {
+        var remaining = bytes
+        while (remaining > 0) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0) {
+                remaining -= skipped
+            } else {
+                if (input.read() == -1) throw EOFException("Legacy TAR archive is truncated.")
+                remaining--
+            }
+        }
+    }
+
+    private fun isExcludedLegacyFile(path: String): Boolean {
+        val relative = path.removePrefix("files/")
+        val firstDirectory = relative.substringBefore('/')
+        return firstDirectory in EXCLUDED_DIRECTORIES ||
+            relative in EXCLUDED_FILES ||
+            relative.startsWith("full-restore-") ||
+            relative.endsWith(".partial")
+    }
+
+    private fun checkpointLegacyDatabase(file: File) {
+        val database = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            database.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                if (cursor.moveToFirst()) require(cursor.getInt(0) == 0) {
+                    "Could not safely merge the legacy SQLite write-ahead log."
+                }
+            }
+            database.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                require(cursor.moveToFirst() && cursor.getString(0) == "ok") {
+                    "Legacy backup database integrity check failed."
+                }
+            }
+        } finally {
+            database.close()
+        }
+        listOf("-wal", "-shm", "-journal").forEach { suffix ->
+            File(file.absolutePath + suffix).delete()
+        }
+    }
+
+    private fun createEmptyGeneratorDatabase(context: Context, destination: File) {
+        val temporaryName = "legacy-generator-bootstrap-${System.nanoTime()}.db"
+        val database = androidx.room.Room.databaseBuilder(
+            context,
+            com.example.readalong.data.generator.GeneratorDatabase::class.java,
+            temporaryName,
+        ).build()
+        try {
+            database.openHelper.writableDatabase
+        } finally {
+            database.close()
+        }
+        val generated = context.getDatabasePath(temporaryName)
+        check(generated.isFile) { "Could not initialize an empty audiobook generator database." }
+        destination.parentFile?.mkdirs()
+        generated.copyTo(destination, overwrite = true)
+        generated.delete()
+        listOf("-wal", "-shm", "-journal").forEach { suffix ->
+            File(generated.absolutePath + suffix).delete()
+        }
+    }
+
     fun scheduleRestore(context: Context) {
         check(stageRoot(context).isDirectory) { "No validated full backup is staged for restore." }
         committedMarker(context).delete()
