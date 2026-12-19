@@ -148,7 +148,10 @@ class GeneratorJobMonitor(
             val exportScope = export.optString("export_scope", GeneratorM4BExportScope.FULL.wireValue)
             val expectedChapters = repository.getChapters(job.projectId)
             val sourceChapterCount = export.optInt("source_chapter_count", expectedChapters.size)
-            val currentSegments = repository.getSegments(job.projectId)
+            val chapterOrder = expectedChapters.associate { it.id to it.ordinal }
+            val currentSegments = repository.getSegments(job.projectId).sortedWith(
+                compareBy<GeneratorSegmentEntity> { chapterOrder[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
+            )
             val segmentCount = export.optInt("segment_count", currentSegments.size)
             require(sha.matches(Regex("[a-fA-F0-9]{64}")) && bytes > 0 && durationMs > 0 &&
                 chapterCount > 0 && segmentCount > 0 &&
@@ -170,13 +173,11 @@ class GeneratorJobMonitor(
             val currentById = currentSegments.associateBy { it.id }
             val selectedIds = mutableListOf<String>()
             val selectedChapters = linkedSetOf<String>()
-            val selectedChecksums = mutableMapOf<String, String>()
             if (segmentManifest.length() == 0 && exportScope == GeneratorM4BExportScope.FULL.wireValue) {
                 // Backward compatibility for a full export job dispatched by an older app build.
                 currentSegments.forEach { segment ->
                     selectedIds += segment.id
                     selectedChapters += segment.chapterId
-                    selectedChecksums[segment.id] = segment.audioSha256.orEmpty()
                 }
             } else {
                 for (index in 0 until segmentManifest.length()) {
@@ -195,7 +196,6 @@ class GeneratorJobMonitor(
                     }
                     selectedIds += segmentId
                     selectedChapters += chapterId
-                    selectedChecksums[segmentId] = segmentSha
                 }
             }
             require(selectedIds.size == segmentCount && selectedIds.distinct().size == selectedIds.size &&
@@ -207,10 +207,8 @@ class GeneratorJobMonitor(
             require(selectedChapters.all { it in projectChapterIds }) {
                 "M4B export contains a chapter that is not part of the indexed EPUB."
             }
-            val projectOrder = currentSegments.sortedWith(
-                compareBy<GeneratorSegmentEntity> { expectedChapters.firstOrNull { chapter -> chapter.id == it.chapterId }?.ordinal ?: Int.MAX_VALUE }
-                    .thenBy { it.ordinal }
-            ).map { it.id }.filter { it in selectedIds }
+            val selectedIdSet = selectedIds.toSet()
+            val projectOrder = currentSegments.map { it.id }.filter { it in selectedIdSet }
             require(projectOrder == selectedIds) { "M4B export segments are not in the phone's original story order." }
 
             val saved = exportStore.commitExport(
