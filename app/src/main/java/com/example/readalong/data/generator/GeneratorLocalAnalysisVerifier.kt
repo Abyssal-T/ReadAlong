@@ -19,6 +19,8 @@ object GeneratorLocalAnalysisBuildFingerprint {
         Build.HARDWARE.orEmpty(),
         Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),
         Build.VERSION.SDK_INT.toString(),
+        GeneratorAnalysisModelStore.MODEL_SHA256,
+        GeneratorLocalAnalysisEngine.RUNTIME_COMMIT,
     ).joinToString(":")
 }
 
