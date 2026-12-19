@@ -37,6 +37,14 @@ class GeneratorProjectArchiveTest {
         val audioBytes = byteArrayOf(1, 2, 3, 4, 5, 6)
         val audioSha = sha256(audioBytes)
         val audioRelative = "segments/$segmentId-$audioSha.audio"
+        val castId = "cast-$projectId"
+        val voiceId = "voice-$projectId"
+        val voiceBytes = byteArrayOf(9, 8, 7, 6)
+        val voiceSha = sha256(voiceBytes)
+        val voiceRelative = "$voiceId/reference-$voiceSha.wav"
+        val exportId = "export-$projectId"
+        val exportBytes = byteArrayOf(11, 12, 13, 14, 15)
+        val exportSha = sha256(exportBytes)
 
         val sourceDb = newDatabase()
         val sourceDao = sourceDb.generatorDao()
@@ -63,8 +71,8 @@ class GeneratorProjectArchiveTest {
                     stableKey = "stable-$segmentId",
                     ordinal = 0,
                     sourceText = "A short line.",
-                    speakerId = null,
-                    voiceProfileId = null,
+                    speakerId = castId,
+                    voiceProfileId = voiceId,
                     audioPath = audioRelative,
                     audioSha256 = audioSha,
                     status = "audio_ready",
@@ -72,9 +80,62 @@ class GeneratorProjectArchiveTest {
                 )
             )
         )
+        sourceDao.importCast(
+            listOf(
+                GeneratorCastEntity(
+                    id = castId,
+                    projectId = projectId,
+                    displayName = "Mira",
+                    identityKind = "character",
+                    voiceProfileId = voiceId,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+            )
+        )
+        sourceDao.importVoiceProfiles(
+            listOf(
+                GeneratorVoiceProfileEntity(
+                    id = voiceId,
+                    projectId = projectId,
+                    castMemberId = castId,
+                    designPrompt = "Warm, measured voice",
+                    referenceAudioPath = voiceRelative,
+                    referenceAudioSha256 = voiceSha,
+                    fingerprint = "fingerprint-$voiceId",
+                    status = "ready",
+                    createdAt = now,
+                    updatedAt = now,
+                )
+            )
+        )
+        sourceDao.importExports(
+            listOf(
+                GeneratorExportEntity(
+                    id = exportId,
+                    projectId = projectId,
+                    filePath = File(context.filesDir, "generator_exports/$exportId.m4b").absolutePath,
+                    sha256 = exportSha,
+                    bytes = exportBytes.size.toLong(),
+                    durationMs = 10_000,
+                    chapterCount = 1,
+                    createdAt = now,
+                )
+            )
+        )
         val audioFile = File(context.filesDir, "audiobook-generator/$audioRelative").apply {
             parentFile?.mkdirs()
             writeBytes(audioBytes)
+            createdFiles += this
+        }
+        val voiceFile = File(context.filesDir, "audiobook-generator/voice-profiles/$voiceRelative").apply {
+            parentFile?.mkdirs()
+            writeBytes(voiceBytes)
+            createdFiles += this
+        }
+        val exportFile = File(context.filesDir, "generator_exports/$exportId.m4b").apply {
+            parentFile?.mkdirs()
+            writeBytes(exportBytes)
             createdFiles += this
         }
         val archive = File(context.cacheDir, "archive-test-${System.nanoTime()}.zip")
@@ -103,7 +164,12 @@ class GeneratorProjectArchiveTest {
         val restoredSegment = destinationDb.generatorDao().segments(projectId).single()
         assertEquals(audioSha, restoredSegment.audioSha256)
         assertTrue(GeneratorAudioStore(context, destinationDb).verifySegment(segmentId))
+        assertEquals(voiceSha, destinationDb.generatorDao().voiceProfiles(projectId).single().referenceAudioSha256)
+        assertEquals(exportSha, destinationDb.generatorDao().exports(projectId).single().sha256)
         assertEquals(sourceSha, sha256(File(destinationDb.generatorDao().project(projectId)!!.sourceEpubPath).readBytes()))
+        val duplicateImport = runCatching { destinationArchiveService.import(archive) }
+        assertTrue("Duplicate import must be refused", duplicateImport.isFailure)
+        assertEquals("Archive test", destinationDb.generatorDao().project(projectId)?.title)
     }
 
     private fun newDatabase(): GeneratorDatabase =
