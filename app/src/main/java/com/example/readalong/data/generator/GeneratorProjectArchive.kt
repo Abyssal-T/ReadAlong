@@ -165,7 +165,6 @@ class GeneratorProjectArchive(
 
     suspend fun import(archive: File): GeneratorArchiveResult = withContext(Dispatchers.IO) {
         com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-import-start", "Project archive import started; bytes=${archive.length()}")
-        try {
         require(archive.isFile && archive.length() in 1..MAX_TOTAL_BYTES) { "Project archive is missing or exceeds the size limit." }
         val staging = File(app.cacheDir, "project-import-${System.nanoTime()}").apply {
             check(mkdirs()) { "Could not create a private import staging folder." }
