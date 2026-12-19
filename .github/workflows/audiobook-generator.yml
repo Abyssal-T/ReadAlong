@@ -224,12 +224,12 @@ jobs:
             echo "::warning::Could not delete temporary encrypted export tag (HTTP $tag_status)."
           fi
 
-  # Compile and instrument the current PR head after all validation jobs pass.
+  # Build on x86_64 because Android's AAPT2 resource compiler is a Linux x86_64 host tool.
+  # The APK still contains the ARM64 app/native libraries selected by the Gradle ABI filter.
   android-build:
     if: github.event_name == 'pull_request'
     needs: validate
-    # The app's bundled speech runtime is ARM64-only; run the ARM64 emulator on an ARM64 host.
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Check out source
@@ -237,7 +237,6 @@ jobs:
         with:
           submodules: recursive
 
-      # Set up Java first because sdkmanager itself runs on the JVM.
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -247,13 +246,10 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # The action defaults to the removed legacy "tools" package; platform-tools is current.
           packages: platform-tools
 
       - name: Install Android build dependencies
         run: |
-          # API 37 is published by SDK Manager as android-37.0. AGP's plain
-          # compileSdk=37 lookup expects android-37, so provide that alias too.
           sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           test -d "$ANDROID_HOME/platforms/android-37.0"
           ln -sfn android-37.0 "$ANDROID_HOME/platforms/android-37"
@@ -261,36 +257,24 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compile GitHub debug APK
+      - name: Compile GitHub debug APK and focused JVM tests
         run: |
           ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest
           ./gradlew --no-configuration-cache testGithubDebugUnitTest --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" --tests "com.example.readalong.domain.EpubParserTest" --tests "com.example.readalong.domain.SentenceTimingTest"
 
-      - name: Enable KVM for instrumentation tests
+      - name: Stage APKs for ARM64 instrumentation runner
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app.apk"
+          cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test.apk"
 
-      - name: Run generator and large EPUB persistence tests on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
+      - name: Upload APKs for ARM64 instrumentation
+        uses: actions/upload-artifact@v4
         with:
-          # The bundled Whisper/Needle native library is arm64-only; test on a matching ARM64 image.
-          api-level: 30
-          target: google_apis
-          arch: arm64-v8a
-          profile: pixel_4
-          cores: 4
-          ram-size: 4096M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            adb shell settings put global hide_error_dialogs 1
-            adb install -r -g app/build/outputs/apk/github/debug/app-github-debug.apk
-            adb install -r -g app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk
-            adb shell am instrument -w -r -e class "com.example.readalong.data.generator.GeneratorPersistenceTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee generator-instrumentation.txt
-            ! grep -q "FAILURES!!!\\|INSTRUMENTATION_FAILED\\|Process crashed" generator-instrumentation.txt
-            adb shell am instrument -w -r -e class "com.example.readalong.data.ImportedEpubTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee epub-instrumentation.txt
-            ! grep -q "FAILURES!!!\\|INSTRUMENTATION_FAILED\\|Process crashed" epub-instrumentation.txt
+          name: readalong-arm64-test-apks
+          path: ${{ runner.temp }}/readalong-ci-apks/*.apk
+          if-no-files-found: error
+          retention-days: 2
 
       - name: Preserve compile outputs for inspection
         if: always()
@@ -301,5 +285,65 @@ jobs:
             app/build/outputs/apk/github/debug/*.apk
             app/build/outputs/apk/androidTest/github/debug/*.apk
             app/build/reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Native ReadAlong libraries are ARM64-only, so run instrumentation on an ARM64 host/image.
+  android-instrumentation:
+    if: github.event_name == 'pull_request'
+    needs: android-build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Download compiled APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: readalong-arm64-test-apks
+          path: ci-apks
+
+      - name: Enable KVM for instrumentation tests
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=/dev/kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Run generator and large EPUB persistence tests on ARM64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_4
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            adb install -r -g ci-apks/app.apk
+            adb install -r -g ci-apks/test.apk
+            adb shell am instrument -w -r -e class "com.example.readalong.data.generator.GeneratorPersistenceTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee generator-instrumentation.txt
+            ! grep -q "FAILURES!!!\\|INSTRUMENTATION_FAILED\\|Process crashed" generator-instrumentation.txt
+            adb shell am instrument -w -r -e class "com.example.readalong.data.ImportedEpubTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee epub-instrumentation.txt
+            ! grep -q "FAILURES!!!\\|INSTRUMENTATION_FAILED\\|Process crashed" epub-instrumentation.txt
+
+      - name: Preserve emulator test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-generator-emulator-tests
+          path: |
+            generator-instrumentation.txt
+            epub-instrumentation.txt
           if-no-files-found: warn
           retention-days: 7
