@@ -25,6 +25,8 @@ data class GeneratorAnalysisPlan(
     val primary: List<GeneratorAnalysisProvider>,
     val verification: List<GeneratorAnalysisProvider>,
     val blockedReason: String? = null,
+    /** Providers invoked only if the primary provider fails. */
+    val fallback: List<GeneratorAnalysisProvider> = emptyList(),
 ) {
     val canStart: Boolean get() = blockedReason == null && primary.isNotEmpty()
 }
@@ -56,7 +58,8 @@ object GeneratorAnalysisProviderPolicy {
         GeneratorAnalysisMode.LOCAL_FIRST -> when {
             availability.localReady -> GeneratorAnalysisPlan(
                 listOf(GeneratorAnalysisProvider.LOCAL),
-                if (availability.cloudReady && availability.cloudPermitted && allowCloudFallback) listOf(GeneratorAnalysisProvider.CLOUD) else emptyList(),
+                emptyList(),
+                fallback = if (availability.cloudReady && availability.cloudPermitted && allowCloudFallback) listOf(GeneratorAnalysisProvider.CLOUD) else emptyList(),
             )
             availability.cloudReady && availability.cloudPermitted && allowCloudFallback ->
                 GeneratorAnalysisPlan(listOf(GeneratorAnalysisProvider.CLOUD), emptyList())
