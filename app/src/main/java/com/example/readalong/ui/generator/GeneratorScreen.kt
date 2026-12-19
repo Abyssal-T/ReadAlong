@@ -1170,9 +1170,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 }.getOrDefault(JSONArray())
                                 val comparedChunkIndices = buildSet {
                                     val indices = providerComparison?.optJSONArray("compared_chunk_indices") ?: JSONArray()
-                                    for (index in 0 until indices.length()) indices.optInt(index, -1).takeIf { it >= 0 }?.let(::add)
+                                    for (index in 0 until indices.length()) indices.optInt(index, -1).takeIf { it >= 0 }?.let { add(it) }
                                     val rows = providerComparison?.optJSONArray("discrepancies") ?: JSONArray()
-                                    for (index in 0 until rows.length()) rows.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let(::add)
+                                    for (index in 0 until rows.length()) rows.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let { add(it) }
                                 }
                                 val pendingLocalChunks = (0 until chapterChunks.length()).count { index ->
                                     val chunkIndex = chapterChunks.optJSONObject(index)?.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1
@@ -1190,6 +1190,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
                                                     localVerificationMessage = result.message
                                                     message = result.message
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
                                                 } catch (failure: Exception) {
                                                     localVerificationMessage = failure.message ?: "Local verification failed."
                                                     message = localVerificationMessage
