@@ -1242,7 +1242,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 chapterId = chapter.id,
                                                 blockOffset = blockOffset,
                                                 charOffset = charOffset,
-                                                maxChars = if (primaryProvider == com.example.readalong.data.generator.GeneratorAnalysisProvider.LOCAL || verifyLocally) 12_000 else 60_000,
+                                                maxChars = if (primaryProvider == com.example.readalong.data.generator.GeneratorAnalysisProvider.LOCAL || verifyLocally) 4_000 else 60_000,
                                             )
                                             require(textChunk.text.isNotBlank()) { "The selected chapter chunk contains no readable text." }
                                             val knownCast = JSONArray().apply {
@@ -1411,7 +1411,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                             chapterId = result.chapterId,
                                                             blockOffset = chunk.optInt("block_offset"),
                                                             charOffset = chunk.optInt("char_offset"),
-                                                            maxChars = 12_000,
+                                                            maxChars = 4_000,
                                                         )
                                                         require(
                                                             excerpt.nextBlockOffset == chunk.optInt("next_block_offset") &&
