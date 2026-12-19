@@ -366,6 +366,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         "local-analysis-self-test",
                                         "Local model passed on-device self-test; durationMs=${elapsed}; runtime=${runtimeInfo.take(800)}",
                                     )
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
                                 } catch (failure: Exception) {
                                     app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
                                     localAnalysisTestMessage = failure.message ?: "Local model self-test failed."
