@@ -278,6 +278,9 @@ class GeneratorProjectArchive(
             val importedExports = exports.map { export ->
                 val path = "assets/exports/${safeId(export.id)}.m4b"
                 val sourceFile = verifiedAssets[path] ?: error("Archive is missing M4B export ${export.id}.")
+                require(sha256(sourceFile).equals(export.sha256, ignoreCase = true) && sourceFile.length() == export.bytes) {
+                    "M4B export checksum does not match its database record: ${export.id}."
+                }
                 val destination = File(exportRoot, "${safeId(export.id)}.m4b")
                 installAsset(sourceFile, destination, installed)
                 export.copy(filePath = destination.absolutePath)
