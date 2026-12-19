@@ -213,7 +213,7 @@ class ReadAlongApplication : Application() {
     val generatorVoiceAssetStore by lazy { com.example.readalong.data.generator.GeneratorVoiceAssetStore(this) }
     val generatorQwenSpeechGenerator by lazy { com.example.readalong.data.generator.QwenLocalSpeechGenerator(this, generatorRepository, generatorVoiceAssetStore, generatorAudioStore) }
     val generatorJobMonitor by lazy {
-        com.example.readalong.data.generator.GeneratorJobMonitor(generatorRepository, generatorGitHubActions, generatorGitHubActions)
+        com.example.readalong.data.generator.GeneratorJobMonitor(generatorRepository, generatorGitHubActions, generatorGitHubActions) { category, message, failure -> com.example.readalong.data.diagnostics.DebugLog.record(this, category, message, failure) }
     }
     val generatorTransferBrokerVault by lazy { com.example.readalong.data.generator.GeneratorTransferBrokerVault(this) }
     val generatorTransferBrokerClient by lazy {
