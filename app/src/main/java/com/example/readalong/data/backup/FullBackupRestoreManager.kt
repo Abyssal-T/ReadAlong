@@ -266,8 +266,8 @@ object FullBackupRestoreManager {
             databaseTargets.forEach { name ->
                 val source = File(staged, "databases/$name")
                 val target = context.getDatabasePath(name)
-                source.copyTo(target, overwrite = true)
                 installedDatabases += name
+                source.copyTo(target, overwrite = true)
             }
 
             val completed = File(currentFiles, "full-restore-complete.txt")
