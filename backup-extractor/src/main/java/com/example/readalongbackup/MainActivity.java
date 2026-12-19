@@ -16,7 +16,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.InputStream;
 import java.io.OutputStream;
-import android.provider.DocumentsContract;
 import java.io.DataInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.GZIPInputStream;
@@ -177,9 +176,8 @@ public final class MainActivity extends Activity {
                 backupButton.setEnabled(true);
             });
         } catch (Exception e) {
-            try { DocumentsContract.deleteDocument(getContentResolver(), destination); } catch (Exception ignored) {}
             runOnUiThread(() -> {
-                setStatus("Backup failed or did not verify: " + e.getMessage() + "\nAny incomplete file was removed if the storage provider allowed it. Do not update or uninstall ReadAlong.");
+                setStatus("Backup failed or did not verify: " + e.getMessage() + "\nIf a partial file was created, delete that file manually. Do not update or uninstall ReadAlong.");
                 backupButton.setEnabled(true);
             });
         }
