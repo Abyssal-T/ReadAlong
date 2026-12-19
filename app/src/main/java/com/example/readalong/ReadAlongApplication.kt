@@ -64,7 +64,17 @@ class ReadAlongApplication : Application() {
         super.onCreate()
         val processName = if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName()
             else java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000')
+        val restoreOutcome = if (processName == packageName) {
+            com.example.readalong.data.backup.FullBackupRestoreManager.restorePending(this)
+        } else null
         com.example.readalong.data.diagnostics.CrashDiagnostics.install(this)
+        restoreOutcome?.let {
+            com.example.readalong.data.diagnostics.DebugLog.record(
+                this,
+                if (it.restored) "full-restore" else "full-restore-error",
+                it.message,
+            )
+        }
         com.example.readalong.data.diagnostics.DebugLog.record(this, "lifecycle", "Application process started; model=${android.os.Build.MODEL}; sdk=${android.os.Build.VERSION.SDK_INT}")
         com.example.readalong.data.diagnostics.BackgroundFailures.install(this)
         if (processName != packageName) return
