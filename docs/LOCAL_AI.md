@@ -8,6 +8,8 @@
 - SHA-256: `2b1a7ed56061ad1275847412f61e8e009ada37ef865dccc25747dcc76eea9811`.
 - Model weights are downloaded only after the user taps Download. They remain in app-private storage and are excluded from Android backup and project archives.
 - The local engine uses a 4,096-token context, bounded chapter excerpts, one inference at a time, and unloads the model after each analysis to release memory. It requires at least 4 GB total device RAM and 1.25 GB currently available before loading.
+- Each local result records the model hash, exact llama.cpp commit, CPU backend, context size, app/device build fingerprint, and creation time. Gemini results record the configured model and Interactions API provenance.
+- Provider reconciliation retains both complete structured provider results per compared chunk, the source EPUB fingerprint, differences, and user review decisions.
 - Before local providers can be selected for generation, the app runs an on-device smoke test that validates generated JSON and quote provenance. The pass is recorded against the app build and device runtime fingerprint and must be repeated after an app update, model replacement, or device migration.
 - The JNI boundary converts UTF-16/UTF-8 explicitly so non-ASCII book text is preserved.
 
@@ -27,6 +29,6 @@ Local output must pass JSON schema checks, chapter identity checks, confidence b
 
 ## Limitations
 
-The 0.6B model is intentionally a small on-device verifier, not a substitute for a larger cloud model on every chapter. Its quality and throughput must be measured on real books and target devices. Hybrid verification is limited to excerpts that fit the 4K context; larger cloud chunks are saved normally and report that local verification was skipped rather than comparing different text ranges.
+The 0.6B model is intentionally a small on-device analysis/verifier, not a substitute for a larger cloud model on every chapter. Its quality and throughput must be measured on real books and target devices. No performance or quality claim is made until those benchmarks pass. Hybrid verification is limited to excerpts that fit the 4K context; larger cloud chunks are saved normally and report that local verification was skipped rather than comparing different text ranges.
 
 Builds require recursive Git submodule checkout so `external/llama.cpp` is present.
