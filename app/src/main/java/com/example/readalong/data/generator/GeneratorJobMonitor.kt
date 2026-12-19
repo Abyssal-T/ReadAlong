@@ -94,7 +94,7 @@ class GeneratorJobMonitor(
         jobId: String,
         destinationZip: File,
         exportStore: GeneratorM4BExportStore,
-    ): GeneratorExportEntity {
+    ): GeneratorExportEntity = operationMutex.withLock {
         log("cloud-export", "Downloading completed M4B artifact; job=$jobId", null)
         val artifactSource = artifacts ?: error("GitHub artifact downloads are not configured.")
         val job = repository.getJob(jobId) ?: error("Unknown generator job.")
