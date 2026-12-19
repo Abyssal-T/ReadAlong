@@ -69,6 +69,31 @@ class GeneratorChapterSegmentPlanner(
         require(unresolvedCount == 0) {
             "$unresolvedCount dialogue passages need a reviewed character assignment before speech planning."
         }
+
+        // Verify every analyzed quote against the original EPUB before writing any segments.
+        // This prevents a stale/mismatched transcript from silently being folded into narration.
+        val requiredQuoteCounts = dialogueEntries.groupingBy { normalizeQuote(it.text) }.eachCount()
+        val foundQuoteCounts = mutableMapOf<String, Int>()
+        var verifyOffset = 0
+        val blockCount = chapter.sourceEnd - chapter.sourceStart
+        while (verifyOffset < blockCount) {
+            val page = chapterReader.readPage(projectId, chapterId, verifyOffset, pageSize)
+            if (page.isEmpty()) break
+            for (block in page) {
+                locateDialogue(block.text, dialogueEntries).forEach { span ->
+                    val key = normalizeQuote(span.quoteText)
+                    foundQuoteCounts[key] = (foundQuoteCounts[key] ?: 0) + 1
+                }
+            }
+            verifyOffset += page.size
+        }
+        val unmatchedQuotes = requiredQuoteCounts.filter { (quote, count) ->
+            (foundQuoteCounts[quote] ?: 0) < count
+        }
+        require(unmatchedQuotes.isEmpty()) {
+            "${unmatchedQuotes.values.sum()} analyzed dialogue passage(s) could not be matched to the imported EPUB text. Recheck the source alignment before planning."
+        }
+
         val narrator = cast.firstOrNull { it.castRole == "narrator" }
             ?: repository.ensureProvisionalCastMember(projectId, "Narrator", "Narration voice.").also { created ->
                 repository.updateCastIdentity(
@@ -82,7 +107,6 @@ class GeneratorChapterSegmentPlanner(
         var ordinal = 0
         var narratorCount = 0
         var dialogueCount = 0
-        val blockCount = chapter.sourceEnd - chapter.sourceStart
         while (pageOffset < blockCount) {
             val page = chapterReader.readPage(projectId, chapterId, pageOffset, pageSize)
             if (page.isEmpty()) break
@@ -125,6 +149,9 @@ class GeneratorChapterSegmentPlanner(
     private data class Span(val start: Int, val end: Int, val speakerId: String?, val quoteText: String)
     private data class TextSpan(val text: String, val sourceStart: Int, val speakerId: String?)
     private data class Piece(val text: String, val start: Int, val end: Int)
+
+    private fun normalizeQuote(value: String): String =
+        value.trim().trim('"', '“', '”', '‘', '’', '\'').lowercase()
 
     private fun locateDialogue(text: String, entries: List<DialogueQuote>): List<Span> {
         if (text.isEmpty() || entries.isEmpty()) return emptyList()
