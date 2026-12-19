@@ -111,6 +111,7 @@ object FullBackupRestoreManager {
                     }
                     zip.finish()
                 }
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "full-backup-export", "Exported full backup; files=${files.size}; bytes=${totalBytes}")
                 FullBackupRestoreSummary(files.size, totalBytes, createdAt, versionName)
             } finally {
                 snapshotRoot.deleteRecursively()
@@ -200,6 +201,7 @@ object FullBackupRestoreManager {
                         sourceAppVersion = manifest.optString("app_version", "unknown"),
                     )
                 }
+                com.example.readalong.data.diagnostics.DebugLog.record(context, "full-backup-validated", "Validated full backup; files=${summary.fileCount}; bytes=${summary.bytes}")
                 FullBackupRestoreSummary(summary.fileCount, summary.bytes, summary.createdAt, summary.sourceAppVersion)
             } catch (failure: Exception) {
                 staged.deleteRecursively()
