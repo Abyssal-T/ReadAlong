@@ -85,6 +85,54 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
     var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
     var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
+    var pendingArchiveProjectId by remember { mutableStateOf<String?>(null) }
+
+    val importProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            loading = true
+            try {
+                val staged = File(context.cacheDir, "incoming-project-${UUID.randomUUID()}.zip")
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        staged.outputStream().use { output -> input.copyTo(output, 128 * 1024) }
+                    } ?: error("Could not read the selected project archive.")
+                }
+                val result = app.generatorProjectArchive.import(staged)
+                staged.delete()
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "project-import", "Imported audiobook project ${result.projectId}; assets=${result.assets}; bytes=${result.bytes}")
+                message = "Imported '${result.title}' with ${result.assets} verified files. Your existing projects were not overwritten."
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "project-import-error", "Audiobook project import failed", failure)
+                message = failure.message ?: "Could not import the audiobook project."
+            } finally {
+                loading = false
+            }
+        }
+    }
+    val exportProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val projectId = pendingArchiveProjectId
+        pendingArchiveProjectId = null
+        if (uri != null && projectId != null) scope.launch {
+            loading = true
+            val staged = File(context.cacheDir, "outgoing-project-${UUID.randomUUID()}.zip")
+            try {
+                val result = app.generatorProjectArchive.export(projectId, staged)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { output ->
+                        staged.inputStream().use { input -> input.copyTo(output, 128 * 1024) }
+                    } ?: error("Could not write the selected archive destination.")
+                }
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "project-export", "Exported audiobook project ${result.projectId}; assets=${result.assets}; bytes=${result.bytes}")
+                message = "Exported '${result.title}' with ${result.assets} verified files."
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "project-export-error", "Audiobook project export failed", failure)
+                message = failure.message ?: "Could not export the audiobook project."
+            } finally {
+                staged.delete()
+                loading = false
+            }
+        }
+    }
 
     val saveM4bLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mp4")) { uri ->
         val selected = pendingExport
@@ -204,6 +252,15 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 "Your EPUB project, cast, voice profiles, checkpoints, and generated audio stay on this phone. Qwen speech runs locally; GitHub Actions handles Gemini chapter analysis and final M4B assembly. Encrypted temporary transfer uses GitHub itself—no Cloudflare account or cloud GPU is needed.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Project backup and transfer", style = MaterialTheme.typography.titleMedium)
+                    Text("Export a portable ZIP containing the source EPUB, chapter analysis, cast and aliases, voice assets, generated segment audio, checkpoints, and M4B exports. Import verifies every file checksum and refuses to overwrite an existing project. Credentials and model weights are never included.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(enabled = !loading, onClick = { importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }) {
+                        Text("Import project ZIP")
+                    }
+                }
+            }
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -483,6 +540,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(project.title, style = MaterialTheme.typography.titleSmall)
                             Text("Project ${project.id.take(18)}… · ${project.status}", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(enabled = !loading, onClick = {
+                                pendingArchiveProjectId = project.id
+                                val safeName = project.title.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').take(48).ifBlank { "ReadAlong_Project" }
+                                exportProjectLauncher.launch("$safeName.readalong.zip")
+                            }) { Text("Export project ZIP") }
                             castByProject[project.id].orEmpty().forEach { castMember ->
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
