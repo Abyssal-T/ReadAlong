@@ -257,24 +257,29 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Compile GitHub debug APK and focused JVM tests
+      - name: Build production ARM64 APK
         run: |
-          ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest
-          ./gradlew --no-configuration-cache testGithubDebugUnitTest --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" --tests "com.example.readalong.domain.EpubParserTest" --tests "com.example.readalong.domain.SentenceTimingTest"
-
-      - name: Stage APKs for ARM64 instrumentation runner
-        run: |
+          ./gradlew --no-configuration-cache assembleGithubDebug
           mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
-          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app.apk"
-          cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test.apk"
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
 
-      - name: Upload APKs for ARM64 instrumentation
+      # GitHub's ARM64 hosted runner does not expose /dev/kvm. Build a separate
+      # x86_64 test variant so Android instrumentation can run on the x86_64
+      # hosted runner with its supported hardware-accelerated emulator.
+      - name: Build x86_64 instrumentation APKs and focused JVM tests
+        run: |
+          ./gradlew --no-configuration-cache -PreadalongAbi=x86_64 assembleGithubDebug assembleGithubDebugAndroidTest
+          ./gradlew --no-configuration-cache testGithubDebugUnitTest --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" --tests "com.example.readalong.domain.EpubParserTest" --tests "com.example.readalong.domain.SentenceTimingTest"
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-x86_64.apk"
+          cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-x86_64.apk"
+
+      - name: Upload APKs for instrumentation and installation
         uses: actions/upload-artifact@v4
         with:
-          name: readalong-arm64-test-apks
+          name: readalong-ci-apks
           path: ${{ runner.temp }}/readalong-ci-apks/*.apk
           if-no-files-found: error
-          retention-days: 2
+          retention-days: 7
 
       - name: Preserve compile outputs for inspection
         if: always()
@@ -288,11 +293,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # Native ReadAlong libraries are ARM64-only, so run instrumentation on an ARM64 host/image.
+  # Use the x86_64 test variant on the x86_64 hosted runner. The production
+  # ARM64 APK is built separately above; no ARM64 KVM device is required.
   android-instrumentation:
     if: github.event_name == 'pull_request'
     needs: android-build
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Set up Java
@@ -309,22 +315,15 @@ jobs:
       - name: Download compiled APKs
         uses: actions/download-artifact@v4
         with:
-          name: readalong-arm64-test-apks
+          name: readalong-ci-apks
           path: ci-apks
-
-      - name: Enable KVM for instrumentation tests
-        run: |
-          test -e /dev/kvm || { echo "ARM64 runner does not expose /dev/kvm"; exit 1; }
-          ls -l /dev/kvm
-          sudo chmod 666 /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
 
       - name: Run generator and large EPUB persistence tests on ARM64 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
           target: google_apis
-          arch: arm64-v8a
+          arch: x86_64
           profile: pixel_4
           cores: 4
           ram-size: 4096M
@@ -332,8 +331,8 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb shell settings put global hide_error_dialogs 1
-            adb install -r -g ci-apks/app.apk
-            adb install -r -g ci-apks/test.apk
+            adb install -r -g ci-apks/app-x86_64.apk
+            adb install -r -g ci-apks/test-x86_64.apk
             adb shell am instrument -w -r -e class "com.example.readalong.data.generator.GeneratorPersistenceTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee generator-instrumentation.txt
             ! grep -Eq "FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed" generator-instrumentation.txt
             adb shell am instrument -w -r -e class "com.example.readalong.data.ImportedEpubTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee epub-instrumentation.txt
