@@ -256,6 +256,8 @@ class GeneratorProjectArchive(
                         href = block.href,
                         text = block.text,
                         kind = block.kind,
+                        stylesJson = JSONObject(block.styles).toString(),
+                        centered = block.centered,
                     )
                 })
             }
