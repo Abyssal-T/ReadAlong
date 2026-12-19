@@ -688,8 +688,9 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(status in setOf("queued", "running", "succeeded", "failed", "cancelled", "awaiting_result", "result_saved"))
         database.withTransaction {
             val job = dao.job(jobId) ?: kotlin.error("Unknown job")
-            dao.updateJob(jobId, status, remoteRunId, error?.take(2_000), System.currentTimeMillis())
-            event(job.projectId, "job_$status", error ?: "Job status changed to $status.", jobId, job.segmentId)
+            val safeError = error?.let { com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(it).take(2_000) }
+            dao.updateJob(jobId, status, remoteRunId, safeError, System.currentTimeMillis())
+            event(job.projectId, "job_$status", safeError ?: "Job status changed to $status.", jobId, job.segmentId)
         }
     }
 
@@ -713,7 +714,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
                 segmentId = segmentId,
                 level = "info",
                 eventType = type,
-                message = message.take(2_000),
+                message = com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(message).take(2_000),
                 createdAt = System.currentTimeMillis(),
             )
         )
