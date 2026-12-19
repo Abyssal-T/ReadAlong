@@ -156,8 +156,12 @@ object FullBackupRestoreManager {
                         "Free at least 1 GB plus the backup's uncompressed size before restoring."
                     }
                     val listed = expected.keys
-                    val actualEntries = zip.entries().asSequence().filterNot { it.isDirectory || it.name == MANIFEST }.map { it.name }.toSet()
-                    require(actualEntries == listed) { "Backup contains missing or unexpected files." }
+                    val actualNames = zip.entries().asSequence()
+                        .filterNot { it.isDirectory || it.name == MANIFEST }
+                        .map { it.name }
+                        .toList()
+                    require(actualNames.size == actualNames.toSet().size) { "Backup contains duplicate ZIP entries." }
+                    require(actualNames.toSet() == listed) { "Backup contains missing or unexpected files." }
 
                     expected.forEach { (path, metadata) ->
                         val entry = zip.getEntry(path) ?: error("Backup file is missing: $path")
