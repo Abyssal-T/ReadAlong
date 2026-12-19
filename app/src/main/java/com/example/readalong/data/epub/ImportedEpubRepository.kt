@@ -84,6 +84,12 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 old?.let { File(Uri.parse(it.uri).path.orEmpty()).takeIf { previous -> previous.parentFile == directory }?.let { previous -> previous.delete(); File(directory, "${old.editionId}-fonts").deleteRecursively() } }
                 requestAlignment(bookId)
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import", "EPUB import cancelled")
+            throw cancelled
+        } catch (failure: Exception) {
+            com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import-error", "EPUB import failed", failure)
+            throw failure
         } finally {
             if (!published) {
                 // Failed/cancelled imports must not leave orphaned paragraph batches in Room.
@@ -91,12 +97,6 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 file.delete()
                 fontDirectory.deleteRecursively()
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import", "EPUB import cancelled")
-            throw cancelled
-        } catch (failure: Exception) {
-            com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import-error", "EPUB import failed", failure)
-            throw failure
         }
         // A chosen EPUB goes beside the book too, so it syncs with the folder; one found there already is.
         try { com.example.readalong.data.importing.BookFolderFiles(context, database).saveEpub(bookId, uri) }
