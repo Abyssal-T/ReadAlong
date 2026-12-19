@@ -184,6 +184,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
         localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
+        val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus() }
+        localAnalysisMemoryReady = memoryStatus.ready
+        localAnalysisMemoryMessage = memoryStatus.message
         localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
@@ -300,6 +303,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         scope.launch { localAnalysisModelProgress = progress }
                                     }
                                     localAnalysisModelReady = app.generatorAnalysisModelStore.status().verified
+                                    val memoryStatus = app.generatorAnalysisModelStore.memoryStatus()
+                                    localAnalysisMemoryReady = memoryStatus.ready
+                                    localAnalysisMemoryMessage = memoryStatus.message
                                     localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
                                     app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
                                     message = if (localAnalysisEngineReady) "Local Qwen3 model downloaded, verified, and ready for on-device analysis." else "Model downloaded and verified, but the native inference library is unavailable on this build."
