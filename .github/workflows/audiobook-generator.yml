@@ -123,9 +123,9 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
-          ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest \\
-            --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" \\
-            --tests "com.example.readalong.domain.EpubParserTest" \\
+          ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest \
+            --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" \
+            --tests "com.example.readalong.domain.EpubParserTest" \
             --tests "com.example.readalong.domain.SentenceTimingTest"
           cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
           cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
