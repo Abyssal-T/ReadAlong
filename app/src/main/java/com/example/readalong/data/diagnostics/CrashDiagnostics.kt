@@ -31,7 +31,12 @@ object CrashDiagnostics {
      * Diagnostics can contain exception messages or paths supplied by platform libraries.
      * Strip common credentials and private storage paths before anything is copied for support.
      */
-    internal fun redact(input: String): String {
+    internal fun redact(input: String): String = redactInternal(input, 24_000)
+
+    /** Same credential/path filtering without truncating user project records. */
+    internal fun redactPortable(input: String): String = redactInternal(input, Int.MAX_VALUE)
+
+    private fun redactInternal(input: String, maxChars: Int): String {
         var value = input
         value = Regex("(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+").replace(value) { "${it.groupValues[1]}[REDACTED]" }
         value = Regex("(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,})").replace(value, "[REDACTED_CREDENTIAL]")
@@ -41,7 +46,7 @@ object CrashDiagnostics {
         value = Regex("(?i)([?&](?:token|key|password|access_token)=)[^&\\s]+").replace(value) { "${it.groupValues[1]}[REDACTED]" }
         value = Regex("/(?:data/user/0|data/data)/[^\\s)]+").replace(value, "[APP_PRIVATE_PATH]")
         value = Regex("/storage/emulated/\\d+/[^\\s)]+").replace(value, "[DEVICE_STORAGE_PATH]")
-        return value.take(24_000)
+        return value.take(maxChars)
     }
 
     /** The last saved transcription error of each book, which isn't a crash and so isn't in last-crash.txt. */
