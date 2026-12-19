@@ -1214,7 +1214,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 }
                                 if (unverifiableChunkCount > 0) {
                                     Text(
-                                        "$unverifiableChunkCount chunk(s) exceed the local model's safe context and were not compared. Re-run chapter analysis with local verification enabled to use smaller cloud chunks.",
+                                        "$unverifiableChunkCount chunk(s) exceed the local model's safe context and were not compared. Their cloud results remain intact; local comparison was skipped.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
