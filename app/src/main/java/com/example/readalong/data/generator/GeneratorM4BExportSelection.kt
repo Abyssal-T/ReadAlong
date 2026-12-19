@@ -56,8 +56,10 @@ object GeneratorM4BExportSelectionBuilder {
                     require(items.isNotEmpty()) {
                         "Full audiobook export requires every chapter to be analyzed and planned."
                     }
-                    require(items.all(isAudioReady)) {
-                        "Full audiobook export requires verified audio for every segment."
+                    for (segment in items) {
+                        require(isAudioReady(segment)) {
+                            "Full audiobook export requires verified audio for every segment."
+                        }
                     }
                     includedChapters += chapter
                     includedSegments += items
@@ -66,7 +68,15 @@ object GeneratorM4BExportSelectionBuilder {
             GeneratorM4BExportScope.COMPLETED_CHAPTERS -> {
                 for (chapter in orderedChapters) {
                     val items = grouped[chapter.id].orEmpty()
-                    if (items.isEmpty() || !items.all(isAudioReady)) break
+                    if (items.isEmpty()) break
+                    var chapterComplete = true
+                    for (segment in items) {
+                        if (!isAudioReady(segment)) {
+                            chapterComplete = false
+                            break
+                        }
+                    }
+                    if (!chapterComplete) break
                     includedChapters += chapter
                     includedSegments += items
                 }
@@ -78,7 +88,11 @@ object GeneratorM4BExportSelectionBuilder {
                 for (chapter in orderedChapters) {
                     val items = grouped[chapter.id].orEmpty()
                     if (items.isEmpty()) break
-                    val readyPrefix = items.takeWhile(isAudioReady)
+                    val readyPrefix = mutableListOf<GeneratorSegmentEntity>()
+                    for (segment in items) {
+                        if (!isAudioReady(segment)) break
+                        readyPrefix += segment
+                    }
                     if (readyPrefix.isEmpty()) break
                     includedChapters += chapter
                     includedSegments += readyPrefix
