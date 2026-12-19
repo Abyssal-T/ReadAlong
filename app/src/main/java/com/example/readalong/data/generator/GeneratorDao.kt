@@ -28,6 +28,13 @@ interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importJobs(values: List<GeneratorJobEntity>)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importEvents(values: List<GeneratorEventEntity>)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importExports(values: List<GeneratorExportEntity>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSourceBlocks(values: List<GeneratorSourceBlockEntity>)
+    @Query("SELECT * FROM generator_source_blocks WHERE projectId = :projectId ORDER BY ordinal LIMIT :limit OFFSET :offset")
+    suspend fun sourceBlockPage(projectId: String, offset: Int, limit: Int): List<GeneratorSourceBlockEntity>
+    @Query("SELECT COUNT(*) FROM generator_source_blocks WHERE projectId = :projectId")
+    suspend fun sourceBlockCount(projectId: String): Int
+    @Query("DELETE FROM generator_source_blocks WHERE projectId = :projectId")
+    suspend fun clearSourceBlocks(projectId: String)
 
     @Query("SELECT * FROM generator_projects ORDER BY updatedAt DESC")
     fun observeProjects(): Flow<List<GeneratorProjectEntity>>
