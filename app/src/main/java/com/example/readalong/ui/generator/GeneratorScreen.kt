@@ -458,6 +458,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         "Role: ${castMember.castRole} · ${if (castMember.identityLocked) "identity locked" else "editable identity"}",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
+                                    if (castMember.analysisEvidence.isNotBlank()) {
+                                        Text("Analysis evidence: ${castMember.analysisEvidence}", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            "Speaker/character confidence: ${(castMember.analysisConfidence * 100).toInt()}%",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
                                     Text(
                                         if (appearances.isEmpty()) "Chapter appearances: not identified yet"
                                         else "First appearance: ${appearances.first().title} · Latest: ${appearances.last().title} · ${appearances.size} chapter(s)",
