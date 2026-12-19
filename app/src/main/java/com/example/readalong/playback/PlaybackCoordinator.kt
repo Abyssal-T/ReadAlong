@@ -14,7 +14,10 @@ import kotlinx.coroutines.sync.withLock
 /** A single UI facade. Fictional silent samples never feed the real audio service. */
 class PlaybackCoordinator(context: Context, repository: BookRepository, private val database: ReadAlongDatabase,
     private val store: PlaybackStore, private val notes: com.example.readalong.data.book.BookNotesRepository? = null) : PlaybackControls {
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + com.example.readalong.data.diagnostics.BackgroundFailures.handler("Playback"))
+    private fun debug(event: String, detail: String) =
+        com.example.readalong.data.diagnostics.DebugLog.record(appContext, event, detail)
     private val demo = DemoPlaybackController(repository)
     private val connection = PlaybackConnection(context)
     private val selectedDemo = MutableStateFlow(false)
@@ -47,10 +50,17 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
                 check(result.resultCode == SessionResult.RESULT_SUCCESS) { "Couldn't open audio. Check file access and rescan its folder." }
             }
             database.bookDao().putMetadata(com.example.readalong.data.local.LibraryMetadataEntity("current_book", book.id))
+            debug("playback-book-selected", "Selected audiobook source; demo=${book.isDemo}")
         }
     } }
-    override fun pause() = if (selectedDemo.value) demo.pause() else run { connection.controller().pause() }
-    override fun play() = if (selectedDemo.value) { if (!demo.state.value.isPlaying) demo.toggle(); Unit } else run { connection.controller().play() }
+    override fun pause() {
+        debug("playback-pause", "Pause requested; demo=${selectedDemo.value}; positionMs=${state.value.positionMs}")
+        if (selectedDemo.value) demo.pause() else connection.controller().pause()
+    }
+    override fun play() {
+        debug("playback-play", "Play requested; demo=${selectedDemo.value}; positionMs=${state.value.positionMs}")
+        if (selectedDemo.value) { if (!demo.state.value.isPlaying) demo.toggle() } else connection.controller().play()
+    }
     /**
      * Saves where the listener is before a jump, for Listening history. Skips, chapter changes and tapped
      * sentences always count; other seeks only when they move at least 15 s. The demo book keeps no history.
@@ -65,24 +75,45 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
         val entry = com.example.readalong.domain.model.HistoryEntry(now.positionMs, kind, now.chapterTitle, System.currentTimeMillis())
         scope.launch { runCatching { notes.addHistory(bookId, entry) } }
     }
-    override fun listenFrom(positionMs: Long) = remember(com.example.readalong.domain.model.JumpKind.SENTENCE, positionMs).let { if (selectedDemo.value) { demo.seek(positionMs); if (!demo.state.value.isPlaying) demo.toggle(); Unit } else run {
-        connection.command(SEEK_BOOK, Bundle().apply { putLong("positionMs", positionMs.coerceAtLeast(0)); putBoolean("play", true) })
-    } }
-    override fun toggle() = if (selectedDemo.value) demo.toggle() else run {
-        val id = state.value.bookId ?: return@run
-        connection.command(SELECT_BOOK, Bundle().apply { putString("bookId", id) })
-        val player = connection.controller()
-        if (player.playWhenReady) player.pause() else { if (player.playerError != null) player.prepare(); player.play() }
+    override fun listenFrom(positionMs: Long) {
+        debug("playback-listen-from", "Sentence navigation requested; targetMs=${positionMs.coerceAtLeast(0)}; demo=${selectedDemo.value}")
+        remember(com.example.readalong.domain.model.JumpKind.SENTENCE, positionMs)
+        if (selectedDemo.value) {
+            demo.seek(positionMs)
+            if (!demo.state.value.isPlaying) demo.toggle()
+        } else {
+            connection.command(SEEK_BOOK, Bundle().apply { putLong("positionMs", positionMs.coerceAtLeast(0)); putBoolean("play", true) })
+        }
     }
-    override fun seek(positionMs: Long) { remember(com.example.readalong.domain.model.JumpKind.SEEK, positionMs); seekTo(positionMs) }
+    override fun toggle() {
+        debug("playback-toggle", "Playback toggle requested; demo=${selectedDemo.value}; positionMs=${state.value.positionMs}")
+        if (selectedDemo.value) {
+            demo.toggle()
+        } else {
+            val id = state.value.bookId ?: return
+            connection.command(SELECT_BOOK, Bundle().apply { putString("bookId", id) })
+            val player = connection.controller()
+            if (player.playWhenReady) player.pause() else { if (player.playerError != null) player.prepare(); player.play() }
+        }
+    }
+    override fun seek(positionMs: Long) {
+        debug("playback-seek", "Seek requested; targetMs=${positionMs.coerceAtLeast(0)}; demo=${selectedDemo.value}")
+        remember(com.example.readalong.domain.model.JumpKind.SEEK, positionMs)
+        seekTo(positionMs)
+    }
     private fun seekTo(positionMs: Long) = if (selectedDemo.value) demo.seek(positionMs) else run {
         connection.command(SEEK_BOOK, Bundle().apply { putLong("positionMs", positionMs.coerceAtLeast(0)) })
     }
     override fun skip(deltaMs: Long) {
+        debug("playback-skip", "Skip requested; deltaMs=${deltaMs}; positionMs=${state.value.positionMs}")
         remember(if (deltaMs < 0) com.example.readalong.domain.model.JumpKind.SKIP_BACK else com.example.readalong.domain.model.JumpKind.SKIP_FORWARD)
         seekTo(state.value.positionMs + deltaMs)
     }
-    override fun speed(value: Float) = if (selectedDemo.value) demo.speed(value) else run { connection.controller().setPlaybackSpeed(com.example.readalong.domain.model.roundSpeed(value)) }
+    override fun speed(value: Float) {
+        val rounded = com.example.readalong.domain.model.roundSpeed(value)
+        debug("playback-speed", "Playback speed changed; speed=${rounded}")
+        if (selectedDemo.value) demo.speed(rounded) else connection.controller().setPlaybackSpeed(rounded)
+    }
     override fun sleep(minutes: Int?) = if (selectedDemo.value) demo.sleep(minutes) else run {
         connection.command(SLEEP_TIMER, Bundle().apply { putInt("minutes", minutes ?: 0) })
     }
@@ -92,7 +123,11 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
     override fun sleepAtChapterEnd() = if (selectedDemo.value) demo.sleepAtChapterEnd() else run {
         connection.command(SLEEP_TIMER, Bundle().apply { putBoolean("chapterEnd", true) })
     }
-    override fun chapter(index: Int) = remember(com.example.readalong.domain.model.JumpKind.CHAPTER).let { if (selectedDemo.value) demo.chapter(index) else run { connection.command(SEEK_CHAPTER, Bundle().apply { putInt("chapterIndex", index) }) } }
+    override fun chapter(index: Int) {
+        debug("playback-chapter", "Chapter navigation requested; index=${index}; demo=${selectedDemo.value}")
+        remember(com.example.readalong.domain.model.JumpKind.CHAPTER)
+        if (selectedDemo.value) demo.chapter(index) else connection.command(SEEK_CHAPTER, Bundle().apply { putInt("chapterIndex", index) })
+    }
     suspend fun releaseBook(bookId: String) = withContext(Dispatchers.Main.immediate) {
         selectLock.withLock {
             if (state.value.bookId == bookId) {
