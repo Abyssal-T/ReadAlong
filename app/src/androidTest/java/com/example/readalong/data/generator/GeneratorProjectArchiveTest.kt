@@ -13,6 +13,8 @@ import java.util.zip.ZipOutputStream
 import java.security.MessageDigest
 import java.util.zip.CRC32
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -167,10 +169,10 @@ class GeneratorProjectArchiveTest {
             GeneratorAudioStore(context, destinationDb),
             GeneratorVoiceAssetStore(context),
         )
-        val concurrentImports = kotlinx.coroutines.coroutineScope {
+        val concurrentImports = coroutineScope {
             listOf(
-                kotlinx.coroutines.async { runCatching { destinationArchiveService.import(archive) } },
-                kotlinx.coroutines.async { runCatching { destinationArchiveService.import(archive) } },
+                async { runCatching { destinationArchiveService.import(archive) } },
+                async { runCatching { destinationArchiveService.import(archive) } },
             ).map { it.await() }
         }
         assertEquals("Only one concurrent import may publish a project", 1, concurrentImports.count { it.isSuccess })
