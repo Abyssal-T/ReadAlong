@@ -151,12 +151,15 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         source_chapter_count = int(
             manifest.get("source_chapter_count", archive.get("source_chapter_count", archive.get("chapter_count", -1)))
         )
+        source_segment_count = int(manifest.get("source_segment_count", archive.get("source_segment_count", -1)))
         if export_scope not in {"FULL", "COMPLETED_CHAPTERS", "CURRENT_PROGRESS"}:
             raise JobContractError("M4B export scope is not supported")
         if source_chapter_count < 1 or int(archive.get("chapter_count", -1)) < 1:
             raise JobContractError("M4B export chapter counts are invalid")
         if int(archive.get("source_chapter_count", source_chapter_count)) != source_chapter_count:
             raise JobContractError("M4B source chapter count does not match its encrypted manifest")
+        if source_segment_count < len(manifest_segments) or int(archive.get("source_segment_count", source_segment_count)) != source_segment_count:
+            raise JobContractError("M4B source segment count does not match its encrypted manifest")
         if str(archive.get("export_scope", export_scope)) != export_scope:
             raise JobContractError("M4B export scope does not match its encrypted manifest")
         if int(archive.get("chapter_count", -1)) > source_chapter_count:
@@ -197,6 +200,7 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
             raise JobContractError("Assembled M4B chapter count does not match the source project")
         assembly["export_scope"] = export_scope
         assembly["source_chapter_count"] = source_chapter_count
+        assembly["source_segment_count"] = source_segment_count
         assembly["segment_count"] = len(segments)
         assembly["segment_manifest"] = segment_manifest
         result = {
