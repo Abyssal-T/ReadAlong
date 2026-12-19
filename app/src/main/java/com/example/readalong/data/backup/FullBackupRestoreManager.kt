@@ -262,12 +262,16 @@ object FullBackupRestoreManager {
             return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
         } catch (failure: Exception) {
             val rolledBack = if (inProgress.isFile) runCatching { restoreRollback(context, rollback) }.isSuccess else true
-            rollback.deleteRecursively()
-            marker.delete()
+            if (rolledBack) {
+                rollback.deleteRecursively()
+                marker.delete()
+            } else {
+                marker.writeText("rollback-retry")
+            }
             val message = if (rolledBack) {
                 failure.message ?: "Restore failed; the previous app data was restored."
             } else {
-                "Restore failed and automatic rollback could not be verified. Keep the original backup file."
+                "Restore failed and automatic rollback could not be verified. Rollback data was retained for another recovery attempt. Keep the original backup file."
             }
             File(context.noBackupFilesDir, "full-restore-error.txt").writeText(message)
             return FullBackupRestoreOutcome(false, message)
