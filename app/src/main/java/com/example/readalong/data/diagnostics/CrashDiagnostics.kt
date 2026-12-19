@@ -31,7 +31,7 @@ object CrashDiagnostics {
      * Diagnostics can contain exception messages or paths supplied by platform libraries.
      * Strip common credentials and private storage paths before anything is copied for support.
      */
-    private fun redact(input: String): String {
+    internal fun redact(input: String): String {
         var value = input
         value = Regex("(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+").replace(value) { "${it.groupValues[1]}[REDACTED]" }
         value = Regex("(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,})").replace(value, "[REDACTED_CREDENTIAL]")
