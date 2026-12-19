@@ -74,6 +74,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
     var qwenSpeechReady by remember { mutableStateOf(false) }
     var qwenVoiceDesignReady by remember { mutableStateOf(false) }
+    var localAnalysisModelReady by remember { mutableStateOf(false) }
+    var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -172,6 +174,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
+        localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
         payloadKeySaved = app.generatorPayloadKeyVault.read() != null
