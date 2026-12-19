@@ -246,7 +246,8 @@ class GeneratorProjectArchive(
             )
             sourceBlocksProjectId = project.id
             val sourceDao = database.generatorDao()
-            EpubParser().parseStreaming(projectFile, { currentCoroutineContext().ensureActive() }) { batch ->
+            val importJob = currentCoroutineContext()[kotlinx.coroutines.Job]
+            EpubParser().parseStreaming(projectFile, { importJob?.ensureActive() }) { batch ->
                 sourceDao.putSourceBlocks(batch.map { block ->
                     GeneratorSourceBlockEntity(
                         projectId = project.id,
