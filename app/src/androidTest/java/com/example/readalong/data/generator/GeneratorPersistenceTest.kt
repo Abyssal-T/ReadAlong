@@ -706,6 +706,7 @@ class GeneratorPersistenceTest {
         assertTrue(savedDialogue.length() == 1)
         assertTrue(saved.optString("resolved_speaker_id") == cast.id)
         assertTrue(saved.optBoolean("manual_reviewed"))
+        assertTrue(repository.getCastMember(cast.id)!!.identityKind == "confirmed")
     }
 
 
