@@ -38,7 +38,7 @@ abstract class GeneratorDatabase : RoomDatabase() {
                 .build().also { instance = it }
         }
 
-        private val MIGRATION_3_4 = object : Migration(3, 4) {
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE generator_cast ADD COLUMN analysisEvidence TEXT NOT NULL DEFAULT ''")
                 database.execSQL("ALTER TABLE generator_cast ADD COLUMN analysisConfidence REAL NOT NULL DEFAULT 0.0")
