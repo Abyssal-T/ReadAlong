@@ -167,6 +167,12 @@ class GeminiChapterAnalyzer:
         except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
             raise GeminiAnalysisError("Gemini returned an invalid structured response") from exc
         validate_analysis(result, chapter_id, {str(item["speaker_id"]) for item in cast})
+        result["provenance"] = {
+            "provider": "Gemini",
+            "model": self.model,
+            "runtime": "Google Gemini Interactions API",
+            "store": False,
+        }
         return result
 
 
