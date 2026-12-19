@@ -55,8 +55,10 @@ class GeneratorChapterSegmentPlanner(
                     .ifBlank { item.optString("matched_speaker_id") }
                 val quote = item.optString("quote").trim()
                 val confidence = item.optDouble("confidence", 0.0)
-                if (speakerId.isBlank() || speakerId !in castById || quote.isBlank() || confidence < 0.75) null
-                else DialogueQuote(quote, speakerId)
+                val manuallyReviewed = item.optBoolean("manual_reviewed")
+                if (speakerId.isBlank() || speakerId !in castById || quote.isBlank() ||
+                    (confidence < 0.75 && !manuallyReviewed)
+                ) null else DialogueQuote(quote, speakerId)
             }
         }
 
