@@ -17,4 +17,5 @@ ReadAlong keeps the canonical project, cast, chapter checkpoints, and completed 
 
 - Android battery optimization, force-stop, storage pressure, and WorkManager scheduling can delay background work. The app performs another recovery pass when it next enters the background or is reopened.
 - A cloud artifact that has expired before download cannot be recovered; the job is marked failed and must be rerun.
+- Pending cloud payloads/results are encrypted with a device-bound Keystore key. If that key is lost during uninstall or migration, the artifact cannot be decrypted; the worker marks the job failed and the chapter/export must be submitted again.
 - Local verification requires the downloaded model, sufficient RAM, and a self-test pass for the current app build.
