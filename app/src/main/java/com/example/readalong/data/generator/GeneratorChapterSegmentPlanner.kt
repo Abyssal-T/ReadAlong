@@ -70,6 +70,10 @@ class GeneratorChapterSegmentPlanner(
                 }
             }
         }
+        val unresolvedCount = dialogueEntries.count { it.speakerId == null }
+        require(unresolvedCount == 0) {
+            "$unresolvedCount dialogue passages need a reviewed character assignment before speech planning."
+        }
 
         var pageOffset = 0
         var ordinal = 0
