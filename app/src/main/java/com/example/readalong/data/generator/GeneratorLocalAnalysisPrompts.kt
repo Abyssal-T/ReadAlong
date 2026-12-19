@@ -138,16 +138,21 @@ object GeneratorLocalAnalysisPrompts {
             .put("unresolved_references", unresolved)
             .put("chunk", chunk)
             .put("provider", "local")
-            .put("provenance", JSONObject()
-                .put("provider", "Local Qwen3")
-                .put("model", "Qwen3-0.6B-Q4_K_M")
-                .put("model_sha256", GeneratorAnalysisModelStore.MODEL_SHA256)
-                .put("runtime", "llama.cpp")
-                .put("runtime_version", GeneratorLocalAnalysisEngine.RUNTIME_COMMIT)
-                .put("backend", "CPU")
-                .put("context_tokens", GeneratorLocalAnalysisEngine.CONTEXT_TOKENS)
-                .put("app_build", GeneratorLocalAnalysisBuildFingerprint.current())
-                .put("created_at", System.currentTimeMillis()))
+    }
+
+    fun attachProvenance(result: JSONObject, appBuild: String): JSONObject {
+        require(appBuild.isNotBlank()) { "Local analysis app-build fingerprint is missing." }
+        result.put("provenance", JSONObject()
+            .put("provider", "Local Qwen3")
+            .put("model", "Qwen3-0.6B-Q4_K_M")
+            .put("model_sha256", GeneratorAnalysisModelStore.MODEL_SHA256)
+            .put("runtime", "llama.cpp")
+            .put("runtime_version", GeneratorLocalAnalysisEngine.RUNTIME_COMMIT)
+            .put("backend", "CPU")
+            .put("context_tokens", GeneratorLocalAnalysisEngine.CONTEXT_TOKENS)
+            .put("app_build", appBuild)
+            .put("created_at", System.currentTimeMillis()))
+        return result
     }
 
     private fun requireConfidence(item: JSONObject, label: String) {
