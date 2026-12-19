@@ -707,4 +707,23 @@ class GeneratorPersistenceTest {
         assertTrue(saved.optString("resolved_speaker_id") == cast.id)
         assertTrue(saved.optBoolean("manual_reviewed"))
     }
+
+
+    @Test fun userAddedCharacterConfirmsExistingAliasWithoutCreatingDuplicate() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "user-cast-${UUID.randomUUID()}"
+        repository.createProject(projectId, "User cast", "2".repeat(64), "/private/user-cast.epub")
+        val first = repository.ensureProvisionalCastMember(projectId, "Mira")
+        repository.updateCastIdentity(first.id, "Mira Vale", listOf("Mira"), "User notes.", false, "character")
+        val added = repository.createConfirmedCastMember(projectId, "Mira")
+        assertTrue(added.id == first.id)
+        assertTrue(added.displayName == "Mira Vale")
+        assertTrue(added.identityKind == "confirmed")
+        assertTrue(added.notes == "User notes.")
+        assertTrue(repository.getCastMembers(projectId).size == 1)
+    }
 }
