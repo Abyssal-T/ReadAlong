@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <exception>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -225,8 +227,13 @@ Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeGenerate(
         }
         tokens.resize(static_cast<size_t>(tokenCount));
         const uint32_t contextSize = llama_n_ctx(runtime->context);
-        const int32_t outputLimit = std::clamp(maxTokens, 1, 2048);
-        if (tokens.size() + static_cast<size_t>(outputLimit) >= contextSize) {
+        const int32_t requestedLimit = std::clamp(maxTokens, 1, 2048);
+        const uint32_t availableOutput = contextSize > tokens.size() + 16
+            ? contextSize - static_cast<uint32_t>(tokens.size()) - 16
+            : 0;
+        const int32_t outputLimit = static_cast<int32_t>(std::min<uint32_t>(
+            static_cast<uint32_t>(requestedLimit), availableOutput));
+        if (outputLimit < 1) {
             throwState(env, "Local analysis prompt is too large for the 4K model context. Reduce the chapter excerpt.");
             return nullptr;
         }
