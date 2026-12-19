@@ -29,6 +29,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
     fun observe(bookId: String) = dao.observe(bookId)
 
     suspend fun import(bookId: String, uri: Uri) = lock.withLock { withContext(Dispatchers.IO) {
+        com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import", "Starting EPUB import")
         requireNotNull(database.bookDao().findBook(bookId))
         val directory = File(context.filesDir, "imported-epubs").apply { mkdirs() }
         val id = UUID.randomUUID().toString()
@@ -90,11 +91,18 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 file.delete()
                 fontDirectory.deleteRecursively()
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import", "EPUB import cancelled")
+            throw cancelled
+        } catch (failure: Exception) {
+            com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import-error", "EPUB import failed", failure)
+            throw failure
         }
         // A chosen EPUB goes beside the book too, so it syncs with the folder; one found there already is.
         try { com.example.readalong.data.importing.BookFolderFiles(context, database).saveEpub(bookId, uri) }
         catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: Exception) { }
+        catch (failure: Exception) { com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import-warning", "Could not copy EPUB beside the audiobook folder", failure) }
+        com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import", "EPUB import completed; source blocks=${dao.blockCount(bookId, id)}")
     } }
 
     suspend fun preference(bookId: String, value: String) {
