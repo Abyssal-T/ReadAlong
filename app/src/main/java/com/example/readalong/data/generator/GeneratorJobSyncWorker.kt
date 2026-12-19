@@ -104,7 +104,7 @@ class GeneratorJobSyncWorker(
                             failure,
                         )
                         val reason = failure.message.orEmpty()
-                        val permanent = listOf("expired", "invalid", "does not match", "checksum", "quote is not present")
+                        val permanent = listOf("expired", "invalid", "does not match", "checksum", "quote is not present", "aead", "authentication tag", "bad tag", "decrypt")
                             .any { reason.contains(it, ignoreCase = true) }
                         if (permanent) {
                             app.generatorRepository.recordJobResult(
