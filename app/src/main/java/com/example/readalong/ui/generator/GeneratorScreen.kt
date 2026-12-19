@@ -1392,7 +1392,69 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             try {
                                                 com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-download", "Downloading completed chapter analysis job=${job.id}")
                                                 val result = app.generatorJobMonitor.downloadChapterAnalysis(job.id)
-                                                message = "Saved chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
+                                                message = "Saved cloud chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
+                                                val currentMode = runCatching {
+                                                    com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
+                                                }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST)
+                                                val shouldVerifyLocally = localAnalysisEngineReady &&
+                                                    currentMode in setOf(
+                                                        com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST,
+                                                        com.example.readalong.data.generator.GeneratorAnalysisMode.HYBRID,
+                                                    )
+                                                if (shouldVerifyLocally && result.chunkJson != null && result.chunkIndex >= 0) {
+                                                    try {
+                                                        val chunk = JSONObject(result.chunkJson)
+                                                        val excerpt = app.generatorChapterReader.readTextChunk(
+                                                            projectId = job.projectId,
+                                                            chapterId = result.chapterId,
+                                                            blockOffset = chunk.optInt("block_offset"),
+                                                            charOffset = chunk.optInt("char_offset"),
+                                                            maxChars = 12_000,
+                                                        )
+                                                        require(
+                                                            excerpt.nextBlockOffset == chunk.optInt("next_block_offset") &&
+                                                                excerpt.nextCharOffset == chunk.optInt("next_char_offset")
+                                                        ) { "This cloud chunk is larger than the local verifier's safe context. Use smaller chunks for hybrid verification." }
+                                                        val cast = JSONArray().apply {
+                                                            app.generatorRepository.getCastMembers(job.projectId).forEach { member ->
+                                                                put(JSONObject()
+                                                                    .put("speaker_id", member.id)
+                                                                    .put("canonical_name", member.displayName)
+                                                                    .put("identity_kind", member.identityKind)
+                                                                    .put("gender_presentation", member.genderPresentation)
+                                                                    .put("aliases", runCatching { JSONArray(member.aliasesJson) }.getOrDefault(JSONArray()))
+                                                                    .put("notes", member.notes)
+                                                                    .put("voice_profile_id", member.voiceProfileId))
+                                                            }
+                                                        }
+                                                        val localCast = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.boundedKnownCast(cast, excerpt.text)
+                                                        val localRaw = app.generatorLocalAnalysisEngine.generate(
+                                                            com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
+                                                            com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(
+                                                                result.chapterId, result.chapterId, excerpt.text, localCast,
+                                                            ),
+                                                        )
+                                                        val knownIds = (0 until localCast.length()).mapNotNull { index ->
+                                                            localCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
+                                                        }.toSet()
+                                                        val localResult = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
+                                                            localRaw, result.chapterId, excerpt.text, knownIds, chunk,
+                                                        )
+                                                        val cloudResult = JSONObject()
+                                                            .put("chapter_id", result.chapterId)
+                                                            .put("entities", JSONArray(result.entitiesJson))
+                                                            .put("dialogue", JSONArray(result.dialogueJson))
+                                                            .put("chunk", chunk)
+                                                        val comparison = app.generatorRepository.saveProviderComparison(
+                                                            job.projectId, result.chapterId, cloudResult.toString(), localResult.toString(),
+                                                        )
+                                                        message = "Saved cloud analysis and ran local verification. ${comparison.optInt("discrepancy_count")} total differences; ${comparison.optInt("unresolved_count")} need review."
+                                                        com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify", "Compared cloud and local chapter results; chapter=${result.chapterId}; chunk=${result.chunkIndex}")
+                                                    } catch (verificationFailure: Exception) {
+                                                        message = "Cloud analysis was saved. Local verification could not complete: " + (verificationFailure.message ?: "unknown local verification error")
+                                                        com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify-error", "Cloud result saved but local verification failed", verificationFailure)
+                                                    }
+                                                }
                                                 localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                                 castByProject = castByProject + (job.projectId to app.generatorRepository.getCastMembers(job.projectId))
                                                 chaptersByProject = chaptersByProject + (job.projectId to app.generatorRepository.getChapters(job.projectId))
