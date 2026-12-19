@@ -31,8 +31,12 @@ class WorkerTests(unittest.TestCase):
         manifest = {
             "schema_version": 1,
             "project_id": project_id,
+            "export_scope": "CURRENT_PROGRESS",
+            "source_chapter_count": 2,
+            "source_segment_count": 3,
             "metadata": {"title": "Test audiobook", "album": "Test audiobook"},
             "segments": [{
+                "segment_id": "segment-1",
                 "path": "segments/segment-0000000.audio",
                 "sha256": audio_sha,
                 "chapter_id": "chapter-1",
@@ -61,6 +65,8 @@ class WorkerTests(unittest.TestCase):
                 "release_tag": tag,
                 "chapter_count": 1,
                 "segment_count": 1,
+                "source_chapter_count": 2,
+                "export_scope": "CURRENT_PROGRESS",
                 "chunks": [{
                     "name": "archive-000.enc",
                     "url": f"https://github.com/Abyssal-T/ReadAlong/releases/download/{tag}/archive-000.enc",
@@ -92,6 +98,10 @@ class WorkerTests(unittest.TestCase):
                 result = _assemble_export(payload, args)
             self.assertEqual(result["operation"], "assemble-m4b")
             self.assertEqual(result["export"]["chapter_count"], 1)
+            self.assertEqual(result["export"]["export_scope"], "CURRENT_PROGRESS")
+            self.assertEqual(result["export"]["source_chapter_count"], 2)
+            self.assertEqual(result["export"]["segment_count"], 1)
+            self.assertEqual(result["export"]["segment_manifest"], [{"id": "segment-1", "sha256": audio_sha}])
             self.assertEqual(json.loads(result_path.read_text())["job_id"], job_id)
 
     def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
