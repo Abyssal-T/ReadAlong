@@ -21,8 +21,10 @@ class GeneratorJobMonitor(
     private val repository: GeneratorRepository,
     private val runs: GeneratorWorkflowRunSource,
     private val artifacts: GeneratorArtifactSource? = null,
+    private val log: (category: String, message: String, failure: Throwable?) -> Unit = { _, _, _ -> },
 ) {
     suspend fun downloadChapterAnalysis(jobId: String): GeneratorChapterAnalysisResult {
+        log("cloud-analysis", "Downloading completed analysis result; job=$jobId", null)
         val artifactSource = artifacts ?: error("GitHub artifact downloads are not configured.")
         val job = repository.getJob(jobId) ?: error("Unknown generator job.")
         require(job.status == "succeeded") { "The Gemini analysis job has not completed successfully." }
@@ -41,6 +43,7 @@ class GeneratorJobMonitor(
         require(chapterId.matches(CHAPTER_ID_PATTERN)) { "Gemini result has an invalid chapter ID." }
         repository.saveChapterAnalysis(job.projectId, chapterId, resultJson)
         repository.recordJobResult(jobId, "result_saved")
+        log("cloud-analysis", "Analysis result verified and saved; job=$jobId; chapter=$chapterId; entities=${result.optJSONArray("entities")?.length() ?: 0}; dialogue=${result.optJSONArray("dialogue")?.length() ?: 0}", null)
         // The phone has the durable copy now; remove the short-lived GitHub transfer artifact.
         runCatching { artifactSource.deleteArtifact(artifact.id) }
         return GeneratorChapterAnalysisResult(
@@ -80,6 +83,7 @@ class GeneratorJobMonitor(
         destinationZip: File,
         exportStore: GeneratorM4BExportStore,
     ): GeneratorExportEntity {
+        log("cloud-export", "Downloading completed M4B artifact; job=$jobId", null)
         val artifactSource = artifacts ?: error("GitHub artifact downloads are not configured.")
         val job = repository.getJob(jobId) ?: error("Unknown generator job.")
         require(job.operation == "assemble-m4b") { "This job is not an M4B export." }
@@ -136,6 +140,7 @@ class GeneratorJobMonitor(
             val expectedChapters = repository.getChapters(job.projectId).size
             require(chapterCount == expectedChapters) { "Downloaded M4B chapter count does not match the phone's indexed EPUB." }
             val saved = exportStore.commitExport(job.projectId, m4bFile, sha, durationMs, chapterCount)
+            log("cloud-export", "Verified M4B artifact saved locally; job=$jobId; bytes=$bytes; chapters=$chapterCount", null)
             withContext(NonCancellable) {
                 runCatching { repository.recordJobResult(jobId, "result_saved") }
                 runCatching { artifactSource.deleteArtifact(artifact.id) }
@@ -166,6 +171,7 @@ class GeneratorJobMonitor(
         val jobs = repository.getJobs(projectId)
         if (jobs.isEmpty()) return emptyList()
         val remoteRuns = runs.recentRuns(100)
+        log("cloud-jobs", "Checking remote job states; project=$projectId; localJobs=${jobs.size}; remoteRuns=${remoteRuns.size}", null)
         jobs.filter { it.status in setOf("queued", "awaiting_result", "running") }.forEach { job ->
             val remote = remoteRuns.firstOrNull { it.name.contains(job.id) } ?: return@forEach
             val nextStatus = when (remote.status) {
@@ -181,6 +187,7 @@ class GeneratorJobMonitor(
             val error = if (nextStatus == "failed") {
                 "GitHub Actions job ended with ${remote.conclusion ?: "unknown"}."
             } else null
+            if (nextStatus != job.status) log("cloud-jobs", "Remote job state changed; job=${job.id}; ${job.status} -> $nextStatus", null)
             repository.recordJobResult(
                 jobId = job.id,
                 status = nextStatus,
