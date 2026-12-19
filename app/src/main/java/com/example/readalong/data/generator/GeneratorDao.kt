@@ -50,8 +50,8 @@ interface GeneratorDao {
     @Query("UPDATE generator_cast SET voiceProfileId = :profileId, updatedAt = :updatedAt WHERE id = :castId")
     suspend fun assignVoiceProfile(castId: String, profileId: String, updatedAt: Long): Int
 
-    @Query("UPDATE generator_cast SET genderPresentation = :genderPresentation, notes = :notes, updatedAt = :updatedAt WHERE id = :castId AND identityKind = 'provisional' AND voiceProfileId IS NULL AND identityLocked = 0")
-    suspend fun updateProvisionalCastDetails(castId: String, genderPresentation: String, notes: String, updatedAt: Long): Int
+    @Query("UPDATE generator_cast SET genderPresentation = CASE WHEN identityLocked = 0 THEN :genderPresentation ELSE genderPresentation END, analysisEvidence = :evidence, analysisConfidence = :confidence, updatedAt = :updatedAt WHERE id = :castId")
+    suspend fun updateCastAnalysis(castId: String, genderPresentation: String, evidence: String, confidence: Double, updatedAt: Long): Int
 
     @Query("UPDATE generator_cast SET displayName = :displayName, aliasesJson = :aliasesJson, notes = :notes, identityLocked = :identityLocked, castRole = :castRole, updatedAt = :updatedAt WHERE id = :castId")
     suspend fun updateCastIdentity(castId: String, displayName: String, aliasesJson: String, notes: String, identityLocked: Boolean, castRole: String, updatedAt: Long): Int
