@@ -68,11 +68,11 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
     } }
     override fun pause() {
         debug("playback-pause", "Pause requested; demo=${selectedDemo.value}; positionMs=${state.value.positionMs}")
-        if (selectedDemo.value) demo.pause() else connection.controller().pause()
+        if (selectedDemo.value) demo.pause() else scope.launch { connection.controller().pause() }
     }
     override fun play() {
         debug("playback-play", "Play requested; demo=${selectedDemo.value}; positionMs=${state.value.positionMs}")
-        if (selectedDemo.value) { if (!demo.state.value.isPlaying) demo.toggle() } else connection.controller().play()
+        if (selectedDemo.value) { if (!demo.state.value.isPlaying) demo.toggle() } else scope.launch { connection.controller().play() }
     }
     /**
      * Saves where the listener is before a jump, for Listening history. Skips, chapter changes and tapped
@@ -95,7 +95,9 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
             demo.seek(positionMs)
             if (!demo.state.value.isPlaying) demo.toggle()
         } else {
-            connection.command(SEEK_BOOK, Bundle().apply { putLong("positionMs", positionMs.coerceAtLeast(0)); putBoolean("play", true) })
+            scope.launch {
+                connection.command(SEEK_BOOK, Bundle().apply { putLong("positionMs", positionMs.coerceAtLeast(0)); putBoolean("play", true) })
+            }
         }
     }
     override fun toggle() {
@@ -103,10 +105,12 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
         if (selectedDemo.value) {
             demo.toggle()
         } else {
-            val id = state.value.bookId ?: return
-            connection.command(SELECT_BOOK, Bundle().apply { putString("bookId", id) })
-            val player = connection.controller()
-            if (player.playWhenReady) player.pause() else { if (player.playerError != null) player.prepare(); player.play() }
+            scope.launch {
+                val id = state.value.bookId ?: return@launch
+                connection.command(SELECT_BOOK, Bundle().apply { putString("bookId", id) })
+                val player = connection.controller()
+                if (player.playWhenReady) player.pause() else { if (player.playerError != null) player.prepare(); player.play() }
+            }
         }
     }
     override fun seek(positionMs: Long) {
@@ -125,7 +129,7 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
     override fun speed(value: Float) {
         val rounded = com.example.readalong.domain.model.roundSpeed(value)
         debug("playback-speed", "Playback speed changed; speed=${rounded}")
-        if (selectedDemo.value) demo.speed(rounded) else connection.controller().setPlaybackSpeed(rounded)
+        if (selectedDemo.value) demo.speed(rounded) else scope.launch { connection.controller().setPlaybackSpeed(rounded) }
     }
     override fun sleep(minutes: Int?) = if (selectedDemo.value) demo.sleep(minutes) else run {
         connection.command(SLEEP_TIMER, Bundle().apply { putInt("minutes", minutes ?: 0) })
@@ -139,7 +143,7 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
     override fun chapter(index: Int) {
         debug("playback-chapter", "Chapter navigation requested; index=${index}; demo=${selectedDemo.value}")
         remember(com.example.readalong.domain.model.JumpKind.CHAPTER)
-        if (selectedDemo.value) demo.chapter(index) else connection.command(SEEK_CHAPTER, Bundle().apply { putInt("chapterIndex", index) })
+        if (selectedDemo.value) demo.chapter(index) else scope.launch { connection.command(SEEK_CHAPTER, Bundle().apply { putInt("chapterIndex", index) }) }
     }
     suspend fun releaseBook(bookId: String) = withContext(Dispatchers.Main.immediate) {
         selectLock.withLock {
