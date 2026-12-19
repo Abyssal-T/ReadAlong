@@ -762,4 +762,65 @@ class GeneratorPersistenceTest {
             helper.close()
         }
     }
+
+    @Test fun providerEvidencePersistsForEveryChunkAndKeepsUserResolutions() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "provider-evidence-${UUID.randomUUID()}"
+        val fingerprint = "f".repeat(64)
+        repository.createProject(projectId, "Provider evidence", fingerprint, "/private/provider-evidence.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+
+        fun result(chunkIndex: Int, provider: String, confidence: Double) = JSONObject()
+            .put("chapter_id", chapter.id)
+            .put("entities", JSONArray().put(JSONObject()
+                .put("canonical_name", "Mira")
+                .put("is_character", true)
+                .put("confidence", confidence)))
+            .put("dialogue", JSONArray())
+            .put("chunk", JSONObject()
+                .put("chunk_index", chunkIndex)
+                .put("block_offset", chunkIndex)
+                .put("char_offset", 0)
+                .put("next_block_offset", chunkIndex + 1)
+                .put("next_char_offset", 0)
+                .put("end_reached", false))
+            .put("provenance", JSONObject().put("provider", provider).put("model", "test-model"))
+
+        val first = repository.saveProviderComparison(
+            projectId, chapter.id,
+            result(0, "Gemini", 0.95).toString(),
+            result(0, "Local Qwen3", 0.30).toString(),
+        )
+        val firstIssue = first.getJSONArray("discrepancies").getJSONObject(0).getString("id")
+        repository.resolveProviderDiscrepancy(projectId, chapter.id, firstIssue, "accepted", "Reviewed against the source.")
+
+        repository.saveProviderComparison(
+            projectId, chapter.id,
+            result(1, "Gemini", 0.92).toString(),
+            result(1, "Local Qwen3", 0.25).toString(),
+        )
+        // Re-checking a chunk must not erase its prior human decision.
+        repository.saveProviderComparison(
+            projectId, chapter.id,
+            result(0, "Gemini", 0.95).toString(),
+            result(0, "Local Qwen3", 0.30).toString(),
+        )
+
+        val comparison = repository.getProviderComparison(chapter.id) ?: error("Provider comparison was not saved.")
+        val evidence = comparison.getJSONObject("provider_results_by_chunk")
+        assertTrue("Both chunk results must be retained", evidence.length() == 2)
+        assertTrue(evidence.getJSONObject("0").getString("source_fingerprint") == fingerprint)
+        assertTrue(evidence.getJSONObject("0").getJSONObject("cloud").getJSONObject("provenance").getString("provider") == "Gemini")
+        assertTrue(evidence.getJSONObject("0").getJSONObject("local").getJSONObject("provenance").getString("provider") == "Local Qwen3")
+        val preserved = comparison.getJSONArray("discrepancies").getJSONObject(0)
+        assertTrue(preserved.getString("resolution") == "accepted")
+        assertTrue(preserved.getString("user_note") == "Reviewed against the source.")
+        assertTrue(comparison.getInt("chunks_compared") == 2)
+    }
+
 }
