@@ -3,6 +3,7 @@ package com.example.readalong.data.diagnostics
 import android.content.Context
 import java.io.File
 import java.text.SimpleDateFormat
+import java.security.MessageDigest
 import java.util.Date
 import java.util.Locale
 
@@ -25,10 +26,19 @@ object DebugLog {
         val entry = buildString {
             append(timestamp.get().format(Date())).append(" [").append(safeCategory).append("] ")
             append(safeMessage)
-            error?.let {
-                append("\n").append(it.javaClass.name).append(": ")
-                append(sanitize(it.message.orEmpty()).take(1_000))
-                it.stackTrace.take(12).forEach { frame -> append("\n  at ").append(sanitize(frame.toString()).take(300)) }
+            error?.let { failure ->
+                // Exception messages can contain source excerpts, file contents, or signed URLs.
+                // Keep a stable message fingerprint for support correlation, never the raw message.
+                val messageHash = failure.message.orEmpty().takeIf { it.isNotBlank() }?.let { value ->
+                    MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+                        .take(8).joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+                }
+                append("\n").append(failure.javaClass.name)
+                messageHash?.let { append(" message_sha256=").append(it) }
+                generateSequence(failure.cause) { it.cause }.take(4).forEach { cause ->
+                    append("\ncaused_by=").append(cause.javaClass.name)
+                }
+                failure.stackTrace.take(12).forEach { frame -> append("\n  at ").append(sanitize(frame.toString()).take(300)) }
             }
             append('\n')
         }
