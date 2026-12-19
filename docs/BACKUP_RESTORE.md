@@ -11,6 +11,7 @@ The Settings screen offers a separate **Full ReadAlong backup** in addition to p
 ## Intentionally excluded
 
 - Encrypted cloud credentials and Android Keystore keys. These are device-bound and must be re-entered when restoring on another device.
+- A pending GitHub job's encryption key is device-bound. If that key is unavailable after reinstalling or moving to another phone, an already-submitted job may not be decryptable; rerun that chapter/export after restoring and saving a new key.
 - Downloaded Qwen text-analysis and Qwen3-TTS model weights. They can be downloaded again.
 - Debug/crash logs.
 - Audio or documents referenced from outside ReadAlong's private app storage. Re-select those files after restoring if their original location is unavailable.
