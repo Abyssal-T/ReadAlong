@@ -104,8 +104,28 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 val staged = File(context.cacheDir, "incoming-project-${UUID.randomUUID()}.zip")
                 try {
                     withContext(Dispatchers.IO) {
+                        val initialFree = android.os.StatFs(context.cacheDir.absolutePath).availableBytes
+                        require(initialFree >= 1024L * 1024 * 1024) {
+                            "Free at least 1 GB in app storage before importing a project archive."
+                        }
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            staged.outputStream().use { output -> input.copyTo(output, 128 * 1024) }
+                            staged.outputStream().buffered().use { output ->
+                                val buffer = ByteArray(128 * 1024)
+                                var copied = 0L
+                                while (true) {
+                                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    copied = Math.addExact(copied, count.toLong())
+                                    require(copied <= 8L * 1024 * 1024 * 1024) {
+                                        "Project archive exceeds the 8 GB import limit."
+                                    }
+                                    output.write(buffer, 0, count)
+                                    require(android.os.StatFs(context.cacheDir.absolutePath).availableBytes >= 256L * 1024 * 1024) {
+                                        "Import paused to protect free storage. Free more space and try again."
+                                    }
+                                }
+                            }
                         } ?: error("Could not read the selected project archive.")
                     }
                     val result = app.generatorProjectArchive.import(staged)
@@ -114,6 +134,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 } finally {
                     staged.delete()
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "project-import-error", "Audiobook project import failed", failure)
                 message = failure.message ?: "Could not import the audiobook project."
