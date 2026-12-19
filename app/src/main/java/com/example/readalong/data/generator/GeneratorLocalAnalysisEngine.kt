@@ -32,10 +32,12 @@ class GeneratorLocalAnalysisEngine(
     private val mutex = Mutex()
     private var handle: Long = 0L
 
-    fun isAvailable(): Boolean = runCatching {
-        NativeLlamaRuntime.ensureLoaded()
-        modelStore.status().verified
-    }.getOrDefault(false)
+    suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            NativeLlamaRuntime.ensureLoaded()
+            modelStore.status().verified
+        }.getOrDefault(false)
+    }
 
     suspend fun load(): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock { loadLocked() }
