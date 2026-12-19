@@ -237,7 +237,7 @@ object FullBackupRestoreManager {
         FileOutputStream(pendingMarker(context), true).use { it.fd.sync() }
     }
 
-    fun cancelPreparedRestore(context: Context) {
+    suspend fun cancelPreparedRestore(context: Context) = withContext(Dispatchers.IO) {
         pendingMarker(context).delete()
         stageRoot(context).deleteRecursively()
     }
