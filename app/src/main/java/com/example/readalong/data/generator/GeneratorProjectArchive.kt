@@ -336,8 +336,21 @@ class GeneratorProjectArchive(
             require(events.all { (it.jobId == null || it.jobId in jobIds) && (it.segmentId == null || it.segmentId in segmentIds) }) {
                 "Archive has events with missing jobs or segments."
             }
-            require(exports.all { it.sha256.matches(Regex("[a-fA-F0-9]{64}")) && it.bytes > 0 && it.durationMs > 0 && it.chapterCount > 0 }) {
+            require(exports.all {
+                it.sha256.matches(Regex("[a-fA-F0-9]{64}")) && it.bytes > 0 && it.durationMs > 0 &&
+                    it.chapterCount > 0 && it.exportScope in GeneratorM4BExportScope.entries.map { scope -> scope.wireValue }
+            }) {
                 "Archive contains invalid M4B export metadata."
+            }
+            val projectSegmentIds = segments.map { it.id }.toSet()
+            exports.forEach { export ->
+                val exportedIds = runCatching { JSONArray(export.segmentIdsJson) }.getOrElse {
+                    error("Archive contains an invalid M4B segment manifest.")
+                }
+                val ids = (0 until exportedIds.length()).map { exportedIds.getString(it) }
+                require(ids.distinct().size == ids.size && (ids.isEmpty() || ids.all { it in projectSegmentIds })) {
+                    "M4B export references segments that are missing from this project."
+                }
             }
 
             segments.forEach { segment ->
@@ -473,7 +486,7 @@ class GeneratorProjectArchive(
             GeneratorSegmentEntity::class.java -> listOf("id", "projectId", "chapterId", "stableKey", "ordinal", "sourceText", "speakerId", "voiceProfileId", "audioPath", "audioSha256", "alignmentJson", "status", "attemptCount", "updatedAt")
             GeneratorJobEntity::class.java -> listOf("id", "projectId", "segmentId", "operation", "idempotencyKey", "remoteRunId", "status", "lastError", "createdAt", "updatedAt")
             GeneratorEventEntity::class.java -> listOf("id", "projectId", "jobId", "segmentId", "level", "eventType", "message", "detailsJson", "createdAt")
-            GeneratorExportEntity::class.java -> listOf("id", "projectId", "filePath", "sha256", "bytes", "durationMs", "chapterCount", "createdAt")
+            GeneratorExportEntity::class.java -> listOf("id", "projectId", "filePath", "sha256", "bytes", "durationMs", "chapterCount", "createdAt", "exportScope", "segmentIdsJson")
             else -> error("Unsupported portable project record: ${type.simpleName}.")
         }
         val fields = type.declaredFields.filterNot {
@@ -501,7 +514,13 @@ class GeneratorProjectArchive(
         val constructor = type.declaredConstructors.firstOrNull { it.parameterTypes.contentEquals(parameterTypes) }
             ?: error("Unsupported archive record schema: ${type.simpleName}.")
         val arguments = fields.map { field ->
-            if (json.isNull(field.name)) {
+            if (!json.has(field.name) && type == GeneratorExportEntity::class.java) {
+                when (field.name) {
+                    "exportScope" -> "FULL"
+                    "segmentIdsJson" -> "[]"
+                    else -> null
+                }
+            } else if (json.isNull(field.name)) {
                 null
             } else when (field.type) {
                 String::class.java -> json.getString(field.name)
