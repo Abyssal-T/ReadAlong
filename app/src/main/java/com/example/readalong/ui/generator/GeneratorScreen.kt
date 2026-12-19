@@ -1494,8 +1494,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     val knownIds = (0 until localKnownCast.length()).mapNotNull { index ->
                                                         localKnownCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
                                                     }.toSet()
-                                                    val analysis = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
-                                                        raw, chapter.id, textChunk.text, knownIds, JSONObject(payload).getJSONObject("chunk"),
+                                                    val analysis = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.attachProvenance(
+                                                        com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
+                                                            raw, chapter.id, textChunk.text, knownIds, JSONObject(payload).getJSONObject("chunk"),
+                                                        ),
+                                                        com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
                                                     )
                                                     app.generatorRepository.saveChapterAnalysis(project.id, chapter.id, analysis.toString())
                                                     app.generatorRepository.recordJobResult(localJob.id, "result_saved")
