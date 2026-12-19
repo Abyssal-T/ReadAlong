@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import org.json.JSONArray
 import java.util.UUID
 
 /** Keeps verified M4B exports in app-private storage; GitHub artifacts are never the permanent copy. */
@@ -23,11 +24,20 @@ class GeneratorM4BExportStore(
         expectedSha256: String,
         durationMs: Long,
         chapterCount: Int,
+        exportScope: String = GeneratorM4BExportScope.FULL.wireValue,
+        segmentIds: List<String> = emptyList(),
     ): GeneratorExportEntity = withContext(Dispatchers.IO) {
-        com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export", "Starting M4B export commit; bytes=${sourceFile.length()}; chapters=$chapterCount")
+        com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export", "Starting M4B export commit; bytes=${sourceFile.length()}; chapters=$chapterCount; scope=$exportScope")
         require(sourceFile.isFile && sourceFile.length() > 0) { "M4B source file is missing or empty." }
         require(expectedSha256.matches(Regex("[a-fA-F0-9]{64}"))) { "Invalid M4B SHA-256." }
         require(durationMs > 0 && chapterCount > 0) { "Invalid M4B duration or chapter count." }
+        require(exportScope in GeneratorM4BExportScope.entries.map { it.wireValue }) { "Invalid M4B export scope." }
+        require(segmentIds.distinct().size == segmentIds.size && segmentIds.none { it.isBlank() }) {
+            "M4B export contains duplicate or empty segment identities."
+        }
+        if (exportScope != GeneratorM4BExportScope.FULL.wireValue) {
+            require(segmentIds.isNotEmpty()) { "Partial M4B export must record its included segment identities." }
+        }
         require(root.mkdirs() || root.isDirectory) { "Could not create private M4B export storage." }
 
         val id = UUID.randomUUID().toString()
@@ -62,6 +72,8 @@ class GeneratorM4BExportStore(
                 durationMs = durationMs,
                 chapterCount = chapterCount,
                 createdAt = System.currentTimeMillis(),
+                exportScope = exportScope,
+                segmentIdsJson = JSONArray().apply { segmentIds.forEach { put(it) } }.toString(),
             )
             try {
                 repository.saveExport(export)
@@ -69,7 +81,7 @@ class GeneratorM4BExportStore(
                 destination.delete()
                 throw failure
             }
-            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export", "M4B export committed and SHA-256 verified; bytes=$copied; chapters=$chapterCount")
+            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export", "M4B export committed and SHA-256 verified; bytes=$copied; chapters=$chapterCount; scope=$exportScope; segments=${segmentIds.size}")
             export
         } catch (failure: Exception) {
             temporary.delete()
