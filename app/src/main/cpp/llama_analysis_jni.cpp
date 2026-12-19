@@ -153,6 +153,14 @@ bool decodePrompt(Runtime & runtime, const std::vector<llama_token> & tokens) {
 
 } // namespace
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeRuntimeInfo(
+    JNIEnv * env, jobject) {
+    std::call_once(backend_once, [] { llama_backend_init(); });
+    const char * info = llama_print_system_info();
+    return fromUtf8(env, info ? info : "llama.cpp runtime available");
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeLoad(
     JNIEnv * env, jobject, jstring modelPath, jint contextTokens, jint threads) {
