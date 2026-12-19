@@ -153,8 +153,9 @@ class GeneratorJobMonitor(
                 compareBy<GeneratorSegmentEntity> { chapterOrder[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
             )
             val segmentCount = export.optInt("segment_count", currentSegments.size)
+            val sourceSegmentCount = export.optInt("source_segment_count", currentSegments.size)
             require(sha.matches(Regex("[a-fA-F0-9]{64}")) && bytes > 0 && durationMs > 0 &&
-                chapterCount > 0 && segmentCount > 0 &&
+                chapterCount > 0 && segmentCount > 0 && sourceSegmentCount == currentSegments.size && segmentCount <= sourceSegmentCount &&
                 exportScope in GeneratorM4BExportScope.entries.map { it.wireValue }
             ) {
                 "M4B result manifest contains invalid verification metadata."
