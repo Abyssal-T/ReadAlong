@@ -1564,6 +1564,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             try {
                                                 com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-download", "Downloading completed chapter analysis job=${job.id}")
                                                 val result = app.generatorJobMonitor.downloadChapterAnalysis(job.id)
+                                                com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
                                                 message = "Saved cloud chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
                                                 val currentMode = runCatching {
                                                     com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
