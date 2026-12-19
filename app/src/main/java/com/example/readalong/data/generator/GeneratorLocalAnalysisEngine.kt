@@ -89,5 +89,6 @@ class GeneratorLocalAnalysisEngine(
 
     companion object {
         const val CONTEXT_TOKENS = 4_096
+        const val RUNTIME_COMMIT = "050ee92d04c2e1f639025786dea701c70e7d4204"
     }
 }
