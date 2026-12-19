@@ -227,7 +227,8 @@ jobs:
   android-build:
     if: github.event_name == 'pull_request'
     needs: validate
-    runs-on: ubuntu-latest
+    # The app's bundled speech runtime is ARM64-only; run the ARM64 emulator on an ARM64 host.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - name: Check out source
