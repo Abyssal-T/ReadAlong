@@ -602,7 +602,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             }
                             val unresolvedDialogue = chaptersByProject[project.id].orEmpty().flatMap { chapter ->
                                 val entries = runCatching {
-                                    chapter.analysisJson?.let { JSONObject(it).optJSONArray("dialogue") } ?: JSONArray()
+                                    chapter.analysisJson?.let {
+                                        val analysis = JSONObject(it)
+                                        if (analysis.optBoolean("complete")) analysis.optJSONArray("dialogue") else null
+                                    } ?: JSONArray()
                                 }.getOrDefault(JSONArray())
                                 (0 until entries.length()).mapNotNull { index ->
                                     val entry = entries.optJSONObject(index) ?: return@mapNotNull null
