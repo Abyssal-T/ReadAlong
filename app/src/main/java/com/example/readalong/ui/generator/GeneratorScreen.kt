@@ -1494,6 +1494,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                             .toString()
                                                         com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-fallback", "Local analysis failed; explicit cloud fallback permitted; job=${fallbackJob.id}", localFailure)
                                                         app.generatorJobSubmission.submit(fallbackJob, fallbackPayload)
+                                                        com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
                                                         message = "Local analysis failed validation. Your enabled cloud fallback was submitted."
                                                     } else {
                                                         throw localFailure
@@ -1504,9 +1505,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             } else {
                                                 com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-submit", "Submitting cloud job operation=${job.operation}; job=${job.id}")
                                                 app.generatorJobSubmission.submit(job, payload)
+                                                com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
                                                 message = "Submitted chapter chunk ${chunkIndex + 1} (${textChunk.text.length} characters) of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
                                             }
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                            throw cancelled
                                         } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not submit chapter analysis."
