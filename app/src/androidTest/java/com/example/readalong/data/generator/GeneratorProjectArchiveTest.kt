@@ -167,7 +167,14 @@ class GeneratorProjectArchiveTest {
             GeneratorAudioStore(context, destinationDb),
             GeneratorVoiceAssetStore(context),
         )
-        val imported = destinationArchiveService.import(archive)
+        val concurrentImports = kotlinx.coroutines.coroutineScope {
+            listOf(
+                kotlinx.coroutines.async { runCatching { destinationArchiveService.import(archive) } },
+                kotlinx.coroutines.async { runCatching { destinationArchiveService.import(archive) } },
+            ).map { it.await() }
+        }
+        assertEquals("Only one concurrent import may publish a project", 1, concurrentImports.count { it.isSuccess })
+        val imported = concurrentImports.single { it.isSuccess }.getOrThrow()
         assertEquals(projectId, imported.projectId)
         assertEquals("Archive test", destinationDb.generatorDao().project(projectId)?.title)
         assertEquals(chapterId, destinationDb.generatorDao().chapters(projectId).single().id)
@@ -181,6 +188,7 @@ class GeneratorProjectArchiveTest {
         assertEquals(null, restoredProject.sourceEditionId)
         assertEquals(sourceSha, sha256(File(restoredProject.sourceEpubPath).readBytes()))
         assertEquals(parsedBlockCount, destinationDb.generatorDao().sourceBlockCount(projectId))
+        assertEquals("A rejected concurrent import must not clear the successful source index", parsedBlockCount, destinationDb.generatorDao().sourceBlockCount(projectId))
         val libraryDb = Room.inMemoryDatabaseBuilder(context, ReadAlongDatabase::class.java)
             .allowMainThreadQueries()
             .build()
