@@ -1252,6 +1252,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         .put("canonical_name", member.displayName)
                                                         .put("identity_kind", member.identityKind)
                                                         .put("gender_presentation", member.genderPresentation)
+                                                        .put("aliases", runCatching { JSONArray(member.aliasesJson) }.getOrDefault(JSONArray()))
                                                         .put("notes", member.notes)
                                                         .put("voice_profile_id", member.voiceProfileId))
                                                 }
@@ -1296,11 +1297,15 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     val raw = app.generatorLocalAnalysisEngine.generate(
                                                         com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
                                                         com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(
-                                                            chapter.id, chapter.title, textChunk.text, knownCast,
+                                                            chapter.id,
+                                                            chapter.title,
+                                                            textChunk.text,
+                                                            com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.boundedKnownCast(knownCast, textChunk.text),
                                                         ),
                                                     )
-                                                    val knownIds = (0 until knownCast.length()).mapNotNull { index ->
-                                                        knownCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
+                                                    val localKnownCast = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.boundedKnownCast(knownCast, textChunk.text)
+                                                    val knownIds = (0 until localKnownCast.length()).mapNotNull { index ->
+                                                        localKnownCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
                                                     }.toSet()
                                                     val analysis = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
                                                         raw, chapter.id, textChunk.text, knownIds, JSONObject(payload).getJSONObject("chunk"),
