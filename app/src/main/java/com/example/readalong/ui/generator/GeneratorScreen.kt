@@ -1198,6 +1198,16 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                     val rows = providerComparison?.optJSONArray("discrepancies") ?: JSONArray()
                                     for (index in 0 until rows.length()) rows.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let { add(it) }
+                                    val unverifiable = providerComparison?.optJSONArray("unverifiable_chunks") ?: JSONArray()
+                                    for (index in 0 until unverifiable.length()) unverifiable.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let { add(it) }
+                                }
+                                val unverifiableChunkCount = providerComparison?.optJSONArray("unverifiable_chunks")?.length() ?: 0
+                                if (unverifiableChunkCount > 0) {
+                                    Text(
+                                        "$unverifiableChunkCount chunk(s) exceed the local model's safe context and were not compared. Re-run chapter analysis with local verification enabled to use smaller cloud chunks.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 val pendingLocalChunks = (0 until chapterChunks.length()).count { index ->
                                     val chunkIndex = chapterChunks.optJSONObject(index)?.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1
