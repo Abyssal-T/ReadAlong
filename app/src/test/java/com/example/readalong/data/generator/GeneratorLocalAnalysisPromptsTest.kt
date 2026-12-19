@@ -1,0 +1,90 @@
+package com.example.readalong.data.generator
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class GeneratorLocalAnalysisPromptsTest {
+    private val chunk = JSONObject()
+        .put("chunk_index", 0)
+        .put("block_offset", 0)
+        .put("char_offset", 0)
+        .put("next_block_offset", 1)
+        .put("next_char_offset", 0)
+        .put("end_reached", true)
+
+    @Test fun acceptsSchemaValidAnalysisWithVerbatimDialogue() {
+        val raw = JSONObject()
+            .put("chapter_id", "chapter-1")
+            .put("entities", JSONArray().put(
+                JSONObject()
+                    .put("mention_text", "Mira")
+                    .put("canonical_name", "Mira")
+                    .put("is_character", true)
+                    .put("is_possible_speaker", true)
+                    .put("gender_presentation", "unknown")
+                    .put("description_evidence", "Mira enters the room.")
+                    .put("voice_notes", "Calm")
+                    .put("confidence", 0.9)
+            ))
+            .put("dialogue", JSONArray().put(
+                JSONObject()
+                    .put("quote", "Stop right there.")
+                    .put("speaker_name", "Mira")
+                    .put("matched_speaker_id", "cast-mira")
+                    .put("attribution_evidence", "The narration identifies Mira.")
+                    .put("confidence", 0.9)
+            ))
+            .put("unresolved_references", JSONArray())
+        val result = GeneratorLocalAnalysisPrompts.parseAndValidate(
+            raw.toString(),
+            "chapter-1",
+            "Mira stepped forward. Stop right there. The room fell silent.",
+            setOf("cast-mira"),
+            chunk,
+        )
+        assertEquals("chapter-1", result.getString("chapter_id"))
+        assertEquals(1, result.getJSONArray("dialogue").length())
+        assertEquals(0, result.getJSONObject("chunk").getInt("chunk_index"))
+    }
+
+    @Test fun rejectsInventedDialogueQuotes() {
+        val raw = validResult().put("dialogue", JSONArray().put(
+            JSONObject()
+                .put("quote", "I will destroy the world.")
+                .put("speaker_name", "Mira")
+                .put("matched_speaker_id", "")
+                .put("attribution_evidence", "No evidence")
+                .put("confidence", 0.5)
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            GeneratorLocalAnalysisPrompts.parseAndValidate(
+                raw.toString(), "chapter-1", "Mira entered quietly.", emptySet(), chunk,
+            )
+        }
+    }
+
+    @Test fun rejectsUnknownCastIds() {
+        val raw = validResult().put("dialogue", JSONArray().put(
+            JSONObject()
+                .put("quote", "Stop right there.")
+                .put("speaker_name", "Mira")
+                .put("matched_speaker_id", "invented-id")
+                .put("attribution_evidence", "A guess")
+                .put("confidence", 0.8)
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            GeneratorLocalAnalysisPrompts.parseAndValidate(
+                raw.toString(), "chapter-1", "Stop right there.", emptySet(), chunk,
+            )
+        }
+    }
+
+    private fun validResult() = JSONObject()
+        .put("chapter_id", "chapter-1")
+        .put("entities", JSONArray())
+        .put("dialogue", JSONArray())
+        .put("unresolved_references", JSONArray())
+}
