@@ -230,7 +230,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         comparison.put("discrepancies", combined)
         comparison.put("discrepancy_count", combined.length())
         comparison.put("unresolved_count", unresolved)
-        comparison.put("compared_chunk_indices", JSONArray().apply { comparedIndices.forEach(::put) })
+        comparison.put("compared_chunk_indices", JSONArray().apply { comparedIndices.forEach { put(it) } })
         comparison.put("chunks_compared", comparedIndices.size)
         comparison.put("status", if (unresolved == 0) "reviewed" else "needs_review")
         analysis.put("provider_comparison", comparison)
