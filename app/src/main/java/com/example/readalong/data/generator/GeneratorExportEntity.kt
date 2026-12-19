@@ -1,9 +1,11 @@
 package com.example.readalong.data.generator
 
+import androidx.annotation.Keep
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+@Keep
 @Entity(
     tableName = "generator_exports",
     indices = [Index(value = ["projectId"]), Index(value = ["sha256"], unique = true)],
