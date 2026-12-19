@@ -35,6 +35,12 @@ class GeneratorJobSyncWorker(
         var retryNeeded = false
         var localVerificationBudget = 2
         try {
+            val token = app.generatorGitHubTokenVault.read()
+            val payloadKey = app.generatorPayloadKeyVault.read()
+            if (token.isNullOrBlank() || payloadKey.isNullOrBlank()) {
+                DebugLog.record(app, "generator-background-sync-deferred", "Background job recovery is waiting for the GitHub token and payload key.")
+                return Result.success()
+            }
             val projects = app.generatorRepository.observeProjects().first()
             for (project in projects) {
                 val jobs = app.generatorJobMonitor.sync(project.id)
