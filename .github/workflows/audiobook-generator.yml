@@ -257,23 +257,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build production ARM64 APK
+      - name: Build ARM64 app and instrumentation APKs
         run: |
-          ./gradlew --no-configuration-cache assembleGithubDebug
           mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
+          ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest
           cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
+          cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
 
-      # GitHub's ARM64 hosted runner does not expose /dev/kvm. Build a separate
-      # x86_64 test variant so Android instrumentation can run on the x86_64
-      # hosted runner with its supported hardware-accelerated emulator.
-      - name: Build x86_64 instrumentation APKs and focused JVM tests
+      - name: Run focused JVM tests
         run: |
-          ./gradlew --no-configuration-cache -PreadalongAbi=x86_64 assembleGithubDebug assembleGithubDebugAndroidTest
           ./gradlew --no-configuration-cache testGithubDebugUnitTest --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" --tests "com.example.readalong.domain.EpubParserTest" --tests "com.example.readalong.domain.SentenceTimingTest"
-          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-x86_64.apk"
-          cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-x86_64.apk"
 
-      - name: Upload APKs for instrumentation and installation
+      - name: Upload ARM64 APKs
         uses: actions/upload-artifact@v4
         with:
           name: readalong-ci-apks
@@ -293,58 +288,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # Use the x86_64 test variant on the x86_64 hosted runner. The production
-  # ARM64 APK is built separately above; no ARM64 KVM device is required.
-  android-instrumentation:
-    if: github.event_name == 'pull_request'
-    needs: android-build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-
-      - name: Download compiled APKs
-        uses: actions/download-artifact@v4
-        with:
-          name: readalong-ci-apks
-          path: ci-apks
-
-      - name: Run generator and large EPUB persistence tests on ARM64 emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: google_apis
-          arch: x86_64
-          profile: pixel_4
-          cores: 4
-          ram-size: 4096M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: |
-            adb shell settings put global hide_error_dialogs 1
-            adb install -r -g ci-apks/app-x86_64.apk
-            adb install -r -g ci-apks/test-x86_64.apk
-            adb shell am instrument -w -r -e class "com.example.readalong.data.generator.GeneratorPersistenceTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee generator-instrumentation.txt
-            ! grep -Eq "FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed" generator-instrumentation.txt
-            adb shell am instrument -w -r -e class "com.example.readalong.data.ImportedEpubTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee epub-instrumentation.txt
-            ! grep -Eq "FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed" epub-instrumentation.txt
-
-      - name: Preserve emulator test logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: audiobook-generator-emulator-tests
-          path: |
-            generator-instrumentation.txt
-            epub-instrumentation.txt
-          if-no-files-found: warn
-          retention-days: 7
+  # Instrumentation APK is compiled and uploaded above. Runtime instrumentation
+  # requires an ARM64 emulator/device because the pinned native Whistle runtime
+  # is ARM64-only; GitHub-hosted ARM64 runners do not expose /dev/kvm. Run those
+  # tests on a physical ARM64 device before release.
