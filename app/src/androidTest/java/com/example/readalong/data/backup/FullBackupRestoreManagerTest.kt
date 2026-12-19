@@ -5,6 +5,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.readalong.ReadAlongApplication
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -66,6 +70,88 @@ class FullBackupRestoreManagerTest {
         assertTrue(!java.io.File(app.noBackupFilesDir, "full-restore.pending").exists())
         assertTrue(!java.io.File(app.noBackupFilesDir, "full-restore-staged").exists())
         assertTrue(!java.io.File(app.noBackupFilesDir, "full-restore-rollback").exists())
+    }
+
+
+    @Test
+    fun legacyShizukuTarBackupRestoresFilesButExcludesDeviceSecretsAndModels() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
+        val zipBytes = ByteArrayOutputStream().also { FullBackupRestoreManager.export(app, it) }.toByteArray()
+        val entries = mutableListOf<Pair<String, ByteArray>>()
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { input ->
+            while (true) {
+                val entry = input.nextEntry ?: break
+                if (entry.name.startsWith("databases/") || entry.name.startsWith("files/")) {
+                    entries += entry.name to input.readBytes()
+                }
+            }
+        }
+        assertTrue(entries.any { it.first == "databases/readalong.db" })
+        assertTrue(entries.any { it.first == "databases/audiobook-generator.db" })
+
+        val legacyArchive = File(app.cacheDir, "legacy-backup-${System.nanoTime()}.tar.gz")
+        FileOutputStream(legacyArchive).use { file ->
+            GZIPOutputStream(file).use { tar ->
+                writeTarEntry(tar, "databases/", byteArrayOf(), '5')
+                writeTarEntry(tar, "files/", byteArrayOf(), '5')
+                entries.forEach { (name, bytes) -> writeTarEntry(tar, name, bytes) }
+                writeTarEntry(tar, "files/legacy-restore-check.txt", "restored".toByteArray())
+                writeTarEntry(tar, "shared_prefs/generator_github_auth.xml", "<string name=\"encrypted_token\">secret</string>".toByteArray())
+                writeTarEntry(tar, "files/generator-analysis-models/model.gguf", byteArrayOf(1, 2, 3))
+                writeTarEntry(tar, "files/recognition/temporary.pcm", byteArrayOf(4, 5, 6))
+                tar.write(ByteArray(1024))
+            }
+        }
+
+        try {
+            val prepared = FullBackupRestoreManager.prepareRestore(app, FileInputStream(legacyArchive))
+            val staged = File(app.noBackupFilesDir, "full-restore-staged")
+            assertTrue(prepared.sourceAppVersion.contains("Legacy TAR.GZ"))
+            assertTrue(File(staged, "databases/readalong.db").isFile)
+            assertTrue(File(staged, "databases/audiobook-generator.db").isFile)
+            assertTrue(File(staged, "files/legacy-restore-check.txt").readText() == "restored")
+            assertTrue(!File(staged, "shared_prefs").exists())
+            assertTrue(!File(staged, "files/generator-analysis-models").exists())
+            assertTrue(!File(staged, "files/recognition").exists())
+        } finally {
+            FullBackupRestoreManager.cancelPreparedRestore(app)
+            legacyArchive.delete()
+        }
+    }
+
+    private fun writeTarEntry(
+        output: java.io.OutputStream,
+        path: String,
+        bytes: ByteArray,
+        type: Char = '0',
+    ) {
+        val header = ByteArray(512)
+        fun text(value: String, offset: Int, length: Int) {
+            val encoded = value.toByteArray(Charsets.US_ASCII)
+            require(encoded.size <= length)
+            encoded.copyInto(header, offset)
+        }
+        fun octal(value: Long, offset: Int, length: Int) {
+            val encoded = (String.format("%0${length - 1}o", value) + "\u0000").toByteArray(Charsets.US_ASCII)
+            require(encoded.size == length)
+            encoded.copyInto(header, offset)
+        }
+        text(path, 0, 100)
+        octal(420, 100, 8)
+        octal(0, 108, 8)
+        octal(0, 116, 8)
+        octal(bytes.size.toLong(), 124, 12)
+        octal(System.currentTimeMillis() / 1_000, 136, 12)
+        for (index in 148..155) header[index] = 32
+        header[156] = type.code.toByte()
+        text("ustar\u0000", 257, 6)
+        text("00", 263, 2)
+        val checksum = header.sumOf { it.toInt() and 0xff }
+        text(String.format("%06o\u0000 ", checksum), 148, 8)
+        output.write(header)
+        if (bytes.isNotEmpty()) output.write(bytes)
+        val padding = (512 - (bytes.size % 512)) % 512
+        if (padding > 0) output.write(ByteArray(padding))
     }
 
     @Test
