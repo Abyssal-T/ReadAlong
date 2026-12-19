@@ -25,46 +25,46 @@ data class GeneratorM4BArchive(
     val bytes: Long,
     val chapterCount: Int,
     val segmentCount: Int,
+    val sourceChapterCount: Int,
+    val exportScope: GeneratorM4BExportScope,
+    val segmentIds: List<String>,
 )
 
-/** Streams verified phone-local audio into an AES-GCM encrypted ZIP without creating a plaintext archive. */
+/** Streams a verified full or partial phone-local audio snapshot into an AES-GCM encrypted ZIP. */
 class GeneratorM4BArchiveBuilder(
     private val repository: GeneratorRepository,
     private val audioStore: GeneratorAudioStore,
     private val keyVault: GeneratorPayloadKeyVault,
 ) {
-    suspend fun build(projectId: String, destination: File): GeneratorM4BArchive = withContext(Dispatchers.IO) {
+    suspend fun build(
+        projectId: String,
+        destination: File,
+        scope: GeneratorM4BExportScope = GeneratorM4BExportScope.FULL,
+    ): GeneratorM4BArchive = withContext(Dispatchers.IO) {
         val project = repository.getProject(projectId) ?: error("Unknown audiobook project.")
-        val chapters = repository.getChapters(projectId).sortedBy { it.ordinal }
+        val chapters = repository.getChapters(projectId)
         val segments = repository.getSegments(projectId)
-        require(chapters.isNotEmpty()) { "The EPUB has no indexed chapters." }
-        require(segments.isNotEmpty()) { "Plan and generate audiobook speech before exporting." }
-        require(chapters.map { it.ordinal } == chapters.indices.toList()) {
-            "Chapter order is incomplete. Re-index the EPUB before exporting."
+        val verified = mutableMapOf<String, Boolean>()
+        val selection = GeneratorM4BExportSelectionBuilder.select(
+            chapters = chapters,
+            segments = segments,
+            scope = scope,
+        ) { segment ->
+            val hasAudio = !segment.audioPath.isNullOrBlank() && !segment.audioSha256.isNullOrBlank()
+            val ready = hasAudio && audioStore.verifySegment(segment.id)
+            verified[segment.id] = ready
+            ready
         }
-        val chaptersById = chapters.associateBy { it.id }
-        val orderedSegments = segments.sortedWith(
-            compareBy<GeneratorSegmentEntity> { chaptersById[it.chapterId]?.ordinal ?: Int.MAX_VALUE }
-                .thenBy { it.ordinal }
-        )
-        require(orderedSegments.all { it.chapterId in chaptersById }) {
-            "Some speech segments refer to chapters that are no longer in this project."
-        }
-        val segmentsByChapter = orderedSegments.groupBy { it.chapterId }
-        require(chapters.all { !segmentsByChapter[it.id].isNullOrEmpty() }) {
-            "Every EPUB chapter must be analyzed, planned, and generated before full-book export."
-        }
-        chapters.forEach { chapter ->
-            val chapterSegments = segmentsByChapter.getValue(chapter.id)
-            require(chapterSegments.map { it.ordinal } == chapterSegments.indices.toList()) {
-                "Chapter ${chapter.title} has missing or duplicate speech segments."
-            }
-        }
+        val chaptersById = selection.chapters.associateBy { it.id }
+        val chapterOrdinalById = selection.chapters.mapIndexed { index, chapter -> chapter.id to index }.toMap()
+        val segmentOrdinalById = selection.segments.groupBy { it.chapterId }.flatMap { (chapterId, items) ->
+            items.mapIndexed { index, segment -> segment.id to index }
+        }.toMap()
 
-        val audioFiles = orderedSegments.map { segment ->
+        val audioFiles = selection.segments.map { segment ->
             val path = segment.audioPath ?: error("Segment ${segment.id} has no generated audio.")
             val sha = segment.audioSha256 ?: error("Segment ${segment.id} has no audio checksum.")
-            require(audioStore.verifySegment(segment.id)) {
+            require(verified[segment.id] == true) {
                 "Segment ${segment.id} failed local audio verification. Regenerate it before export."
             }
             val file = audioStore.resolve(path)
@@ -72,27 +72,36 @@ class GeneratorM4BArchiveBuilder(
             Triple(segment, file, sha)
         }
 
+        val exportDescription = when (scope) {
+            GeneratorM4BExportScope.FULL -> "full audiobook"
+            GeneratorM4BExportScope.COMPLETED_CHAPTERS -> "completed chapters"
+            GeneratorM4BExportScope.CURRENT_PROGRESS -> "current progress snapshot"
+        }
         val metadata = JSONObject()
             .put("title", project.title)
             .put("album", project.title)
             .put("genre", "Audiobook")
-            .put("comment", "Generated with ReadAlong")
+            .put("comment", "Generated with ReadAlong · $exportDescription")
         val segmentManifest = JSONArray()
         audioFiles.forEachIndexed { index, (segment, _, sha) ->
             val chapter = chaptersById.getValue(segment.chapterId)
             segmentManifest.put(
                 JSONObject()
+                    .put("segment_id", segment.id)
                     .put("path", "segments/segment-${index.toString().padStart(7, '0')}.audio")
                     .put("sha256", sha)
                     .put("chapter_id", chapter.id)
                     .put("chapter_title", chapter.title)
-                    .put("chapter_ordinal", chapter.ordinal)
-                    .put("segment_ordinal", segment.ordinal)
+                    .put("chapter_ordinal", chapterOrdinalById.getValue(chapter.id))
+                    .put("segment_ordinal", segmentOrdinalById.getValue(segment.id))
             )
         }
         val manifest = JSONObject()
             .put("schema_version", 1)
             .put("project_id", projectId)
+            .put("export_scope", scope.wireValue)
+            .put("source_chapter_count", selection.sourceChapterCount)
+            .put("source_segment_count", selection.sourceSegmentCount)
             .put("metadata", metadata)
             .put("segments", segmentManifest)
             .toString()
@@ -159,8 +168,11 @@ class GeneratorM4BArchiveBuilder(
             encryptedFile = destination,
             sha256 = sha256(destination),
             bytes = destination.length(),
-            chapterCount = chapters.size,
-            segmentCount = orderedSegments.size,
+            chapterCount = selection.chapters.size,
+            segmentCount = selection.segments.size,
+            sourceChapterCount = selection.sourceChapterCount,
+            exportScope = scope,
+            segmentIds = selection.segments.map { it.id },
         )
     }
 
