@@ -196,6 +196,12 @@ class QwenLocalSpeechGenerator(
                 val saved = audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
                 com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Local speech generation saved and verified; segment=$segmentId; bytes=${wav.size}")
                 saved
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Local speech generation cancelled; segment=$segmentId")
+                throw cancelled
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation-error", "Local speech generation failed; segment=$segmentId", failure)
+                throw failure
             } finally {
                 native.setProgressCallback(null)
             }
