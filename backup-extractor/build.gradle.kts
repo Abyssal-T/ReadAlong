@@ -3,7 +3,7 @@ plugins {
 }
 android {
     namespace = "com.example.readalongbackup"
-    compileSdk { version = release(37) }
+    compileSdk { version = release(36) }
     defaultConfig {
         applicationId = "com.example.readalongbackup"
         minSdk = 26
