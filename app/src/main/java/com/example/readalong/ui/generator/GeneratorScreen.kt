@@ -75,6 +75,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var qwenSpeechReady by remember { mutableStateOf(false) }
     var qwenVoiceDesignReady by remember { mutableStateOf(false) }
     var localAnalysisModelReady by remember { mutableStateOf(false) }
+    var localAnalysisEngineReady by remember { mutableStateOf(false) }
     var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -178,6 +179,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
         localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
+        localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
         tokenSaved = app.generatorGitHubTokenVault.read() != null
         payloadKeySaved = app.generatorPayloadKeyVault.read() != null
@@ -279,7 +281,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        "Local model: " + (if (localAnalysisModelReady) "downloaded and SHA-256 verified" else "not downloaded") + " · 484 MB",
+                        "Local model: " + (if (localAnalysisModelReady) "downloaded and SHA-256 verified" else "not downloaded") + " · engine: " + (if (localAnalysisEngineReady) "ready" else "not ready") + " · 484 MB",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -291,7 +293,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         scope.launch { localAnalysisModelProgress = progress }
                                     }
                                     localAnalysisModelReady = app.generatorAnalysisModelStore.status().verified
-                                    message = "Local Qwen3 analysis model downloaded and SHA-256 verified. The inference engine is not enabled yet."
+                                    localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
+                                    message = if (localAnalysisEngineReady) "Local Qwen3 model downloaded, verified, and ready for on-device analysis." else "Model downloaded and verified, but the native inference library is unavailable on this build."
                                 } catch (failure: Exception) {
                                     message = failure.message ?: "Could not download the local analysis model."
                                 } finally {
@@ -1214,7 +1217,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             val providerPlan = com.example.readalong.data.generator.GeneratorAnalysisProviderPolicy.plan(
                                                 analysisMode,
                                                 com.example.readalong.data.generator.GeneratorAnalysisAvailability(
-                                                    localReady = false,
+                                                    localReady = localAnalysisEngineReady,
                                                     cloudReady = tokenSaved && payloadKeySaved,
                                                     cloudPermitted = generatorPreferences.generatorCloudAllowed,
                                                 ),
