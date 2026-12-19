@@ -388,11 +388,11 @@ class GeneratorProjectArchive(
         while (iterator.hasNext()) keys += iterator.next()
         keys.forEach { key ->
             when (val item = value.opt(key)) {
-                is String -> value.put(key, com.example.readalong.data.diagnostics.CrashDiagnostics.redact(item))
+                is String -> value.put(key, com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(item))
                 is JSONObject -> sanitizeJson(item)
                 is JSONArray -> for (index in 0 until item.length()) {
                     when (val nested = item.opt(index)) {
-                        is String -> item.put(index, com.example.readalong.data.diagnostics.CrashDiagnostics.redact(nested))
+                        is String -> item.put(index, com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(nested))
                         is JSONObject -> sanitizeJson(nested)
                     }
                 }
