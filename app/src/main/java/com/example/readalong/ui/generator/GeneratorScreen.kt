@@ -205,6 +205,33 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Text-analysis provider", style = MaterialTheme.typography.titleMedium)
+                    Text("Mode: " + generatorPreferences.generatorAnalysisMode.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "The on-device text-analysis model is not installed yet. Local-only and hybrid modes are safely blocked until a compatible model is installed; they will never silently upload book text.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = { aiModePicker = true }) { Text("Choose analysis mode") }
+                    TextButton(onClick = {
+                        scope.launch {
+                            app.appPreferences.update { it.copy(generatorCloudAllowed = !it.generatorCloudAllowed) }
+                        }
+                    }) { Text(if (generatorPreferences.generatorCloudAllowed) "Disable cloud analysis" else "Allow cloud analysis") }
+                    TextButton(onClick = {
+                        scope.launch {
+                            app.appPreferences.update { it.copy(generatorCloudFallbackAllowed = !it.generatorCloudFallbackAllowed) }
+                        }
+                    }) { Text(if (generatorPreferences.generatorCloudFallbackAllowed) "Disable cloud fallback" else "Allow cloud fallback") }
+                    Text(
+                        "Cloud use: ${if (generatorPreferences.generatorCloudAllowed) "permitted" else "blocked"} · fallback: ${if (generatorPreferences.generatorCloudFallbackAllowed) "permitted" else "blocked"}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("On-device Qwen speech", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Speech can run locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. Download the 0.6B CustomVoice model (~860 MB) for character speech and the 1.7B VoiceDesign model (~1.4 GB) to create original synthetic character voices. Both share the tokenizer.",
@@ -1058,6 +1085,21 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 candidate.analysisJson?.let { !JSONObject(it).optBoolean("complete") } ?: true
                                             } ?: error("All indexed chapters have completed analysis.")
                                             val currentChapter = app.generatorRepository.getChapter(chapter.id) ?: chapter
+                                            val analysisMode = runCatching {
+                                                com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
+                                            }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST)
+                                            val providerPlan = com.example.readalong.data.generator.GeneratorAnalysisProviderPolicy.plan(
+                                                analysisMode,
+                                                com.example.readalong.data.generator.GeneratorAnalysisAvailability(
+                                                    localReady = false,
+                                                    cloudReady = tokenSaved && payloadKeySaved,
+                                                    cloudPermitted = generatorPreferences.generatorCloudAllowed,
+                                                ),
+                                                allowCloudFallback = generatorPreferences.generatorCloudFallbackAllowed,
+                                            )
+                                            require(providerPlan.canStart && providerPlan.primary.firstOrNull() == com.example.readalong.data.generator.GeneratorAnalysisProvider.CLOUD) {
+                                                providerPlan.blockedReason ?: "The selected local analysis provider is not available on this device yet."
+                                            }
                                             val previousAnalysis = currentChapter.analysisJson?.let { JSONObject(it) }
                                             require(previousAnalysis?.optBoolean("complete") != true) {
                                                 "This chapter has already been fully analyzed."
@@ -1196,6 +1238,32 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+    if (aiModePicker) {
+        val modes = listOf(
+            "CLOUD_FIRST" to "Cloud first · local verification when available",
+            "LOCAL_FIRST" to "Local first · optional cloud fallback",
+            "HYBRID" to "Hybrid · require both providers",
+            "LOCAL_ONLY" to "Local only · never upload book text",
+            "CLOUD_ONLY" to "Cloud only",
+        )
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { aiModePicker = false },
+            title = { Text("Text-analysis mode") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    modes.forEach { (mode, label) ->
+                        TextButton(onClick = {
+                            scope.launch { app.appPreferences.update { it.copy(generatorAnalysisMode = mode) } }
+                            aiModePicker = false
+                        }) {
+                            Text(if (generatorPreferences.generatorAnalysisMode == mode) "✓ $label" else label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { aiModePicker = false }) { Text("Close") } },
+        )
     }
 }
 
