@@ -263,7 +263,7 @@ class GeneratorProjectArchive(
                 })
             }
             val sourceBlockCount = sourceDao.sourceBlockCount(project.id)
-            require(sourceBlockCount > 0 && chaptersSafeEnd(document) <= sourceBlockCount) {
+            require(sourceBlockCount > 0 && chaptersSafeEnd(document) == sourceBlockCount) {
                 "The source EPUB did not reproduce the chapter ranges stored in this project archive."
             }
 
