@@ -89,6 +89,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND chapterId = :chapterId ORDER BY ordinal")
     suspend fun segmentsForChapter(projectId: String, chapterId: String): List<GeneratorSegmentEntity>
 
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE chapterId = :chapterId")
+    suspend fun countSegmentsForChapter(chapterId: String): Int
+
     @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal")
     suspend fun segments(projectId: String): List<GeneratorSegmentEntity>
 
