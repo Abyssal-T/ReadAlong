@@ -203,6 +203,54 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         comparison
     }
 
+    suspend fun getProviderComparison(chapterId: String): JSONObject? =
+        dao.chapter(chapterId)?.analysisJson?.let { encoded ->
+            runCatching { JSONObject(encoded).optJSONObject("provider_comparison") }.getOrNull()
+        }
+
+    /** A user decision is durable and never changes the underlying provider evidence. */
+    suspend fun resolveProviderDiscrepancy(
+        projectId: String,
+        chapterId: String,
+        discrepancyId: String,
+        resolution: String,
+        userNote: String = "",
+    ) = database.withTransaction {
+        require(resolution in setOf("accepted", "rejected")) { "Resolution must be accepted or rejected." }
+        require(userNote.length <= 2_000) { "Review note is too long." }
+        val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter.")
+        require(chapter.projectId == projectId) { "Discrepancy chapter does not belong to this project." }
+        val analysis = chapter.analysisJson?.let { JSONObject(it) } ?: error("Chapter has no analysis to review.")
+        val comparison = analysis.optJSONObject("provider_comparison") ?: error("Chapter has no provider comparison.")
+        val discrepancies = comparison.optJSONArray("discrepancies") ?: error("Comparison has no discrepancy list.")
+        var found = false
+        for (index in 0 until discrepancies.length()) {
+            val item = discrepancies.optJSONObject(index) ?: continue
+            if (item.optString("id") == discrepancyId) {
+                item.put("resolution", resolution)
+                item.put("user_note", userNote.trim())
+                item.put("resolved_at", System.currentTimeMillis())
+                found = true
+                break
+            }
+        }
+        require(found) { "The discrepancy no longer exists. Refresh the chapter and review the latest comparison." }
+        comparison.put("discrepancies", discrepancies)
+        val remaining = (0 until discrepancies.length()).count { index ->
+            discrepancies.optJSONObject(index)?.optString("resolution") == "needs_review"
+        }
+        comparison.put("unresolved_count", remaining)
+        comparison.put("status", if (remaining == 0) "reviewed" else "needs_review")
+        val encoded = analysis.put("provider_comparison", comparison).toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) {
+            "Reviewed chapter analysis exceeds the local storage limit."
+        }
+        check(dao.saveChapterAnalysis(chapterId, encoded, chapter.status) == 1) {
+            "Could not save the discrepancy review."
+        }
+        event(projectId, "provider_discrepancy_$resolution", "User marked a cloud/local analysis discrepancy as $resolution.")
+    }
+
     private fun mergeAnalysisStrings(existing: JSONArray?, incoming: JSONArray?): JSONArray {
         val merged = JSONArray()
         val seen = mutableSetOf<String>()
