@@ -1199,7 +1199,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     val rows = providerComparison?.optJSONArray("discrepancies") ?: JSONArray()
                                     for (index in 0 until rows.length()) rows.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let { add(it) }
                                     val unverifiable = providerComparison?.optJSONArray("unverifiable_chunks") ?: JSONArray()
-                                    for (index in 0 until unverifiable.length()) unverifiable.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let { add(it) }
+                                    val currentBuild = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
+                                    for (index in 0 until unverifiable.length()) {
+                                        val entry = unverifiable.optJSONObject(index) ?: continue
+                                        if (entry.optString("app_build") == currentBuild) {
+                                            entry.optInt("chunk_index", -1).takeIf { it >= 0 }?.let { add(it) }
+                                        }
+                                    }
                                 }
                                 val unverifiableChunkCount = providerComparison?.optJSONArray("unverifiable_chunks")?.length() ?: 0
                                 if (unverifiableChunkCount > 0) {
