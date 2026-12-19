@@ -3,6 +3,7 @@ package com.example.readalong.data.generator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class GeneratorM4BExportSelectionTest {
 
@@ -12,9 +13,9 @@ class GeneratorM4BExportSelectionTest {
         val segments = listOf(segment("s1", "c1", 0), segment("s2", "c2", 0))
 
         val failure = assertThrows(IllegalArgumentException::class.java) {
-            GeneratorM4BExportSelectionBuilder.select(
+            runBlocking { GeneratorM4BExportSelectionBuilder.select(
                 chapters, segments, GeneratorM4BExportScope.FULL,
-            ) { it.id == "s1" }
+            ) { it.id == "s1" } }
         }
         assertEquals("Full audiobook export requires verified audio for every segment.", failure.message)
     }
@@ -29,9 +30,9 @@ class GeneratorM4BExportSelectionTest {
             segment("s4", "c3", 0),
         )
 
-        val selection = GeneratorM4BExportSelectionBuilder.select(
+        val selection = runBlocking { GeneratorM4BExportSelectionBuilder.select(
             chapters, segments, GeneratorM4BExportScope.COMPLETED_CHAPTERS,
-        ) { it.id in setOf("s1", "s2", "s4") }
+        ) { it.id in setOf("s1", "s2", "s4") } }
 
         assertEquals(listOf("c1"), selection.chapters.map { it.id })
         assertEquals(listOf("s1", "s2"), selection.segments.map { it.id })
@@ -51,9 +52,9 @@ class GeneratorM4BExportSelectionTest {
             segment("s6", "c3", 0),
         )
 
-        val selection = GeneratorM4BExportSelectionBuilder.select(
+        val selection = runBlocking { GeneratorM4BExportSelectionBuilder.select(
             chapters, segments, GeneratorM4BExportScope.CURRENT_PROGRESS,
-        ) { it.id in setOf("s1", "s2", "s3", "s5", "s6") }
+        ) { it.id in setOf("s1", "s2", "s3", "s5", "s6") } }
 
         assertEquals(listOf("c1", "c2"), selection.chapters.map { it.id })
         assertEquals(listOf("s1", "s2", "s3"), selection.segments.map { it.id })
@@ -62,11 +63,11 @@ class GeneratorM4BExportSelectionTest {
     @Test
     fun progressExportFailsWhenNoAudioIsVerified() {
         val failure = assertThrows(IllegalArgumentException::class.java) {
-            GeneratorM4BExportSelectionBuilder.select(
+            runBlocking { GeneratorM4BExportSelectionBuilder.select(
                 listOf(chapter("c1", 0)),
                 listOf(segment("s1", "c1", 0)),
                 GeneratorM4BExportScope.CURRENT_PROGRESS,
-            ) { false }
+            ) { false } }
         }
         assertEquals("No verified audio is ready for a progress export yet.", failure.message)
     }
@@ -74,20 +75,20 @@ class GeneratorM4BExportSelectionTest {
     @Test
     fun selectionRejectsNonContiguousChapterOrSegmentOrdinals() {
         val chapterFailure = assertThrows(IllegalArgumentException::class.java) {
-            GeneratorM4BExportSelectionBuilder.select(
+            runBlocking { GeneratorM4BExportSelectionBuilder.select(
                 listOf(chapter("c1", 1)),
                 listOf(segment("s1", "c1", 0)),
                 GeneratorM4BExportScope.CURRENT_PROGRESS,
-            ) { true }
+            ) { true } }
         }
         assertEquals("Chapter order is incomplete. Re-index the EPUB before exporting.", chapterFailure.message)
 
         val segmentFailure = assertThrows(IllegalArgumentException::class.java) {
-            GeneratorM4BExportSelectionBuilder.select(
+            runBlocking { GeneratorM4BExportSelectionBuilder.select(
                 listOf(chapter("c1", 0)),
                 listOf(segment("s1", "c1", 1)),
                 GeneratorM4BExportScope.CURRENT_PROGRESS,
-            ) { true }
+            ) { true } }
         }
         assertEquals("A chapter has missing or duplicate speech segment ordinals.", segmentFailure.message)
     }
