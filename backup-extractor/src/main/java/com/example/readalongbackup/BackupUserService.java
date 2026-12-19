@@ -41,8 +41,12 @@ public final class BackupUserService extends IBackupService.Stub {
             ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
             Thread writer = new Thread(() -> {
                 try (OutputStream sink = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
-                    Process tar = new ProcessBuilder("run-as", TARGET, "tar", "-czf", "-", "-C", DATA_DIR,
-                            "databases", "shared_prefs", "files").start();
+                    String archiveCommand = "cd " + DATA_DIR
+                            + " && set -- databases"
+                            + "; if [ -d shared_prefs ]; then set -- \"$@\" shared_prefs; fi"
+                            + "; if [ -d files ]; then set -- \"$@\" files; fi"
+                            + "; exec tar -czf - \"$@\"";
+                    Process tar = new ProcessBuilder("run-as", TARGET, "sh", "-c", archiveCommand).start();
                     Thread errorDrain = new Thread(() -> {
                         try { readAll(tar.getErrorStream()); } catch (IOException ignored) {}
                     });
