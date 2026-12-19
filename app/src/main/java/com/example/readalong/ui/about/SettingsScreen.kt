@@ -52,7 +52,12 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
     var resetSoundSheet by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var fullBackupBusy by remember { mutableStateOf(false) }
-    var fullBackupMessage by remember { mutableStateOf<String?>(null) }
+    var fullBackupMessage by remember {
+        mutableStateOf(
+            java.io.File(context.noBackupFilesDir, "full-restore-error.txt").takeIf { it.isFile }?.readText()
+                ?: java.io.File(context.filesDir, "full-restore-complete.txt").takeIf { it.isFile }?.readText()
+        )
+    }
     var pendingFullRestore by remember { mutableStateOf<com.example.readalong.data.backup.FullBackupRestoreSummary?>(null) }
     val fullBackupExport = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
