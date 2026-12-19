@@ -1,6 +1,7 @@
 package com.example.readalong.data.backup
 
 import android.content.Context
+import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.os.StatFs
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -60,6 +61,7 @@ object FullBackupRestoreManager {
                 val generatorSnapshot = File(snapshotRoot, GENERATOR_DB)
                 snapshotDatabase(app.database.openHelper.writableDatabase, readalongSnapshot)
                 snapshotDatabase(app.generatorDatabase.openHelper.writableDatabase, generatorSnapshot)
+                sanitizeGeneratorDiagnosticSnapshot(generatorSnapshot)
 
                 val files = mutableListOf<Pair<String, File>>()
                 files += "databases/$READALONG_DB" to readalongSnapshot
@@ -368,6 +370,49 @@ object FullBackupRestoreManager {
             } else if (child.name !in EXCLUDED_FILES && !child.name.endsWith(".partial")) {
                 child.delete()
             }
+        }
+    }
+
+    /** Sanitize only diagnostic columns in the backup copy; never modify the live database or book text. */
+    private fun sanitizeGeneratorDiagnosticSnapshot(snapshot: File) {
+        val database = SQLiteDatabase.openDatabase(snapshot.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            database.beginTransaction()
+            try {
+                val eventRows = mutableListOf<Triple<String, String, String?>>()
+                database.rawQuery("SELECT id, message, detailsJson FROM generator_events", null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        eventRows += Triple(
+                            cursor.getString(0),
+                            cursor.getString(1),
+                            if (cursor.isNull(2)) null else cursor.getString(2),
+                        )
+                    }
+                }
+                eventRows.forEach { (id, message, details) ->
+                    val values = ContentValues().apply {
+                        put("message", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(message))
+                        if (details != null) put("detailsJson", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(details))
+                    }
+                    database.update("generator_events", SQLiteDatabase.CONFLICT_ABORT, values, "id=?", arrayOf(id))
+                }
+
+                val jobRows = mutableListOf<Pair<String, String>>()
+                database.rawQuery("SELECT id, lastError FROM generator_jobs WHERE lastError IS NOT NULL", null).use { cursor ->
+                    while (cursor.moveToNext()) jobRows += cursor.getString(0) to cursor.getString(1)
+                }
+                jobRows.forEach { (id, error) ->
+                    val values = ContentValues().apply {
+                        put("lastError", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(error).take(2_000))
+                    }
+                    database.update("generator_jobs", SQLiteDatabase.CONFLICT_ABORT, values, "id=?", arrayOf(id))
+                }
+                database.setTransactionSuccessful()
+            } finally {
+                database.endTransaction()
+            }
+        } finally {
+            database.close()
         }
     }
 
