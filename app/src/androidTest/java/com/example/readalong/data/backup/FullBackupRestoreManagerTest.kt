@@ -65,7 +65,7 @@ class FullBackupRestoreManagerTest {
         FullBackupRestoreManager.scheduleRestore(app)
 
         // Simulate process death after the restored files were committed but before cleanup.
-        java.io.File(app.noBackupFilesDir, "full-restore-committed").writeText("committed")
+        java.io.File(app.noBackupFilesDir, "full-restore-committed").writeText("readalong-restore-committed-v1:1797724800000")
         val outcome = FullBackupRestoreManager.restorePending(app)
 
         assertTrue(outcome?.restored == true)
