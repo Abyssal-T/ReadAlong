@@ -20,9 +20,9 @@ Do not use the existing Qwen3-TTS speech model as if it were a text-analysis mod
 
 ### Runtime selection
 
-For Snapdragon 8 Gen 2-class devices, start with a small Qwen instruct model through a verified Android ONNX Runtime path and CPU fallback. Benchmark a quantized Qwen3-0.6B model first, then evaluate a larger model only if memory, thermal, and latency tests pass. Detect optional acceleration at runtime; do not assume NPU support from the Snapdragon brand alone. Qualcomm GenieX currently documents Snapdragon 8 Elite-class requirements for its Android sample, so it is not a safe default for an 8 Gen 2 device.
+The current implementation uses the pinned llama.cpp native runtime with the Qwen3 0.6B Instruct Q4_K_M GGUF model. It uses CPU inference with one active context, a 4,096-token window, bounded excerpts, memory checks, and model SHA-256 verification. The model is downloaded separately from the APK and is excluded from backups and project archives. The runtime and model revisions are recorded in each local result's provenance.
 
-The local runtime is not considered shipped until the exact model/runtime combination has been built, installed, run offline, and benchmarked on supported devices.
+Do not assume NPU support from the Snapdragon brand alone. Optional acceleration can be evaluated later, but CPU remains the supported fallback. The exact model/runtime combination still requires offline inference, speed, thermal, and quality validation on the target phone before release.
 
 ## Modes and execution order
 
@@ -60,14 +60,13 @@ Never resolve conflicts by averaging confidence scores or blindly preferring the
 ## Portable project archive
 
 A project export is distinct from the final M4B export. It must include:
-- versioned manifest and source EPUB fingerprint;
+- versioned manifest and mandatory source EPUB copy/fingerprint, so chapter offsets can be rebuilt and verified;
 - generator project and chapter metadata;
-- provider runs and resumable cursors;
+- provider results, provenance, resumable cursors, and per-chunk comparison evidence;
 - canonical cast, aliases, identity locks, voice profiles, and user corrections;
 - planned segments, speaker IDs, generated audio, hashes, and real word alignments;
 - generated voice assets and reusable prompts where licensing permits;
-- final M4B exports and metadata;
-- optional source EPUB copy, enabled by default only when the user owns/chooses to include it.
+- final M4B exports and metadata.
 
 The archive must not contain GitHub tokens, Gemini API keys, encryption keys, or other secrets. Re-link cloud credentials on the destination device.
 
@@ -76,9 +75,9 @@ The archive must not contain GitHub tokens, Gemini API keys, encryption keys, or
 - Validate archive magic, manifest version, path traversal, entry count, expanded size, per-file size, and checksums before writing.
 - Stage into a temporary project directory.
 - Match source EPUB by fingerprint; report mismatches rather than silently attaching analysis to a different edition.
-- Remap colliding project, chapter, cast, segment, and voice IDs while preserving references.
-- Preserve destination user-confirmed identities and manual speaker reviews.
-- Merge non-conflicting metadata; present conflicts instead of overwriting.
+- Refuse an existing project ID rather than overwriting or silently merging it. Import is additive and transactional.
+- Preserve every identity and reference within the imported project; the source project ID is retained.
+- A future merge/remap workflow must be explicit and reviewable; it is not currently part of this import path.
 - Verify every audio file and alignment against its SHA-256 before marking it available.
 - Commit staged data transactionally; keep the original archive and a rollback snapshot until verification succeeds.
 - Support project-only export/import and full-device backup/restore as separate operations.
