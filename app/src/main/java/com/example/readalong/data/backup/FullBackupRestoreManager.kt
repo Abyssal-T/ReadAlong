@@ -394,7 +394,7 @@ object FullBackupRestoreManager {
                         put("message", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(message))
                         if (details != null) put("detailsJson", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(details))
                     }
-                    database.update("generator_events", SQLiteDatabase.CONFLICT_ABORT, values, "id=?", arrayOf(id))
+                    database.update("generator_events", values, "id=?", arrayOf(id))
                 }
 
                 val jobRows = mutableListOf<Pair<String, String>>()
@@ -405,7 +405,7 @@ object FullBackupRestoreManager {
                     val values = ContentValues().apply {
                         put("lastError", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(error).take(2_000))
                     }
-                    database.update("generator_jobs", SQLiteDatabase.CONFLICT_ABORT, values, "id=?", arrayOf(id))
+                    database.update("generator_jobs", values, "id=?", arrayOf(id))
                 }
                 database.setTransactionSuccessful()
             } finally {
