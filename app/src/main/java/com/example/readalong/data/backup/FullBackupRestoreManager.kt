@@ -48,6 +48,7 @@ object FullBackupRestoreManager {
 
     private fun stageRoot(context: Context) = File(context.noBackupFilesDir, "full-restore-staged")
     private fun pendingMarker(context: Context) = File(context.noBackupFilesDir, "full-restore.pending")
+    private fun committedMarker(context: Context) = File(context.noBackupFilesDir, "full-restore-committed")
     private fun rollbackRoot(context: Context) = File(context.noBackupFilesDir, "full-restore-rollback")
 
     suspend fun export(app: ReadAlongApplication, output: OutputStream): FullBackupRestoreSummary =
@@ -237,6 +238,7 @@ object FullBackupRestoreManager {
 
     fun scheduleRestore(context: Context) {
         check(stageRoot(context).isDirectory) { "No validated full backup is staged for restore." }
+        committedMarker(context).delete()
         pendingMarker(context).writeText(System.currentTimeMillis().toString())
         FileOutputStream(pendingMarker(context), true).use { it.fd.sync() }
     }
@@ -249,11 +251,22 @@ object FullBackupRestoreManager {
     /** Must run before either Room database is opened in Application.onCreate. */
     fun restorePending(context: Context): FullBackupRestoreOutcome? {
         val marker = pendingMarker(context)
-        if (!marker.isFile) return null
+        val committed = committedMarker(context)
+        if (!marker.isFile) {
+            committed.delete()
+            return null
+        }
         val staged = stageRoot(context)
         val rollback = rollbackRoot(context)
         val inProgress = File(rollback, "restore-in-progress")
         try {
+            if (committed.isFile) {
+                rollback.deleteRecursively()
+                staged.deleteRecursively()
+                marker.delete()
+                committed.delete()
+                return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
+            }
             if (inProgress.isFile) {
                 restoreRollback(context, rollback)
                 rollback.deleteRecursively()
@@ -281,9 +294,14 @@ object FullBackupRestoreManager {
 
             File(context.filesDir, "full-restore-complete.txt")
                 .writeText("Restored at ${System.currentTimeMillis()} from ReadAlong full backup.")
+            FileOutputStream(committed).use { output ->
+                output.write(System.currentTimeMillis().toString().toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
             rollback.deleteRecursively()
             staged.deleteRecursively()
             marker.delete()
+            committed.delete()
             File(context.noBackupFilesDir, "full-restore-error.txt").delete()
             return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
         } catch (failure: Exception) {
