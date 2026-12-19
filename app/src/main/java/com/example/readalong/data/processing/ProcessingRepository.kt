@@ -165,6 +165,7 @@ class ProcessingRepository(private val context: Context, private val database: R
     }
     suspend fun prepare(bookId: String, recoverMissing: Boolean = false, onlyIfNeeded: Boolean = false, first: Boolean = false, userInitiated: Boolean = !recoverMissing, fromBeginning: Boolean = false, promote: Boolean = true) = lock.withLock { withContext(Dispatchers.IO) {
         val book = requireNotNull(database.bookDao().findBook(bookId))
+        com.example.readalong.data.diagnostics.DebugLog.record(context, "transcription", "Preparation requested; userInitiated=$userInitiated; fromBeginning=$fromBeginning")
         val old = database.processingDao().find(bookId)
         if (!fromBeginning && first && old?.state == "READY" && (old.planJson == null ||
                 (old.completedUnits == old.totalUnits && old.sourceFingerprint == TranscriptionPlan.fingerprint(database, bookId)))) return@withContext
@@ -252,6 +253,7 @@ class ProcessingRepository(private val context: Context, private val database: R
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) {
+            com.example.readalong.data.diagnostics.DebugLog.record(context, "transcription-error", "Could not start transcription preparation", failure)
             val current = database.processingDao().find(bookId)
             if (current?.workId == request.id.toString() && ProcessingState.of(current.state).active) {
                 database.processingDao().put(current.copy(state = "QUEUED", message = "Android delayed the start. Your ReadAlong will continue from where it left off.", updatedAt = System.currentTimeMillis()))
