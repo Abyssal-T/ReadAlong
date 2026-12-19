@@ -182,10 +182,14 @@ class GeneratorJobMonitor(
     suspend fun sync(projectId: String): List<GeneratorJobEntity> = operationMutex.withLock {
         val jobs = repository.getJobs(projectId)
         if (jobs.isEmpty()) return emptyList()
-        if (jobs.none { it.status in setOf("queued", "awaiting_result", "running") }) return jobs
+        val remoteJobs = jobs.filter {
+            it.operation in setOf("analyze-chapter", "assemble-m4b") &&
+                it.status in setOf("queued", "awaiting_result", "running")
+        }
+        if (remoteJobs.isEmpty()) return jobs
         val remoteRuns = runs.recentRuns(100)
-        log("cloud-jobs", "Checking remote job states; project=$projectId; localJobs=${jobs.size}; remoteRuns=${remoteRuns.size}", null)
-        jobs.filter { it.status in setOf("queued", "awaiting_result", "running") }.forEach { job ->
+        log("cloud-jobs", "Checking remote job states; project=$projectId; remoteJobs=${remoteJobs.size}; remoteRuns=${remoteRuns.size}", null)
+        remoteJobs.forEach { job ->
             val remote = remoteRuns.firstOrNull { it.name.contains(job.id) } ?: return@forEach
             val nextStatus = when (remote.status) {
                 "queued" -> "queued"
