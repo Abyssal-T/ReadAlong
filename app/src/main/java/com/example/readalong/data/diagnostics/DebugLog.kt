@@ -57,4 +57,5 @@ object DebugLog {
     }
 
     private fun sanitize(input: String): String =
-        CrashDiagnostics.redactPortable(input).replace(Regex("[\\r\\n\\t]+"), " ")}
+        CrashDiagnostics.redactPortable(input).replace(Regex("[\\r\\n\\t]+"), " ")
+}
