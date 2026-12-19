@@ -643,4 +643,35 @@ class GeneratorPersistenceTest {
         assertTrue(saved.optString("resolved_speaker_id").isBlank())
         assertTrue(repository.getCastMembers(projectId).size == 2)
     }
+
+
+    @Test fun analysisCannotChangeConfirmedOrVoiceAssignedCharacterIdentity() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "confirmed-cast-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Confirmed cast", "4".repeat(64), "/private/confirmed.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+        val provisional = repository.ensureProvisionalCastMember(projectId, "Mira")
+        repository.saveCastMember(provisional.copy(
+            identityKind = "confirmed", genderPresentation = "masculine",
+            voiceProfileId = "existing-voice-profile",
+        ))
+        val entity = JSONObject().put("canonical_name", "Mira").put("is_character", true)
+            .put("is_possible_speaker", true).put("gender_presentation", "feminine")
+            .put("description_evidence", "New evidence.").put("confidence", 0.91)
+        val chunk = JSONObject().put("chunk_index", 0).put("block_offset", 0).put("char_offset", 0)
+            .put("next_block_offset", 10).put("next_char_offset", 0).put("end_reached", true)
+        val analysis = JSONObject().put("chapter_id", chapter.id)
+            .put("entities", JSONArray().put(entity)).put("dialogue", JSONArray())
+            .put("unresolved_references", JSONArray()).put("chunk", chunk).toString()
+        repository.saveChapterAnalysis(projectId, chapter.id, analysis)
+        val saved = repository.getCastMember(provisional.id)!!
+        assertTrue(saved.identityKind == "confirmed")
+        assertTrue(saved.genderPresentation == "masculine")
+        assertTrue(saved.voiceProfileId == "existing-voice-profile")
+        assertTrue(saved.analysisEvidence == "New evidence.")
+    }
 }
