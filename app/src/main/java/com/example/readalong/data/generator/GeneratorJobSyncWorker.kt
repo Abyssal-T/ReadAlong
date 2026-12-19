@@ -63,7 +63,7 @@ class GeneratorJobSyncWorker(
             }
             val canSyncCloudJobs = !token.isNullOrBlank() && !payloadKey.isNullOrBlank() && hasValidatedInternet()
             if (!canSyncCloudJobs) {
-                DebugLog.record(app, "generator-background-sync-deferred", "Cloud artifact recovery is waiting for the GitHub token and payload key; local-only reconciliation can still run.")
+                DebugLog.record(app, "generator-background-sync-deferred", "Cloud artifact recovery is waiting for saved credentials or validated internet; local reconciliation can still run.")
             }
             val projects = app.generatorRepository.observeProjects().first()
             for (project in projects) {
