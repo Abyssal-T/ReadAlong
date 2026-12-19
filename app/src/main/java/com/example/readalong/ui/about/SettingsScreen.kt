@@ -286,6 +286,43 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
         }, confirmButton = { TextButton(onClick = { save { it.copy(resumeRewind = choice) }; resumeDialog = false }) { Text(tr("OK")) } },
             dismissButton = { TextButton(onClick = { resumeDialog = false }) { Text(tr("Cancel")) } })
     }
+    pendingFullRestore?.let { summary ->
+        AlertDialog(
+            onDismissRequest = {
+                com.example.readalong.data.backup.FullBackupRestoreManager.cancelPreparedRestore(context)
+                pendingFullRestore = null
+            },
+            title = { Text("Restore full backup?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This replaces the current ReadAlong library and audiobook-generator databases and restores the backed-up app files.")
+                    Text("Validated contents: ${summary.fileCount} files · ${summary.bytes / (1024 * 1024)} MB · backup app version ${summary.sourceAppVersion}.")
+                    Text("Cloud credentials and Android Keystore keys are not included. Re-enter provider credentials after restoring on a new device.")
+                    Text("Audio stored outside ReadAlong's private app storage may need to be selected again. Downloaded AI model weights are not included.")
+                    Text("The app will restart to complete the restore. Keep the original backup file until the restored library opens successfully.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !fullBackupBusy, onClick = {
+                    fullBackupBusy = true
+                    runCatching {
+                        com.example.readalong.data.backup.FullBackupRestoreManager.scheduleRestore(context)
+                        android.widget.Toast.makeText(context, "Restore scheduled. ReadAlong will restart now.", android.widget.Toast.LENGTH_LONG).show()
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                    }.onFailure { failure ->
+                        fullBackupBusy = false
+                        fullBackupMessage = failure.message ?: "Could not schedule restore."
+                    }
+                }) { Text("Restore and restart") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    com.example.readalong.data.backup.FullBackupRestoreManager.cancelPreparedRestore(context)
+                    pendingFullRestore = null
+                }) { Text("Cancel") }
+            },
+        )
+    }
     if (resetSoundSheet) com.example.readalong.ui.components.ActionSheet({ resetSoundSheet = false }, "Reset sound", "Plays when a shake resets the timer") {
         items(com.example.readalong.data.preferences.ResetSounds) { sound ->
             com.example.readalong.ui.components.SheetRow(if (sound == "FILE") "Choose a sound file…" else resetSoundLabel(sound), {
