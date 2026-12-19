@@ -143,7 +143,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             it.optString("canonical_name", it.optString("name")).trim().lowercase()
         }
         val mergedDialogue = mergeAnalysisArray(existing?.optJSONArray("dialogue"), incoming.optJSONArray("dialogue")) {
-            it.optString("resolved_speaker_id", it.optString("matched_speaker_id")) + "|" + it.optString("quote").trim().lowercase()
+            it.optString("speaker_name").trim().lowercase() + "|" + it.optString("quote").trim().lowercase()
         }
         val mergedReferences = mergeAnalysisStrings(
             existing?.optJSONArray("unresolved_references"),
