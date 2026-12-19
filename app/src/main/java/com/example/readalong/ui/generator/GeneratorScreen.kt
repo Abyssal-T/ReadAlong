@@ -95,8 +95,35 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
     var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
     var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
+    var m4bExportScopePickerProjectId by remember { mutableStateOf<String?>(null) }
     var pendingArchiveProjectId by remember { mutableStateOf<String?>(null) }
     var reviewChapterIndexByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+
+    fun submitM4BExport(projectId: String, exportScope: com.example.readalong.data.generator.GeneratorM4BExportScope) {
+        m4bExportScopePickerProjectId = null
+        loading = true
+        qwenProgress = "Verifying phone audio and building encrypted M4B input…"
+        scope.launch {
+            try {
+                app.generatorM4BExportCoordinator.submitExport(
+                    projectId,
+                    onProgress = { progress -> scope.launch { qwenProgress = progress } },
+                    exportScope = exportScope,
+                )
+                localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                message = "Submitted ${exportScope.displayName.lowercase()} M4B export. GitHub will return a verified snapshot without changing your saved audio."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "Could not submit scoped M4B export.", failure)
+                message = failure.message ?: "Could not submit the M4B export."
+            } finally {
+                localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                loading = false
+                qwenProgress = null
+            }
+        }
+    }
 
     val importProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -1090,32 +1117,65 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                 },
                             ) { Text("Align all word timings") }
+                            val hasAnyGeneratedAudio = allProjectSegments.any { it.audioPath != null && it.audioSha256 != null }
                             OutlinedButton(
-                                enabled = exportReady && tokenSaved && payloadKeySaved && !loading,
-                                onClick = {
-                                    loading = true
-                                    qwenProgress = "Verifying phone audio and building encrypted M4B input…"
-                                    scope.launch {
-                                        try {
-                                            val job = app.generatorM4BExportCoordinator.submitExport(project.id) { progress ->
-                                                scope.launch { qwenProgress = progress }
+                                enabled = hasAnyGeneratedAudio && tokenSaved && payloadKeySaved && !loading,
+                                onClick = { m4bExportScopePickerProjectId = project.id },
+                            ) { Text("Export M4B…") }
+                            if (m4bExportScopePickerProjectId == project.id) {
+                                AlertDialog(
+                                    onDismissRequest = { m4bExportScopePickerProjectId = null },
+                                    title = { Text("Choose M4B export") },
+                                    text = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("Each export is a new snapshot built from existing verified audio. Rebuilding never regenerates or replaces saved segments.")
+                                            TextButton(
+                                                enabled = hasAnyGeneratedAudio,
+                                                onClick = {
+                                                    submitM4BExport(project.id, com.example.readalong.data.generator.GeneratorM4BExportScope.COMPLETED_CHAPTERS)
+                                                },
+                                            ) {
+                                                Text("Completed chapters only")
                                             }
-                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
-                                            message = "Submitted full-book M4B assembly. GitHub will return the finished audiobook as a temporary artifact."
-                                        } catch (failure: Exception) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                            message = failure.message ?: "Could not submit the M4B export."
-                                        } finally {
-                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
-                                            loading = false
-                                            qwenProgress = null
+                                            TextButton(
+                                                enabled = hasAnyGeneratedAudio,
+                                                onClick = {
+                                                    submitM4BExport(project.id, com.example.readalong.data.generator.GeneratorM4BExportScope.CURRENT_PROGRESS)
+                                                },
+                                            ) {
+                                                Text("Current progress + ready segment prefix")
+                                            }
+                                            TextButton(
+                                                enabled = exportReady,
+                                                onClick = {
+                                                    submitM4BExport(project.id, com.example.readalong.data.generator.GeneratorM4BExportScope.FULL)
+                                                },
+                                            ) {
+                                                Text("Full audiobook")
+                                            }
+                                            Text(
+                                                "Partial exports stop at the first unfinished chapter so playback never skips ahead over missing story content.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                    }
-                                },
-                            ) { Text("Build full-book M4B") }
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = { m4bExportScopePickerProjectId = null }) { Text("Cancel") }
+                                    },
+                                )
+                            }
                             exportsByProject[project.id].orEmpty().forEach { export ->
+                                val exportScopeLabel = when (export.exportScope) {
+                                    "COMPLETED_CHAPTERS" -> "Completed chapters"
+                                    "CURRENT_PROGRESS" -> "Progress snapshot"
+                                    else -> "Full audiobook"
+                                }
+                                val exportedSegmentCount = runCatching { JSONArray(export.segmentIdsJson).length() }.getOrDefault(0)
                                 Text(
-                                    "Saved M4B · ${export.chapterCount} chapters · ${export.bytes / (1024L * 1024L)} MB",
+                                    "Saved $exportScopeLabel M4B · ${export.chapterCount} chapters" +
+                                        (if (exportedSegmentCount > 0) " · $exportedSegmentCount segments" else "") +
+                                        " · ${export.bytes / (1024L * 1024L)} MB",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1123,7 +1183,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         enabled = !loading,
                                         onClick = {
                                             pendingExport = export
-                                            saveM4bLauncher.launch("${project.title}.m4b")
+                                            saveM4bLauncher.launch("${project.title}-${export.exportScope.lowercase().replace('_', '-')}-${export.createdAt}.m4b")
                                         },
                                     ) { Text("Save to Downloads") }
                                     TextButton(
