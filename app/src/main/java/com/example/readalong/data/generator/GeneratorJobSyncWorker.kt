@@ -29,6 +29,7 @@ class GeneratorJobSyncWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? ReadAlongApplication ?: return Result.failure()
+        if (app.isForeground) return Result.success()
         if (File(app.noBackupFilesDir, "full-restore.pending").exists()) {
             return Result.retry()
         }
