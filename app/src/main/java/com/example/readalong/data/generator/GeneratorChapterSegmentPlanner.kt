@@ -61,6 +61,7 @@ class GeneratorChapterSegmentPlanner(
                             (confidence >= 0.75 || manuallyReviewed)
                     }
                     // A missing or weak attribution is rejected by the guard below, never narrated.
+                    DialogueQuote(quote, acceptedSpeakerId)
                 }
             }
         }
