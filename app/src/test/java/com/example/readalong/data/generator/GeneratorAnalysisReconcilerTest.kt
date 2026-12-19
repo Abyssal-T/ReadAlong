@@ -18,6 +18,8 @@ class GeneratorAnalysisReconcilerTest {
         val result = GeneratorAnalysisReconciler.compare(cloud, local)
         assertEquals("agreement", result.getString("status"))
         assertEquals(0, result.getInt("discrepancy_count"))
+        assertEquals("Kai", result.getJSONObject("cloud_result").getJSONArray("entities").getJSONObject(0).getString("canonical_name"))
+        assertEquals("kai", result.getJSONObject("local_result").getJSONArray("entities").getJSONObject(0).getString("canonical_name"))
     }
 
     @Test fun conflictingSpeakerIsFlaggedAndNotSilentlyResolved() {
