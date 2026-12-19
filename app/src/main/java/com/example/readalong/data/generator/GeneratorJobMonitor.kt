@@ -2,6 +2,8 @@ package com.example.readalong.data.generator
 
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -26,8 +28,10 @@ class GeneratorJobMonitor(
     private val runs: GeneratorWorkflowRunSource,
     private val artifacts: GeneratorArtifactSource? = null,
     private val log: (category: String, message: String, failure: Throwable?) -> Unit = { _, _, _ -> },
-) {
-    suspend fun downloadChapterAnalysis(jobId: String): GeneratorChapterAnalysisResult {
+ ) {
+    private val operationMutex = Mutex()
+
+    suspend fun downloadChapterAnalysis(jobId: String): GeneratorChapterAnalysisResult = operationMutex.withLock {
         log("cloud-analysis", "Downloading completed analysis result; job=$jobId", null)
         val artifactSource = artifacts ?: error("GitHub artifact downloads are not configured.")
         val job = repository.getJob(jobId) ?: error("Unknown generator job.")
@@ -175,7 +179,7 @@ class GeneratorJobMonitor(
         }
     }
 
-    suspend fun sync(projectId: String): List<GeneratorJobEntity> {
+    suspend fun sync(projectId: String): List<GeneratorJobEntity> = operationMutex.withLock {
         val jobs = repository.getJobs(projectId)
         if (jobs.isEmpty()) return emptyList()
         val remoteRuns = runs.recentRuns(100)
