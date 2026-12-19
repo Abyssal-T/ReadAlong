@@ -839,7 +839,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         app.generatorRepository, app.generatorChapterReader
                                                     ).planChapter(project.id, chapter.id)
                                                     segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
-                                                    message = "Planned ${result.createdOrReusedSegments} segments: ${result.narratorSegments} narrator and ${result.dialogueSegments} character dialogue."
+                                                    message = "Planned ${result.createdOrReusedSegments} segments: ${result.narratorSegments} narrator, ${result.dialogueSegments} character dialogue, and ${result.unresolvedDialogueQuotes} unassigned dialogue passages to review."
                                                 } catch (failure: Exception) {
                                                     message = failure.message ?: "Could not plan chapter speech."
                                                 } finally { loading = false }
