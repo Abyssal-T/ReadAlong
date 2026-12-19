@@ -630,7 +630,7 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
 
                 androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
                 Row(Modifier.fillMaxWidth().background(colors.surface).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    IconButton(onClick = onPlayer) { Icon(painterResource(R.drawable.ic_back), tr("Player")) }
+                    IconButton(onClick = onPlayer, modifier = Modifier.testTag("switch_to_audio_player")) { Icon(painterResource(R.drawable.ic_headphones), tr("Audio player")) }
                     IconButton(onClick = { panel = "contents" }) { Icon(painterResource(R.drawable.ic_chapters), tr("Contents")) }
                     if (panel != "search") Box(Modifier.weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
                         ReaderModeSwitch(readingOnly, ::changeMode)
