@@ -295,7 +295,7 @@ object FullBackupRestoreManager {
             } else {
                 "Restore failed and automatic rollback could not be verified. Rollback data was retained for another recovery attempt. Keep the original backup file."
             }
-            File(context.noBackupFilesDir, "full-restore-error.txt").writeText(message)
+            runCatching { File(context.noBackupFilesDir, "full-restore-error.txt").writeText(message) }
             return FullBackupRestoreOutcome(false, message)
         }
     }
