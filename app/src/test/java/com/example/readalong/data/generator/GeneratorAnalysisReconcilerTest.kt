@@ -1,7 +1,6 @@
 package com.example.readalong.data.generator
 
 import org.json.JSONObject
-import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
