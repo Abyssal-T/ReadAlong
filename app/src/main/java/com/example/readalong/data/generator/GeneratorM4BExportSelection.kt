@@ -19,11 +19,11 @@ data class GeneratorM4BExportSelection(
  * of that chapter, so the resulting M4B never jumps over missing story content.
  */
 object GeneratorM4BExportSelectionBuilder {
-    fun select(
+    suspend fun select(
         chapters: List<GeneratorChapterEntity>,
         segments: List<GeneratorSegmentEntity>,
         scope: GeneratorM4BExportScope,
-        isAudioReady: (GeneratorSegmentEntity) -> Boolean,
+        isAudioReady: suspend (GeneratorSegmentEntity) -> Boolean,
     ): GeneratorM4BExportSelection {
         val orderedChapters = chapters.sortedBy { it.ordinal }
         require(orderedChapters.isNotEmpty()) { "The EPUB has no indexed chapters." }
