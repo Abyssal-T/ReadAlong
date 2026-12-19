@@ -226,83 +226,120 @@ object FullBackupRestoreManager {
         if (!marker.isFile) return null
         val staged = stageRoot(context)
         val rollback = rollbackRoot(context)
-        val rollbackFiles = File(rollback, "files")
-        val rollbackDatabases = File(rollback, "databases")
-        var oldFilesMoved = false
-        var newFilesCreated = false
-        val installedDatabases = mutableSetOf<String>()
+        val inProgress = File(rollback, "restore-in-progress")
         try {
+            if (inProgress.isFile) {
+                restoreRollback(context, rollback)
+                rollback.deleteRecursively()
+            } else {
+                rollback.deleteRecursively()
+            }
             require(File(staged, "databases/$READALONG_DB").isFile && File(staged, "databases/$GENERATOR_DB").isFile) {
                 "The staged full backup is incomplete."
             }
-            rollback.deleteRecursively()
-            check(rollbackDatabases.mkdirs()) { "Could not create restore rollback storage." }
+            backupCurrentState(context, rollback)
+            inProgress.writeText("restore-started")
 
-            val databaseTargets = listOf(READALONG_DB, GENERATOR_DB)
-            databaseTargets.forEach { name ->
+            deleteSafeFiles(context.filesDir)
+            val stagedFiles = File(staged, "files")
+            if (stagedFiles.exists()) stagedFiles.copyRecursively(context.filesDir, overwrite = true)
+
+            listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
                 val target = context.getDatabasePath(name)
                 target.parentFile?.mkdirs()
-                listOf("", "-wal", "-shm").forEach { suffix ->
-                    val current = File(target.absolutePath + suffix)
-                    if (current.exists()) {
-                        val backup = File(rollbackDatabases, current.name)
-                        check(current.renameTo(backup) || current.copyTo(backup, overwrite = true).exists()) {
-                            "Could not preserve the existing database before restore."
-                        }
-                        if (current.exists()) check(current.delete()) { "Could not stage the existing database for restore." }
-                    }
-                }
+                File(target.absolutePath + "-wal").delete()
+                File(target.absolutePath + "-shm").delete()
+                target.delete()
+                File(staged, "databases/$name").copyTo(target, overwrite = true)
             }
 
-            val currentFiles = context.filesDir
-            if (currentFiles.exists()) {
-                check(currentFiles.renameTo(rollbackFiles) || run {
-                    currentFiles.copyRecursively(rollbackFiles, overwrite = true)
-                    currentFiles.deleteRecursively()
-                }) { "Could not preserve existing app files before restore." }
-                oldFilesMoved = true
-            }
-            check(currentFiles.mkdirs()) { "Could not create the restored app files directory." }
-            newFilesCreated = true
-            val stagedFiles = File(staged, "files")
-            if (stagedFiles.exists()) stagedFiles.copyRecursively(currentFiles, overwrite = true)
-
-            databaseTargets.forEach { name ->
-                val source = File(staged, "databases/$name")
-                val target = context.getDatabasePath(name)
-                installedDatabases += name
-                source.copyTo(target, overwrite = true)
-            }
-
-            val completed = File(currentFiles, "full-restore-complete.txt")
-            completed.writeText("Restored at ${System.currentTimeMillis()} from ReadAlong full backup.")
+            File(context.filesDir, "full-restore-complete.txt")
+                .writeText("Restored at ${System.currentTimeMillis()} from ReadAlong full backup.")
             rollback.deleteRecursively()
             staged.deleteRecursively()
             marker.delete()
+            File(context.noBackupFilesDir, "full-restore-error.txt").delete()
             return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
         } catch (failure: Exception) {
-            runCatching {
-                if (newFilesCreated) context.filesDir.deleteRecursively()
-                if (oldFilesMoved && rollbackFiles.exists()) rollbackFiles.renameTo(context.filesDir)
-            }
-            runCatching {
-                installedDatabases.forEach { name ->
-                    val target = context.getDatabasePath(name)
-                    listOf("", "-wal", "-shm").forEach { suffix -> File(target.absolutePath + suffix).delete() }
-                }
-                listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
-                    val target = context.getDatabasePath(name)
-                    val backup = File(rollbackDatabases, target.name)
-                    if (backup.isFile) backup.copyTo(target, overwrite = true)
-                    val wal = File(rollbackDatabases, target.name + "-wal")
-                    if (wal.isFile) wal.copyTo(File(target.absolutePath + "-wal"), overwrite = true)
-                    val shm = File(rollbackDatabases, target.name + "-shm")
-                    if (shm.isFile) shm.copyTo(File(target.absolutePath + "-shm"), overwrite = true)
-                }
-            }
+            val rolledBack = runCatching { restoreRollback(context, rollback) }.isSuccess
+            rollback.deleteRecursively()
             marker.delete()
-            File(context.noBackupFilesDir, "full-restore-error.txt").writeText(failure.message ?: "Restore failed.")
-            return FullBackupRestoreOutcome(false, failure.message ?: "Full backup restore failed; the previous app data was restored.")
+            val message = if (rolledBack) {
+                failure.message ?: "Restore failed; the previous app data was restored."
+            } else {
+                "Restore failed and automatic rollback could not be verified. Keep the original backup file."
+            }
+            File(context.noBackupFilesDir, "full-restore-error.txt").writeText(message)
+            return FullBackupRestoreOutcome(false, message)
+        }
+    }
+
+    private fun backupCurrentState(context: Context, rollback: File) {
+        rollback.deleteRecursively()
+        val rollbackFiles = File(rollback, "files")
+        val rollbackDatabases = File(rollback, "databases")
+        check(rollbackFiles.mkdirs() && rollbackDatabases.mkdirs()) { "Could not create restore rollback storage." }
+        copySafeFiles(context.filesDir, rollbackFiles)
+        val databaseNames = JSONArray()
+        listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
+            val target = context.getDatabasePath(name)
+            listOf("", "-wal", "-shm").forEach { suffix ->
+                val current = File(target.absolutePath + suffix)
+                if (current.isFile) {
+                    current.copyTo(File(rollbackDatabases, current.name), overwrite = true)
+                    databaseNames.put(current.name)
+                }
+            }
+        }
+        File(rollback, "backup-state.json").writeText(JSONObject().put("database_files", databaseNames).toString())
+    }
+
+    private fun restoreRollback(context: Context, rollback: File) {
+        val stateFile = File(rollback, "backup-state.json")
+        require(stateFile.isFile) { "Restore rollback snapshot is incomplete." }
+        deleteSafeFiles(context.filesDir)
+        val previousFiles = File(rollback, "files")
+        if (previousFiles.exists()) copySafeFiles(previousFiles, context.filesDir)
+
+        val databaseNames = stateFile.readText().let { JSONObject(it).optJSONArray("database_files") ?: JSONArray() }
+            .let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }
+        listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
+            val target = context.getDatabasePath(name)
+            listOf("", "-wal", "-shm").forEach { suffix ->
+                val targetFile = File(target.absolutePath + suffix)
+                targetFile.delete()
+                if (targetFile.name in databaseNames) {
+                    val backup = File(rollback, "databases/${targetFile.name}")
+                    require(backup.isFile) { "A database rollback file is missing." }
+                    backup.copyTo(targetFile, overwrite = true)
+                }
+            }
+        }
+    }
+
+    private fun copySafeFiles(sourceRoot: File, destinationRoot: File) {
+        if (!sourceRoot.exists()) return
+        val entries = mutableListOf<Pair<String, File>>()
+        collectFiles(sourceRoot, sourceRoot, entries)
+        entries.forEach { (archivePath, source) ->
+            val relative = archivePath.removePrefix("files/")
+            val destination = File(destinationRoot, relative)
+            destination.parentFile?.mkdirs()
+            source.copyTo(destination, overwrite = true)
+        }
+    }
+
+    private fun deleteSafeFiles(root: File) {
+        if (!root.exists()) return
+        root.listFiles()?.forEach { child ->
+            if (child.isDirectory) {
+                if (child.name !in EXCLUDED_DIRECTORIES) {
+                    deleteSafeFiles(child)
+                    if (child.list()?.isEmpty() == true) child.delete()
+                }
+            } else if (child.name !in EXCLUDED_FILES && !child.name.endsWith(".partial")) {
+                child.delete()
+            }
         }
     }
 
