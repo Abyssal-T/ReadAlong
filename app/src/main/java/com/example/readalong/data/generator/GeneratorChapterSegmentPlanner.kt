@@ -75,7 +75,6 @@ class GeneratorChapterSegmentPlanner(
         var ordinal = 0
         var narratorCount = 0
         var dialogueCount = 0
-        val matchedQuoteKeys = mutableSetOf<String>()
         val blockCount = chapter.sourceEnd - chapter.sourceStart
         while (pageOffset < blockCount) {
             val page = chapterReader.readPage(projectId, chapterId, pageOffset, pageSize)
@@ -83,7 +82,6 @@ class GeneratorChapterSegmentPlanner(
             for (block in page) {
                 val spans = locateDialogue(block.text, dialogueEntries)
                 val planned = buildSpans(block.text, spans, narrator.id)
-                spans.forEach { span -> matchedQuoteKeys += span.quoteText.lowercase() }
                 for (span in planned) {
                     val castMember = span.speakerId?.let { castById[it] }
                     val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
