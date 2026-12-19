@@ -79,6 +79,8 @@ class GeneratorLocalAnalysisEngine(
     private fun loadLocked(): Boolean {
         if (handle != 0L) return true
         NativeLlamaRuntime.ensureLoaded()
+        val memory = modelStore.memoryStatus()
+        check(memory.ready) { memory.message }
         val model = modelStore.modelFile()
         val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
         handle = NativeLlamaRuntime.nativeLoad(model.absolutePath, CONTEXT_TOKENS, threads)
