@@ -512,7 +512,7 @@ object FullBackupRestoreManager {
         check(stageRoot(context).isDirectory) { "No validated full backup is staged for restore." }
         committedMarker(context).delete()
         File(context.noBackupFilesDir, "full-restore-error.txt").delete()
-        pendingMarker(context).writeText(System.currentTimeMillis().toString())
+        writeSynced(pendingMarker(context), System.currentTimeMillis().toString())
         FileOutputStream(pendingMarker(context), true).use { it.fd.sync() }
     }
 
@@ -551,11 +551,11 @@ object FullBackupRestoreManager {
                 "The staged full backup is incomplete."
             }
             backupCurrentState(context, rollback)
-            inProgress.writeText("restore-started")
+            writeSynced(inProgress, "restore-started")
 
             deleteSafeFiles(context.filesDir)
             val stagedFiles = File(staged, "files")
-            if (stagedFiles.exists()) stagedFiles.copyRecursively(context.filesDir, overwrite = true)
+            if (stagedFiles.exists()) copySafeFiles(stagedFiles, context.filesDir)
 
             listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
                 val target = context.getDatabasePath(name)
@@ -564,10 +564,13 @@ object FullBackupRestoreManager {
                 File(target.absolutePath + "-shm").delete()
                 target.delete()
                 File(staged, "databases/$name").copyTo(target, overwrite = true)
+                syncFile(target)
             }
 
-            File(context.filesDir, "full-restore-complete.txt")
-                .writeText("Restored at ${System.currentTimeMillis()} from ReadAlong full backup.")
+            writeSynced(
+                File(context.filesDir, "full-restore-complete.txt"),
+                "Restored at ${System.currentTimeMillis()} from ReadAlong full backup.",
+            )
             FileOutputStream(committed).use { output ->
                 output.write(System.currentTimeMillis().toString().toByteArray(Charsets.UTF_8))
                 output.fd.sync()
@@ -584,14 +587,14 @@ object FullBackupRestoreManager {
                 rollback.deleteRecursively()
                 marker.delete()
             } else {
-                marker.writeText("rollback-retry")
+                writeSynced(marker, "rollback-retry")
             }
             val message = if (rolledBack) {
                 failure.message ?: "Restore failed; the previous app data was restored."
             } else {
                 "Restore failed and automatic rollback could not be verified. Rollback data was retained for another recovery attempt. Keep the original backup file."
             }
-            runCatching { File(context.noBackupFilesDir, "full-restore-error.txt").writeText(message) }
+            runCatching { writeSynced(File(context.noBackupFilesDir, "full-restore-error.txt"), message) }
             return FullBackupRestoreOutcome(false, message)
         }
     }
@@ -608,12 +611,14 @@ object FullBackupRestoreManager {
             listOf("", "-wal", "-shm").forEach { suffix ->
                 val current = File(target.absolutePath + suffix)
                 if (current.isFile) {
-                    current.copyTo(File(rollbackDatabases, current.name), overwrite = true)
+                    val backup = File(rollbackDatabases, current.name)
+                    current.copyTo(backup, overwrite = true)
+                    syncFile(backup)
                     databaseNames.put(current.name)
                 }
             }
         }
-        File(rollback, "backup-state.json").writeText(JSONObject().put("database_files", databaseNames).toString())
+        writeSynced(File(rollback, "backup-state.json"), JSONObject().put("database_files", databaseNames).toString())
     }
 
     private fun restoreRollback(context: Context, rollback: File) {
@@ -634,9 +639,22 @@ object FullBackupRestoreManager {
                     val backup = File(rollback, "databases/${targetFile.name}")
                     require(backup.isFile) { "A database rollback file is missing." }
                     backup.copyTo(targetFile, overwrite = true)
+                    syncFile(targetFile)
                 }
             }
         }
+    }
+
+    private fun writeSynced(file: File, text: String) {
+        file.parentFile?.mkdirs()
+        FileOutputStream(file).use { output ->
+            output.write(text.toByteArray(Charsets.UTF_8))
+            output.fd.sync()
+        }
+    }
+
+    private fun syncFile(file: File) {
+        FileOutputStream(file, true).use { output -> output.fd.sync() }
     }
 
     private fun copySafeFiles(sourceRoot: File, destinationRoot: File) {
@@ -648,6 +666,7 @@ object FullBackupRestoreManager {
             val destination = File(destinationRoot, relative)
             destination.parentFile?.mkdirs()
             source.copyTo(destination, overwrite = true)
+            syncFile(destination)
         }
     }
 
