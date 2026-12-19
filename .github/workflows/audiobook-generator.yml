@@ -131,8 +131,10 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare persistent APK signing identity (when configured)
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+      - name: Prepare persistent APK signing identity (manual release build only)
+        # Normal validation uses Gradle's ephemeral debug key so a misconfigured release secret
+        # cannot block compilation and tests. The persistent identity is used only on explicit dispatch.
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk'
         env:
           READALONG_KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 }}
           READALONG_KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD }}
