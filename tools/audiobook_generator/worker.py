@@ -147,7 +147,26 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         if len(manifest_segments) != int(archive.get("segment_count", -1)):
             raise JobContractError("M4B export segment count does not match its archive metadata")
 
+        export_scope = str(manifest.get("export_scope", archive.get("export_scope", "FULL")))
+        source_chapter_count = int(
+            manifest.get("source_chapter_count", archive.get("source_chapter_count", archive.get("chapter_count", -1)))
+        )
+        if export_scope not in {"FULL", "COMPLETED_CHAPTERS", "CURRENT_PROGRESS"}:
+            raise JobContractError("M4B export scope is not supported")
+        if source_chapter_count < 1 or int(archive.get("chapter_count", -1)) < 1:
+            raise JobContractError("M4B export chapter counts are invalid")
+        if int(archive.get("source_chapter_count", source_chapter_count)) != source_chapter_count:
+            raise JobContractError("M4B source chapter count does not match its encrypted manifest")
+        if str(archive.get("export_scope", export_scope)) != export_scope:
+            raise JobContractError("M4B export scope does not match its encrypted manifest")
+        if int(archive.get("chapter_count", -1)) > source_chapter_count:
+            raise JobContractError("M4B export contains more chapters than the source EPUB")
+        if export_scope == "FULL" and int(archive.get("chapter_count", -1)) != source_chapter_count:
+            raise JobContractError("A full M4B export must contain every source chapter")
+
         segments: list[dict[str, Any]] = []
+        segment_manifest: list[dict[str, str]] = []
+        segment_ids: set[str] = set()
         for item in manifest_segments:
             if not isinstance(item, dict):
                 raise JobContractError("M4B export segment manifest entry is invalid")
@@ -155,6 +174,12 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
             expected_sha = str(item.get("sha256", ""))
             if not path.is_file() or len(expected_sha) != 64 or _sha256_file(path).lower() != expected_sha.lower():
                 raise JobContractError("M4B export audio segment failed checksum verification")
+            segment_id = str(item.get("segment_id", ""))
+            if segment_id:
+                if segment_id in segment_ids:
+                    raise JobContractError("M4B export contains duplicate segment identities")
+                segment_ids.add(segment_id)
+                segment_manifest.append({"id": segment_id, "sha256": expected_sha})
             segments.append({
                 "path": str(path),
                 "sha256": expected_sha,
@@ -170,6 +195,10 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         if assembly["chapter_count"] != int(archive.get("chapter_count", -1)):
             output_path.unlink(missing_ok=True)
             raise JobContractError("Assembled M4B chapter count does not match the source project")
+        assembly["export_scope"] = export_scope
+        assembly["source_chapter_count"] = source_chapter_count
+        assembly["segment_count"] = len(segments)
+        assembly["segment_manifest"] = segment_manifest
         result = {
             "status": "success",
             "operation": "assemble-m4b",
