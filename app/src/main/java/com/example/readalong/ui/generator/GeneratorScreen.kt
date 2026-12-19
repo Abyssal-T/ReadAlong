@@ -271,10 +271,47 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     Text("Text-analysis provider", style = MaterialTheme.typography.titleMedium)
                     Text("Mode: " + generatorPreferences.generatorAnalysisMode.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "The on-device text-analysis model is not installed yet. Local-only and hybrid modes are safely blocked until a compatible model is installed; they will never silently upload book text.",
+                        "Local inference is separate from Qwen speech. The Qwen3 0.6B Q4 model package can be downloaded and checksum-verified now, but local-only and hybrid generation remain blocked until the native inference engine passes validation.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Text(
+                        "Local model: " + (if (localAnalysisModelReady) "downloaded and SHA-256 verified" else "not downloaded") + " · 484 MB",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = !loading && !localAnalysisModelReady, onClick = {
+                            loading = true
+                            scope.launch {
+                                try {
+                                    app.generatorAnalysisModelStore.download { progress ->
+                                        scope.launch { localAnalysisModelProgress = progress }
+                                    }
+                                    localAnalysisModelReady = app.generatorAnalysisModelStore.status().verified
+                                    message = "Local Qwen3 analysis model downloaded and SHA-256 verified. The inference engine is not enabled yet."
+                                } catch (failure: Exception) {
+                                    message = failure.message ?: "Could not download the local analysis model."
+                                } finally {
+                                    localAnalysisModelProgress = null
+                                    loading = false
+                                }
+                            }
+                        }) { Text(if (localAnalysisModelReady) "Model verified" else "Download local model") }
+                        TextButton(enabled = !loading && localAnalysisModelReady, onClick = {
+                            scope.launch {
+                                runCatching { app.generatorAnalysisModelStore.delete() }
+                                    .onSuccess { localAnalysisModelReady = false; message = "Local analysis model deleted." }
+                                    .onFailure { message = it.message ?: "Could not delete the model." }
+                            }
+                        }) { Text("Delete") }
+                    }
+                    localAnalysisModelProgress?.let { progress ->
+                        Text(
+                            "Downloaded " + (progress.downloadedBytes / (1024 * 1024)) + " MB" +
+                                (progress.totalBytes?.let { " / " + (it / (1024 * 1024)) + " MB" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     OutlinedButton(onClick = { aiModePicker = true }) { Text("Choose analysis mode") }
                     TextButton(onClick = {
                         scope.launch {
