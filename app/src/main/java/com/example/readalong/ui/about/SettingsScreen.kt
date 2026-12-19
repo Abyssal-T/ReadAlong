@@ -44,7 +44,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
     var copied by remember { mutableStateOf(false) }
     var battery by remember { mutableStateOf(false) }
     var equalizerPage by rememberSaveable { mutableStateOf(false) }
-    var soundPage by rememberSaveable { mutableStateOf(false) }
+    var soundPage by rememberSaveable { mutableStateOf(false) }\n    var debugLogPage by rememberSaveable { mutableStateOf(false) }
     /** The Languages page's open tab (0 books, 1 app), or -1 while it's closed. */
     var languagePage by rememberSaveable { mutableIntStateOf(-1) }
     var resumeDialog by remember { mutableStateOf(false) }
@@ -59,7 +59,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
     val sound by app.sound.defaults.collectAsStateWithLifecycle(com.example.readalong.domain.model.SoundSettings.DEFAULT)
     fun saveSound(value: com.example.readalong.domain.model.SoundSettings) { scope.launch { app.sound.saveDefaults(value) } }
     // Sound and its equalizer are pages of their own: Settings shows one row for them.
-    if (equalizerPage) {
+    if (debugLogPage) {\n        androidx.activity.compose.BackHandler { debugLogPage = false }\n        DebugLogScreen(app, onBack = { debugLogPage = false })\n        return\n    }\n    if (equalizerPage) {
         androidx.activity.compose.BackHandler { equalizerPage = false }
         Scaffold { insets -> Column(Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -164,7 +164,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
         SettingsSection("About") {
             SettingsGroup {
                 UpdateSettings()
-                SettingsRow("About ReadAlong", onClick = onAbout)
+                SettingsRow("Debug log", Modifier.testTag("settings_debug_log"), summary = "View, copy, or export app diagnostics", onClick = { debugLogPage = true })\n                SettingsRow("About ReadAlong", onClick = onAbout)
                 SettingsRow(if (copied) "Crash details copied" else "Copy crash details for support", onClick = { scope.launch {
                     val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         com.example.readalong.data.diagnostics.CrashDiagnostics.read(app) + com.example.readalong.data.diagnostics.CrashDiagnostics.transcriptionFailures(app.database)
