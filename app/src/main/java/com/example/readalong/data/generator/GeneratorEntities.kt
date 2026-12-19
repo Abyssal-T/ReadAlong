@@ -128,4 +128,6 @@ data class GeneratorSourceBlockEntity(
     val href: String,
     val text: String,
     val kind: String,
+    val stylesJson: String = "[]",
+    val centered: Boolean = false,
 )
