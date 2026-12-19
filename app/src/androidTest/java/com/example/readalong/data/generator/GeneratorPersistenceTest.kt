@@ -721,7 +721,7 @@ class GeneratorPersistenceTest {
         val projectId = "user-cast-${UUID.randomUUID()}"
         repository.createProject(projectId, "User cast", "2".repeat(64), "/private/user-cast.epub")
         val first = repository.ensureProvisionalCastMember(projectId, "Mira")
-        repository.updateCastIdentity(first.id, "Mira Vale", listOf("Mira"), "User notes.", false, "character")
+        repository.updateCastIdentity(first.id, "Mira Vale", emptyList(), "User notes.", false, "character")
         val added = repository.createConfirmedCastMember(projectId, "Mira")
         assertTrue(added.id == first.id)
         assertTrue(added.displayName == "Mira Vale")
