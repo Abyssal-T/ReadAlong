@@ -52,6 +52,6 @@ object CrashDiagnostics {
             val title = database.bookDao().findBook(bookId)?.title ?: bookId.take(12)
             "$title\n${entry.value}"
         }
-        if (reports.isEmpty()) "" else reports.joinToString("\n\n", "\nTranscription errors:\n").take(8000)
+        if (reports.isEmpty()) "" else redact(reports.joinToString("\n\n", "\nTranscription errors:\n").take(8000))
     }.getOrDefault("")
 }
