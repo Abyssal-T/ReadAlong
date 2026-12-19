@@ -47,6 +47,25 @@ if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_WIN32)
 endif()
 add_subdirectory("${GGML_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/ggml")
 
+# The pinned llama.cpp submodule reuses the already-built GGML targets above.
+# Keeping one GGML runtime avoids duplicate backend copies beside the Qwen3-TTS runtime.
+set(LLAMA_CPP_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../external/llama.cpp")
+if (NOT EXISTS "${LLAMA_CPP_ROOT}/CMakeLists.txt")
+    message(FATAL_ERROR "Missing llama.cpp submodule. Run git submodule update --init --recursive.")
+endif()
+set(LLAMA_USE_SYSTEM_GGML OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+set(LLAMA_HTTPLIB OFF CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+add_subdirectory("${LLAMA_CPP_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/llama.cpp")
+
 find_package(Threads REQUIRED)
 
 function(qwen3_link_ggml target_name)
@@ -170,3 +189,10 @@ target_compile_options(readalong_whistle PRIVATE -O3)
 target_link_libraries(readalong_whistle PRIVATE needle android log)
 target_link_options(readalong_whistle PRIVATE "-Wl,-z,max-page-size=16384")
 target_link_options(readalong_whistle PRIVATE "-Wl,--wrap=fopen" "-Wl,--wrap=_ZNSt6__ndk16thread20hardware_concurrencyEv")
+
+# On-device text-analysis engine (Qwen3 0.6B GGUF via llama.cpp).
+add_library(readalong_llama_jni SHARED llama_analysis_jni.cpp)
+target_include_directories(readalong_llama_jni PRIVATE "${LLAMA_CPP_ROOT}/include")
+target_link_libraries(readalong_llama_jni PRIVATE llama log android)
+target_compile_options(readalong_llama_jni PRIVATE -O3)
+target_link_options(readalong_llama_jni PRIVATE "-Wl,-z,max-page-size=16384")
