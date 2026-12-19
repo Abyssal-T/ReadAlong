@@ -186,11 +186,25 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter.")
         require(chapter.projectId == projectId) { "Comparison chapter does not belong to this project." }
         val comparison = GeneratorAnalysisReconciler.compare(cloudResultJson, localResultJson)
-        val cloudChunk = runCatching { JSONObject(cloudResultJson).optJSONObject("chunk") }.getOrNull()
+        val cloudResult = JSONObject(cloudResultJson)
+        val localResult = JSONObject(localResultJson)
+        val cloudChunk = cloudResult.optJSONObject("chunk")
         val chunkIndex = cloudChunk?.optInt("chunk_index", -1) ?: -1
         require(chunkIndex >= 0) { "Provider comparison is missing its source chunk index." }
+        val sourceFingerprint = dao.project(projectId)?.sourceFingerprint
+            ?: error("Provider comparison project has no source EPUB fingerprint.")
         val analysis = chapter.analysisJson?.let { JSONObject(it) } ?: JSONObject()
         val previous = analysis.optJSONObject("provider_comparison")
+        val providerResults = previous?.optJSONObject("provider_results_by_chunk")
+            ?.let { JSONObject(it.toString()) } ?: JSONObject()
+        providerResults.put(
+            chunkIndex.toString(),
+            JSONObject()
+                .put("source_fingerprint", sourceFingerprint)
+                .put("saved_at", System.currentTimeMillis())
+                .put("cloud", cloudResult)
+                .put("local", localResult),
+        )
         val combined = JSONArray()
         val previousRows = previous?.optJSONArray("discrepancies") ?: JSONArray()
         val priorCurrentChunk = mutableMapOf<String, JSONObject>()
@@ -233,6 +247,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         comparison.put("unresolved_count", unresolved)
         comparison.put("compared_chunk_indices", JSONArray().apply { comparedIndices.forEach { put(it) } })
         comparison.put("unverifiable_chunks", previous?.optJSONArray("unverifiable_chunks") ?: JSONArray())
+        comparison.put("provider_results_by_chunk", providerResults)
         comparison.put("chunks_compared", comparedIndices.size)
         comparison.put("status", if (unresolved == 0) "reviewed" else "needs_review")
         analysis.put("provider_comparison", comparison)
