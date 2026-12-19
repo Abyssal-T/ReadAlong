@@ -20,6 +20,8 @@ import javax.crypto.AEADBadTagException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
+private const val LOCAL_JOB_STALE_AFTER_MS = 30L * 60 * 1000
+
 /**
  * Recovers completed GitHub Actions artifacts after the app has been closed or the process killed.
  * Results are written to the phone's Room database/files before the remote artifact is deleted.
@@ -162,8 +164,6 @@ class GeneratorJobSyncWorker(
 object GeneratorJobSyncScheduler {
     private const val PERIODIC_NAME = "readalong-generator-job-recovery"
     private const val IMMEDIATE_NAME = "readalong-generator-job-recovery-now"
-    private const val LOCAL_JOB_STALE_AFTER_MS = 30L * 60 * 1000
-
     private fun constraints() = Constraints.Builder().build()
 
     fun schedule(context: Context) {
