@@ -222,9 +222,9 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                 )
                 SettingsRow(
                     "Restore full backup",
-                    summary = "Validate a backup, then restart and restore it safely",
+                    summary = "Restore a current ZIP backup or an older ReadAlong TAR.GZ backup safely",
                     enabled = !fullBackupBusy,
-                    onClick = { fullBackupImport.launch(arrayOf("application/zip", "application/octet-stream")) },
+                    onClick = { fullBackupImport.launch(arrayOf("application/zip", "application/octet-stream", "application/gzip", "application/x-gzip", "application/x-tar")) },
                 )
                 fullBackupMessage?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 SettingsRow("Debug log", Modifier.testTag("settings_debug_log"), summary = "View, copy, or export app diagnostics", onClick = { debugLogPage = true })
