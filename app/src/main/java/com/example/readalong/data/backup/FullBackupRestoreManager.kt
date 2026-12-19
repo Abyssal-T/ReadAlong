@@ -197,17 +197,21 @@ object FullBackupRestoreManager {
                         val digest = MessageDigest.getInstance("SHA-256")
                         var copied = 0L
                         zip.getInputStream(entry).buffered().use { source ->
-                            FileOutputStream(destination).buffered().use { target ->
-                                val buffer = ByteArray(256 * 1024)
-                                while (true) {
-                                    val count = source.read(buffer)
-                                    if (count < 0) break
-                                    copied = Math.addExact(copied, count.toLong())
-                                    require(copied <= metadata.first && copied <= MAX_FILE_BYTES) {
-                                        "Backup file expanded beyond its declared size: $path"
+                            FileOutputStream(destination).use { rawOutput ->
+                                rawOutput.buffered().use { target ->
+                                    val buffer = ByteArray(256 * 1024)
+                                    while (true) {
+                                        val count = source.read(buffer)
+                                        if (count < 0) break
+                                        copied = Math.addExact(copied, count.toLong())
+                                        require(copied <= metadata.first && copied <= MAX_FILE_BYTES) {
+                                            "Backup file expanded beyond its declared size: $path"
+                                        }
+                                        digest.update(buffer, 0, count)
+                                        target.write(buffer, 0, count)
                                     }
-                                    digest.update(buffer, 0, count)
-                                    target.write(buffer, 0, count)
+                                    target.flush()
+                                    rawOutput.fd.sync()
                                 }
                             }
                         }
@@ -424,7 +428,7 @@ object FullBackupRestoreManager {
             .put("external_media_note", "Audio and documents stored outside ReadAlong's private app storage are references only and may need to be selected again after restore.")
             .put("credentials_note", "Legacy SharedPreferences and Android Keystore keys are not restored. Re-enter cloud credentials after restoring.")
             .put("files", manifestFiles)
-        File(staged, MANIFEST).writeText(manifest.toString(), Charsets.UTF_8)
+        writeSynced(File(staged, MANIFEST), manifest.toString())
         return FullBackupRestoreSummary(restoredFiles.size, restoredBytes, createdAt, sourceVersion)
     }
 
