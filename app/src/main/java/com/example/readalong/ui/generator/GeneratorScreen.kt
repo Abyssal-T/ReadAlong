@@ -82,7 +82,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var localAnalysisTestBusy by remember { mutableStateOf(false) }
     var localAnalysisTestMessage by remember { mutableStateOf<String?>(null) }
     var localVerificationBusy by remember { mutableStateOf(false) }
-    var localVerificationMessage by remember { mutableStateOf<String?>(null) }
     var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -1201,13 +1200,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 try {
                                                     val result = app.generatorLocalAnalysisVerifier.verifyPending(project.id, chapter.id, maxChunks = 1)
                                                     chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
-                                                    localVerificationMessage = result.message
                                                     message = result.message
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
                                                 } catch (failure: Exception) {
-                                                    localVerificationMessage = failure.message ?: "Local verification failed."
-                                                    message = localVerificationMessage
+                                                    message = failure.message ?: "Local verification failed."
                                                     com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-manual-verify-error", "Manual local verification failed", failure)
                                                 } finally {
                                                     localVerificationBusy = false
@@ -1217,9 +1214,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     ) {
                                         Text(if (localVerificationBusy) "Verifying locally…" else "Verify next chunk locally ($pendingLocalChunks)")
                                     }
-                                }
-                                localVerificationMessage?.let {
-                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
