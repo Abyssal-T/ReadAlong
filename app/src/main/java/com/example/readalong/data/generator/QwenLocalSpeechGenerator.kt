@@ -223,6 +223,10 @@ class QwenLocalSpeechGenerator(
         val pending = segments.filterNot { segment ->
             segment.audioPath != null && audioStore.verifySegment(segment.id)
         }
+        val unresolved = pending.filter { it.speakerId == null }
+        require(unresolved.isEmpty()) {
+            "${unresolved.size} $scope dialogue segments still need a reviewed character assignment. Review the speaker list, then re-plan before generating speech."
+        }
         val missing = pending.filter { it.voiceProfileId == null }
         require(missing.isEmpty()) {
             "${missing.size} $scope segments have no assigned voice. Create synthetic voices for the narrator and every attributed character, then re-plan."
