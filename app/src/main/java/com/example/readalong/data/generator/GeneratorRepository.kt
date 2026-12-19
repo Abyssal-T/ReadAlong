@@ -62,7 +62,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             val gender = rawGender.takeIf { it in setOf("feminine", "masculine", "androgynous", "neutral") } ?: "neutral"
             entity.put("speaker_id", member.id)
             entity.put("gender_presentation", gender)
-            dao.updateProvisionalCastDetails(member.id, gender, evidence, now)
+            if (!member.identityLocked) dao.updateProvisionalCastDetails(member.id, gender, evidence, now)
         }
         val castByName = dao.castMembers(projectId).associateBy { normalizeCastName(it.displayName) }
         val dialogueArray = incoming.optJSONArray("dialogue") ?: JSONArray()
@@ -241,6 +241,30 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     suspend fun saveChapter(chapter: GeneratorChapterEntity) = database.withTransaction {
         require(dao.project(chapter.projectId) != null) { "Unknown project" }
         dao.putChapter(chapter)
+    }
+
+    suspend fun updateCastIdentity(
+        castMemberId: String,
+        displayName: String,
+        aliases: List<String>,
+        notes: String,
+        locked: Boolean,
+        role: String,
+    ) = database.withTransaction {
+        val member = dao.castMember(castMemberId) ?: error("Unknown cast member.")
+        val cleanName = displayName.trim().take(200)
+        require(cleanName.isNotBlank()) { "Character name cannot be blank." }
+        require(role in setOf("character", "narrator", "incidental")) { "Invalid cast role." }
+        val cleanAliases = aliases.map { it.trim().take(200) }
+            .filter { it.isNotBlank() && !it.equals(cleanName, ignoreCase = true) }
+            .distinctBy { normalizeCastName(it) }
+            .take(100)
+        val aliasesJson = JSONArray().apply { cleanAliases.forEach { put(it) } }.toString()
+        check(dao.updateCastIdentity(
+            castMemberId, cleanName, aliasesJson, notes.take(4_000), locked, role,
+            System.currentTimeMillis(),
+        ) == 1) { "Could not update character identity." }
+        event(member.projectId, "cast_identity_updated", "Updated the saved identity for $cleanName.", castMemberId)
     }
 
     suspend fun saveCastMember(member: GeneratorCastEntity) = database.withTransaction {
