@@ -251,6 +251,41 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         comparison
     }
 
+    suspend fun markChunkUnverifiable(
+        projectId: String,
+        chapterId: String,
+        chunkIndex: Int,
+        reason: String,
+    ) = database.withTransaction {
+        require(chunkIndex >= 0) { "Chunk index must be non-negative." }
+        val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter.")
+        require(chapter.projectId == projectId) { "Verification chapter does not belong to this project." }
+        val analysis = chapter.analysisJson?.let { JSONObject(it) } ?: error("Chapter has no analysis to review.")
+        val comparison = analysis.optJSONObject("provider_comparison") ?: JSONObject()
+        val entries = comparison.optJSONArray("unverifiable_chunks") ?: JSONArray()
+        val existing = (0 until entries.length()).any { index ->
+            entries.optJSONObject(index)?.optInt("chunk_index", -1) == chunkIndex
+        }
+        if (!existing) {
+            entries.put(
+                JSONObject()
+                    .put("chunk_index", chunkIndex)
+                    .put("reason", reason.take(500))
+                    .put("app_build", GeneratorLocalAnalysisBuildFingerprint.current())
+                    .put("recorded_at", System.currentTimeMillis()),
+            )
+        }
+        comparison.put("unverifiable_chunks", entries)
+        val encoded = analysis.put("provider_comparison", comparison).toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) {
+            "Chapter analysis exceeds the local storage limit."
+        }
+        check(dao.saveChapterAnalysis(chapterId, encoded, chapter.status) == 1) {
+            "Could not save the local verification limitation."
+        }
+        event(projectId, "local_analysis_unverifiable", "Local verification skipped chunk $chunkIndex: ${reason.take(300)}.")
+    }
+
     suspend fun getProviderComparison(chapterId: String): JSONObject? =
         dao.chapter(chapterId)?.analysisJson?.let { encoded ->
             runCatching { JSONObject(encoded).optJSONObject("provider_comparison") }.getOrNull()
