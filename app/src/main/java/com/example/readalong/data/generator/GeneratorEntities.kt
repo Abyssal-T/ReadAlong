@@ -1,11 +1,13 @@
 package com.example.readalong.data.generator
 
+import androidx.annotation.Keep
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /** Phone-authoritative records for full-cast audiobook production. Audio bytes live in app-private files. */
+@Keep
 @Entity(tableName = "generator_projects")
 data class GeneratorProjectEntity(
     @PrimaryKey val id: String,
@@ -20,6 +22,7 @@ data class GeneratorProjectEntity(
     val schemaVersion: Int = 1,
 )
 
+@Keep
 @Entity(tableName = "generator_chapters", indices = [Index(value = ["projectId"]), Index(value = ["projectId", "ordinal"], unique = true)])
 data class GeneratorChapterEntity(
     @PrimaryKey val id: String,
@@ -32,6 +35,7 @@ data class GeneratorChapterEntity(
     val status: String = "pending",
 )
 
+@Keep
 @Entity(tableName = "generator_cast", indices = [Index(value = ["projectId"])])
 data class GeneratorCastEntity(
     @PrimaryKey val id: String,
@@ -54,6 +58,7 @@ data class GeneratorCastEntity(
     val updatedAt: Long,
 )
 
+@Keep
 @Entity(tableName = "generator_voice_profiles", indices = [Index(value = ["projectId"]), Index(value = ["castMemberId"])])
 data class GeneratorVoiceProfileEntity(
     @PrimaryKey val id: String,
@@ -73,6 +78,7 @@ data class GeneratorVoiceProfileEntity(
     val updatedAt: Long,
 )
 
+@Keep
 @Entity(tableName = "generator_segments", indices = [Index(value = ["projectId"]), Index(value = ["chapterId"]), Index(value = ["voiceProfileId"]), Index(value = ["projectId", "stableKey"], unique = true)])
 data class GeneratorSegmentEntity(
     @PrimaryKey val id: String,
@@ -91,6 +97,7 @@ data class GeneratorSegmentEntity(
     val updatedAt: Long,
 )
 
+@Keep
 @Entity(tableName = "generator_jobs", indices = [Index(value = ["projectId"]), Index(value = ["segmentId"]), Index(value = ["status"]), Index(value = ["projectId", "idempotencyKey"], unique = true)])
 data class GeneratorJobEntity(
     @PrimaryKey val id: String,
@@ -105,6 +112,7 @@ data class GeneratorJobEntity(
     val updatedAt: Long,
 )
 
+@Keep
 @Entity(tableName = "generator_events", indices = [Index(value = ["projectId"]), Index(value = ["createdAt"])])
 data class GeneratorEventEntity(
     @PrimaryKey val id: String,
