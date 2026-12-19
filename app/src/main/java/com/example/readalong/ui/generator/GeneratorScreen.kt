@@ -446,6 +446,25 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         "Cast: ${castMember.displayName} · ${castMember.genderPresentation} · ${if (castMember.voiceProfileId == null) "voice pending" else "voice ready"}",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
+                                    val appearances = chaptersByProject[project.id].orEmpty().filter { chapter ->
+                                        runCatching {
+                                            val entities = chapter.analysisJson?.let { JSONObject(it).optJSONArray("entities") } ?: JSONArray()
+                                            (0 until entities.length()).any { index ->
+                                                entities.optJSONObject(index)?.optString("speaker_id") == castMember.id
+                                            }
+                                        }.getOrDefault(false)
+                                    }
+                                    Text(
+                                        "Role: ${castMember.castRole} · ${if (castMember.identityLocked) "identity locked" else "editable identity"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    Text(
+                                        if (appearances.isEmpty()) "Chapter appearances: not identified yet"
+                                        else "First appearance: ${appearances.first().title} · Latest: ${appearances.last().title} · ${appearances.size} chapter(s)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    val usedSegments = segmentsByChapter.values.flatten().count { it.speakerId == castMember.id }
+                                    Text("Assigned dialogue/narration segments: $usedSegments", style = MaterialTheme.typography.bodySmall)
                                     OutlinedTextField(
                                         value = aliasesDraftByCast[castMember.id] ?: runCatching {
                                             val a = JSONArray(castMember.aliasesJson)
