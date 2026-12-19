@@ -224,6 +224,7 @@ jobs:
             echo "::warning::Could not delete temporary encrypted export tag (HTTP $tag_status)."
           fi
 
+  # Compile and instrument the current PR head after all validation jobs pass.
   android-build:
     if: github.event_name == 'pull_request'
     needs: validate
