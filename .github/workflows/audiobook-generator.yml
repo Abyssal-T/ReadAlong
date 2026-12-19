@@ -33,7 +33,7 @@ on:
     inputs:
       project_id:
         description: Phone-local audiobook project identifier
-        required: true
+        required: false
         type: string
       job_id:
         description: Idempotent job identifier
@@ -44,6 +44,7 @@ on:
         required: true
         type: choice
         options:
+          - build-apk
           - validate-project
           - analyze-chapter
           - assemble-m4b
@@ -96,7 +97,7 @@ jobs:
       # PR validation and Android packaging share this runner and checkout.
       # Workflow-dispatch jobs skip Android setup entirely.
       - name: Set up Java
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -166,7 +167,7 @@ jobs:
           retention-days: 7
 
       - name: Preserve compile outputs for inspection
-        if: always() && github.event_name == 'pull_request'
+        if: always() && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk'))
         uses: actions/upload-artifact@v4
         with:
           name: audiobook-generator-android-build
@@ -178,7 +179,7 @@ jobs:
           retention-days: 7
 
       - name: Validate dispatch metadata
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
         env:
           PROJECT_ID: ${{ inputs.project_id }}
           JOB_ID: ${{ inputs.job_id }}
