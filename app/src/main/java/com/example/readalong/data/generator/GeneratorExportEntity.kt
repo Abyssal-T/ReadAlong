@@ -1,6 +1,7 @@
 package com.example.readalong.data.generator
 
 import androidx.annotation.Keep
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -19,4 +20,6 @@ data class GeneratorExportEntity(
     val durationMs: Long,
     val chapterCount: Int,
     val createdAt: Long,
+    @ColumnInfo(defaultValue = "'FULL'") val exportScope: String = "FULL",
+    @ColumnInfo(defaultValue = "'[]'") val segmentIdsJson: String = "[]",
 )
