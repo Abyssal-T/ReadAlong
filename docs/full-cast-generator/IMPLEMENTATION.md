@@ -111,3 +111,21 @@ The current implementation persists one `GeneratorCastEntity` per project identi
 The character list now supports adding or confirming user-created characters, editing canonical names and aliases, and a speaker-review panel for completed chapters. The user can assign an unresolved dialogue passage to an existing character before planning; the assignment is persisted with a manual-review marker, and the planner honors it even when the model confidence was low. Chapter planning is blocked while any dialogue passage remains unassigned or cannot be located in the original imported EPUB text, so uncertain or stale dialogue cannot silently become narrator narration or generated speech. The planner verifies all analyzed quotes in a bounded first pass before writing segments. Speaker review is intentionally blocked after segments have been planned so an existing voice plan is not silently rewritten.
 
 Still required: editing cast role beyond the narrator creation action; real migration testing against an existing v2/v3 phone database; and full end-to-end testing on the target phone. Do not create a parallel character roster or overwrite confirmed entries with later Gemini responses.
+
+
+## Stable Android APK signing
+
+The Android CI build supports a repository-owned JKS signing identity through these GitHub Actions repository secrets:
+
+- `READALONG_KEYSTORE_BASE64`: base64-encoded JKS keystore bytes.
+- `READALONG_KEYSTORE_PASSWORD`: keystore password.
+- `READALONG_KEY_ALIAS`: key alias.
+- `READALONG_KEY_PASSWORD`: private-key password.
+
+The workflow decodes the keystore into the ephemeral runner's temporary directory and passes its location/passwords to Gradle as process properties. The keystore and passwords must never be committed, printed, uploaded as artifacts, or placed in workflow logs. If the secrets are absent, CI explicitly falls back to the runner-generated debug certificate; that APK is not suitable for stable updates.
+
+The first successful build after configuring all four secrets is the baseline for future updates. Keep an offline copy of the JKS and credentials. Losing them prevents signing compatible updates. This signing identity does not retroactively match an APK installed with a different certificate.
+
+## Existing-install backup and restore
+
+Do not uninstall an existing installation until a restore path has been implemented and verified on a test install. A raw archive of Android app-private files is not automatically restorable through Android's normal file picker or by reinstalling a differently signed APK. Restore must be an explicit in-app import that validates archive paths, schema/database compatibility, media checksums, and available storage, and must preserve the original backup unchanged. External audiobook files that were not included in the archive must be reselected by the user.
