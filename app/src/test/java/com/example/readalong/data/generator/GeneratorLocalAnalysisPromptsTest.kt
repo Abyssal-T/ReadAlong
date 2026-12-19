@@ -38,12 +38,15 @@ class GeneratorLocalAnalysisPromptsTest {
                     .put("confidence", 0.9)
             ))
             .put("unresolved_references", JSONArray())
-        val result = GeneratorLocalAnalysisPrompts.parseAndValidate(
-            raw.toString(),
-            "chapter-1",
-            "Mira stepped forward. Stop right there. The room fell silent.",
-            setOf("cast-mira"),
-            chunk,
+        val result = GeneratorLocalAnalysisPrompts.attachProvenance(
+            GeneratorLocalAnalysisPrompts.parseAndValidate(
+                raw.toString(),
+                "chapter-1",
+                "Mira stepped forward. Stop right there. The room fell silent.",
+                setOf("cast-mira"),
+                chunk,
+            ),
+            "test-device-build",
         )
         assertEquals("chapter-1", result.getString("chapter_id"))
         assertEquals(1, result.getJSONArray("dialogue").length())
