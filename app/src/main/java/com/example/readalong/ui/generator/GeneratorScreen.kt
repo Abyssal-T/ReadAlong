@@ -77,6 +77,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
+    var newCharacterNameByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
@@ -606,6 +607,32 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                 }) { Text("Add narrator") }
                             }
+                            OutlinedTextField(
+                                value = newCharacterNameByProject[project.id] ?: "",
+                                onValueChange = { newCharacterNameByProject = newCharacterNameByProject + (project.id to it) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Add a character to this book") },
+                                singleLine = true,
+                            )
+                            OutlinedButton(
+                                enabled = !loading && !newCharacterNameByProject[project.id].isNullOrBlank(),
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            val character = app.generatorRepository.createConfirmedCastMember(
+                                                project.id, newCharacterNameByProject[project.id].orEmpty(),
+                                            )
+                                            castByProject = castByProject + (
+                                                project.id to app.generatorRepository.getCastMembers(project.id)
+                                            )
+                                            newCharacterNameByProject = newCharacterNameByProject + (project.id to "")
+                                            message = "Added or confirmed ${character.displayName} in this book's character list."
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not add this character."
+                                        }
+                                    }
+                                },
+                            ) { Text("Add character") }
                             val unresolvedDialogue = chaptersByProject[project.id].orEmpty().flatMap { chapter ->
                                 val entries = runCatching {
                                     chapter.analysisJson?.let {
