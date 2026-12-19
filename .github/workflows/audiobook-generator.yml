@@ -148,7 +148,7 @@ jobs:
             echo "Persistent signing key is not configured yet; using the temporary GitHub runner debug key."
           fi
 
-      - name: Build ARM64 APKs and run focused JVM tests
+      - name: Build ARM64 APKs and run all JVM unit tests
         if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         run: |
           mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
