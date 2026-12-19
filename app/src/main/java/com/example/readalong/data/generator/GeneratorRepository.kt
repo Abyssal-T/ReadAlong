@@ -171,6 +171,38 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         event(projectId, "chapter_analysis_saved", "Persisted Gemini chapter analysis chunk on the phone.", chapterId)
     }
 
+    /**
+     * Stores a side-by-side provider comparison without replacing the existing chunk checkpoints.
+     * Cloud/local results remain evidence; this method never mutates canonical cast identities.
+     */
+    suspend fun saveProviderComparison(
+        projectId: String,
+        chapterId: String,
+        cloudResultJson: String,
+        localResultJson: String,
+    ): JSONObject = database.withTransaction {
+        val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter.")
+        require(chapter.projectId == projectId) { "Comparison chapter does not belong to this project." }
+        val comparison = GeneratorAnalysisReconciler.compare(cloudResultJson, localResultJson)
+        val existing = chapter.analysisJson?.let { JSONObject(it) } ?: JSONObject()
+        existing.put("provider_comparison", comparison)
+        val encoded = existing.toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) {
+            "Provider comparison exceeds the local chapter analysis storage limit."
+        }
+        check(dao.saveChapterAnalysis(chapterId, encoded, chapter.status) == 1) {
+            "Could not persist provider comparison."
+        }
+        val count = comparison.optInt("discrepancy_count")
+        event(
+            projectId,
+            if (count == 0) "provider_analysis_agreement" else "provider_analysis_discrepancy",
+            if (count == 0) "Cloud and local analysis agree after normalization."
+            else "Cloud and local analysis produced $count differences requiring review.",
+        )
+        comparison
+    }
+
     private fun mergeAnalysisStrings(existing: JSONArray?, incoming: JSONArray?): JSONArray {
         val merged = JSONArray()
         val seen = mutableSetOf<String>()
