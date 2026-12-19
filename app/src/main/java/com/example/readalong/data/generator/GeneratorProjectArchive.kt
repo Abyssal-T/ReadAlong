@@ -460,21 +460,43 @@ class GeneratorProjectArchive(
 
     private fun encodeEntities(values: List<Any>) = JSONArray().apply { values.forEach { put(encodeEntity(it)) } }
 
+    /**
+     * Keep archive field order explicit. Reflection order is not a serialization contract, and the
+     * archive must remain readable across Android/R8 builds and future app versions.
+     */
+    private fun archiveFields(type: Class<*>): List<java.lang.reflect.Field> {
+        val names = when (type) {
+            GeneratorProjectEntity::class.java -> listOf("id", "title", "sourceFingerprint", "sourceEpubPath", "sourceBookId", "sourceEditionId", "createdAt", "updatedAt", "status", "schemaVersion")
+            GeneratorChapterEntity::class.java -> listOf("id", "projectId", "ordinal", "title", "sourceStart", "sourceEnd", "analysisJson", "status")
+            GeneratorCastEntity::class.java -> listOf("id", "projectId", "displayName", "identityKind", "genderPresentation", "voiceProfileId", "notes", "analysisEvidence", "analysisConfidence", "aliasesJson", "identityLocked", "castRole", "createdAt", "updatedAt")
+            GeneratorVoiceProfileEntity::class.java -> listOf("id", "projectId", "castMemberId", "designPrompt", "referenceAudioPath", "referenceAudioSha256", "referenceTranscript", "reusablePromptPath", "reusablePromptSha256", "provider", "modelVersion", "fingerprint", "status", "createdAt", "updatedAt")
+            GeneratorSegmentEntity::class.java -> listOf("id", "projectId", "chapterId", "stableKey", "ordinal", "sourceText", "speakerId", "voiceProfileId", "audioPath", "audioSha256", "alignmentJson", "status", "attemptCount", "updatedAt")
+            GeneratorJobEntity::class.java -> listOf("id", "projectId", "segmentId", "operation", "idempotencyKey", "remoteRunId", "status", "lastError", "createdAt", "updatedAt")
+            GeneratorEventEntity::class.java -> listOf("id", "projectId", "jobId", "segmentId", "level", "eventType", "message", "detailsJson", "createdAt")
+            GeneratorExportEntity::class.java -> listOf("id", "projectId", "filePath", "sha256", "bytes", "durationMs", "chapterCount", "createdAt")
+            else -> error("Unsupported portable project record: ${type.simpleName}.")
+        }
+        val fields = type.declaredFields.filterNot {
+            java.lang.reflect.Modifier.isStatic(it.modifiers) || it.isSynthetic
+        }
+        require(fields.size == names.size && fields.map { it.name }.toSet() == names.toSet()) {
+            "Portable archive schema changed for ${type.simpleName}; add an explicit versioned field mapping."
+        }
+        return names.map { name -> fields.single { it.name == name } }
+    }
+
     private fun encodeEntity(value: Any): JSONObject = JSONObject().apply {
-        value.javaClass.declaredFields
-            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) || it.isSynthetic }
-            .forEach { field ->
-                field.isAccessible = true
-                put(field.name, field.get(value) ?: JSONObject.NULL)
-            }
+        archiveFields(value.javaClass).forEach { field ->
+            field.isAccessible = true
+            put(field.name, field.get(value) ?: JSONObject.NULL)
+        }
     }
 
     private fun <T : Any> decodeEntities(array: JSONArray?, type: Class<T>): List<T> =
         (0 until (array?.length() ?: 0)).map { decodeEntity(array!!.getJSONObject(it), type) }
 
     private fun <T : Any> decodeEntity(json: JSONObject, type: Class<T>): T {
-        val fields = type.declaredFields
-            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) || it.isSynthetic }
+        val fields = archiveFields(type)
         val parameterTypes = fields.map { it.type }.toTypedArray()
         val constructor = type.declaredConstructors.firstOrNull { it.parameterTypes.contentEquals(parameterTypes) }
             ?: error("Unsupported archive record schema: ${type.simpleName}.")
