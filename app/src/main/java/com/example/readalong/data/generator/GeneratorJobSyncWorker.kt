@@ -16,6 +16,7 @@ import com.example.readalong.ReadAlongApplication
 import com.example.readalong.data.diagnostics.DebugLog
 import java.io.File
 import java.util.concurrent.TimeUnit
+import javax.crypto.AEADBadTagException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
@@ -104,7 +105,8 @@ class GeneratorJobSyncWorker(
                             failure,
                         )
                         val reason = failure.message.orEmpty()
-                        val permanent = listOf("expired", "invalid", "does not match", "checksum", "quote is not present", "aead", "authentication tag", "bad tag", "decrypt")
+                        val keyLost = generateSequence(failure as Throwable?) { it.cause }.any { it is AEADBadTagException }
+                        val permanent = keyLost || listOf("expired", "invalid", "does not match", "checksum", "quote is not present", "aead", "authentication tag", "bad tag", "tag mismatch", "decrypt")
                             .any { reason.contains(it, ignoreCase = true) }
                         if (permanent) {
                             app.generatorRepository.recordJobResult(
