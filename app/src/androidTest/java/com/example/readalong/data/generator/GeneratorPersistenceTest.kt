@@ -605,6 +605,8 @@ class GeneratorPersistenceTest {
         val savedDialogue = savedAnalysis.getJSONArray("dialogue").getJSONObject(0)
         assertTrue(saved.identityLocked)
         assertTrue(saved.notes == "User-authored identity notes.")
+        assertTrue(saved.analysisEvidence.contains("Automated conflicting note."))
+        assertTrue(saved.analysisConfidence >= 0.98)
         assertTrue(saved.aliasesJson.contains("The Wanderer"))
         assertTrue(savedDialogue.optString("resolved_speaker_id") == cast.id)
         assertTrue(repository.getCastMembers(projectId).size == 1)
