@@ -192,17 +192,37 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val previous = analysis.optJSONObject("provider_comparison")
         val combined = JSONArray()
         val previousRows = previous?.optJSONArray("discrepancies") ?: JSONArray()
+        val priorCurrentChunk = mutableMapOf<String, JSONObject>()
         for (index in 0 until previousRows.length()) {
             val item = previousRows.optJSONObject(index) ?: continue
-            if (item.optInt("chunk_index", -1) != chunkIndex) combined.put(item)
+            if (item.optInt("chunk_index", -1) != chunkIndex) {
+                combined.put(item)
+            } else {
+                priorCurrentChunk[item.optString("id")] = item
+            }
         }
         val incomingRows = comparison.optJSONArray("discrepancies") ?: JSONArray()
         for (index in 0 until incomingRows.length()) {
             val item = incomingRows.optJSONObject(index) ?: continue
             item.put("chunk_index", chunkIndex)
-            item.put("id", "$chunkIndex-" + item.optString("id"))
+            val stableId = "$chunkIndex-" + item.optString("id")
+            item.put("id", stableId)
+            priorCurrentChunk[stableId]?.let { prior ->
+                item.put("resolution", prior.optString("resolution", "needs_review"))
+                if (!prior.isNull("user_note")) item.put("user_note", prior.optString("user_note"))
+                if (!prior.isNull("resolved_at")) item.put("resolved_at", prior.optLong("resolved_at"))
+            }
             combined.put(item)
         }
+        val comparedIndices = linkedSetOf<Int>()
+        val previousIndices = previous?.optJSONArray("compared_chunk_indices") ?: JSONArray()
+        for (index in 0 until previousIndices.length()) {
+            previousIndices.optInt(index, -1).takeIf { it >= 0 }?.let(comparedIndices::add)
+        }
+        for (index in 0 until previousRows.length()) {
+            previousRows.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let(comparedIndices::add)
+        }
+        comparedIndices += chunkIndex
         val unresolved = (0 until combined.length()).count { index ->
             combined.optJSONObject(index)?.optString("resolution") == "needs_review"
         }
@@ -210,7 +230,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         comparison.put("discrepancies", combined)
         comparison.put("discrepancy_count", combined.length())
         comparison.put("unresolved_count", unresolved)
-        comparison.put("chunks_compared", (previous?.optInt("chunks_compared", 0) ?: 0) + 1)
+        comparison.put("compared_chunk_indices", JSONArray().apply { comparedIndices.forEach(::put) })
+        comparison.put("chunks_compared", comparedIndices.size)
         comparison.put("status", if (unresolved == 0) "reviewed" else "needs_review")
         analysis.put("provider_comparison", comparison)
         val encoded = analysis.toString()
