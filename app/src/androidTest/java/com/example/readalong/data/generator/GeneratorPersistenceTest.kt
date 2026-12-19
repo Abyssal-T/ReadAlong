@@ -745,12 +745,18 @@ class GeneratorPersistenceTest {
         val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
         try {
             val db = helper.writableDatabase
+            GeneratorDatabase.MIGRATION_2_3.migrate(db)
             GeneratorDatabase.MIGRATION_3_4.migrate(db)
             db.execSQL("INSERT INTO generator_cast(id) VALUES('cast')")
-            db.query("SELECT analysisEvidence, analysisConfidence FROM generator_cast WHERE id = 'cast'").use { cursor ->
+            db.query(
+                "SELECT aliasesJson, identityLocked, castRole, analysisEvidence, analysisConfidence FROM generator_cast WHERE id = 'cast'"
+            ).use { cursor ->
                 assertTrue(cursor.moveToFirst())
-                assertTrue(cursor.getString(0).isEmpty())
-                assertTrue(cursor.getDouble(1) == 0.0)
+                assertTrue(cursor.getString(0) == "[]")
+                assertTrue(cursor.getInt(1) == 0)
+                assertTrue(cursor.getString(2) == "character")
+                assertTrue(cursor.getString(3).isEmpty())
+                assertTrue(cursor.getDouble(4) == 0.0)
             }
         } finally {
             helper.close()
