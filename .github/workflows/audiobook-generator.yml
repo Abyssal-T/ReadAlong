@@ -119,14 +119,40 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Prepare persistent APK signing identity (when configured)
+        if: github.event_name == 'pull_request'
+        env:
+          READALONG_KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 }}
+          READALONG_KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD }}
+          READALONG_KEY_ALIAS: ${{ secrets.READALONG_KEY_ALIAS }}
+          READALONG_KEY_PASSWORD: ${{ secrets.READALONG_KEY_PASSWORD }}
+        run: |
+          if [ -n "${READALONG_KEYSTORE_BASE64:-}" ]; then
+            test -n "$READALONG_KEYSTORE_PASSWORD"
+            test -n "$READALONG_KEY_ALIAS"
+            test -n "$READALONG_KEY_PASSWORD"
+            printf '%s' "$READALONG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/readalong-release.jks"
+            test -s "$RUNNER_TEMP/readalong-release.jks"
+            echo "READALONG_SIGNING_CONFIGURED=true" >> "$GITHUB_ENV"
+          else
+            echo "Persistent signing key is not configured yet; using the temporary GitHub runner debug key."
+          fi
+
       - name: Build ARM64 APKs and run focused JVM tests
         if: github.event_name == 'pull_request'
         run: |
           mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
-          ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest \
-            --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" \
-            --tests "com.example.readalong.domain.EpubParserTest" \
-            --tests "com.example.readalong.domain.SentenceTimingTest"
+          gradle_args=(--no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest
+            --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest"
+            --tests "com.example.readalong.domain.EpubParserTest"
+            --tests "com.example.readalong.domain.SentenceTimingTest")
+          if [ "${READALONG_SIGNING_CONFIGURED:-false}" = "true" ]; then
+            gradle_args+=( -PreadalongSigningStoreFile="$RUNNER_TEMP/readalong-release.jks"
+              -PreadalongSigningStorePassword="$READALONG_KEYSTORE_PASSWORD"
+              -PreadalongSigningKeyAlias="$READALONG_KEY_ALIAS"
+              -PreadalongSigningKeyPassword="$READALONG_KEY_PASSWORD" )
+          fi
+          ./gradlew "${gradle_args[@]}"
           cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
           cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
 
