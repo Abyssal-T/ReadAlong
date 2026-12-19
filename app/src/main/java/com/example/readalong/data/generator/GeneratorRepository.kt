@@ -267,6 +267,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val member = dao.castMember(castMemberId) ?: error("Unknown cast member.")
         val cleanName = displayName.trim().take(200)
         require(cleanName.isNotBlank()) { "Character name cannot be blank." }
+        val canonicalCollision = dao.castMembers(member.projectId).any { other ->
+            other.id != member.id && normalizeCastName(other.displayName) == normalizeCastName(cleanName)
+        }
+        require(!canonicalCollision) { "Another character already uses that canonical name." }
         require(role in setOf("character", "narrator", "incidental")) { "Invalid cast role." }
         val cleanAliases = aliases.map { it.trim().take(200) }
             .filter { it.isNotBlank() && !it.equals(cleanName, ignoreCase = true) }
