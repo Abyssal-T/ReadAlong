@@ -1707,6 +1707,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             Text(if (generatorPreferences.generatorAnalysisMode == mode) "✓ $label" else label)
                         }
                     }
+                    Text(
+                        "These modes control chapter text analysis. Final M4B assembly still uploads encrypted generated audio to GitHub Actions for FFmpeg packaging; temporary release assets are removed after processing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             },
             confirmButton = { TextButton(onClick = { aiModePicker = false }) { Text("Close") } },
