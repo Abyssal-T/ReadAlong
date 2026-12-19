@@ -188,7 +188,7 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
             runCatching { app.generatorLocalAnalysisEngine.unload() }
         }
 
-        val stillPending = (pendingTotal - verified).coerceAtLeast(0)
+        val stillPending = (pendingTotal - verified - skipped).coerceAtLeast(0)
         return GeneratorLocalVerificationResult(
             verifiedChunks = verified,
             pendingChunks = stillPending,
