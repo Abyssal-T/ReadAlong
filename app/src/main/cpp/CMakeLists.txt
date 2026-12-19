@@ -176,19 +176,24 @@ foreach(_qwen_target text_tokenizer tts_transformer audio_tokenizer_encoder spee
 endforeach()
 
 
-# Existing ReadAlong Whistle transcription runtime.
-if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
-    message(FATAL_ERROR "ReadAlong's pinned Whistle and Qwen native runtimes currently target arm64-v8a.")
+# Existing ReadAlong Whistle transcription runtime. The pinned Needle binary is ARM64-only.
+# The x86_64 Android emulator is used for database, Compose, archive, and llama JNI tests; it
+# intentionally omits Whistle, whose real-device integration tests are gated to ARM64 devices.
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    set(NEEDLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/needle/prebuilt/android-arm64)
+    add_library(needle STATIC IMPORTED)
+    set_target_properties(needle PROPERTIES IMPORTED_LOCATION ${NEEDLE_DIR}/libneedle.a)
+    add_library(readalong_whistle SHARED whistle_jni.cpp)
+    target_include_directories(readalong_whistle PRIVATE ${NEEDLE_DIR})
+    target_compile_options(readalong_whistle PRIVATE -O3)
+    target_link_libraries(readalong_whistle PRIVATE needle android log)
+    target_link_options(readalong_whistle PRIVATE "-Wl,-z,max-page-size=16384")
+    target_link_options(readalong_whistle PRIVATE "-Wl,--wrap=fopen" "-Wl,--wrap=_ZNSt6__ndk16thread20hardware_concurrencyEv")
+elseif(ANDROID_ABI STREQUAL "x86_64")
+    message(STATUS "Skipping ARM64-only Whistle/Needle runtime for x86_64 emulator tests.")
+else()
+    message(FATAL_ERROR "ReadAlong supports arm64-v8a for device builds and x86_64 for emulator tests.")
 endif()
-set(NEEDLE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/needle/prebuilt/android-arm64)
-add_library(needle STATIC IMPORTED)
-set_target_properties(needle PROPERTIES IMPORTED_LOCATION ${NEEDLE_DIR}/libneedle.a)
-add_library(readalong_whistle SHARED whistle_jni.cpp)
-target_include_directories(readalong_whistle PRIVATE ${NEEDLE_DIR})
-target_compile_options(readalong_whistle PRIVATE -O3)
-target_link_libraries(readalong_whistle PRIVATE needle android log)
-target_link_options(readalong_whistle PRIVATE "-Wl,-z,max-page-size=16384")
-target_link_options(readalong_whistle PRIVATE "-Wl,--wrap=fopen" "-Wl,--wrap=_ZNSt6__ndk16thread20hardware_concurrencyEv")
 
 # On-device text-analysis engine (Qwen3 0.6B GGUF via llama.cpp).
 add_library(readalong_llama_jni SHARED llama_analysis_jni.cpp)
