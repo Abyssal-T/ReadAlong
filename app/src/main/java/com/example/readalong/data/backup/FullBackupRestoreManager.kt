@@ -637,7 +637,7 @@ object FullBackupRestoreManager {
             .let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }
         listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
             val target = context.getDatabasePath(name)
-            listOf("", "-wal", "-shm").forEach { suffix ->
+            listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
                 val targetFile = File(target.absolutePath + suffix)
                 targetFile.delete()
                 if (targetFile.name in databaseNames) {
