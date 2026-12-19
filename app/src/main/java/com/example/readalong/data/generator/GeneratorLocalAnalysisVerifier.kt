@@ -63,6 +63,13 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                 for (index in 0 until comparedArray.length()) {
                     comparedArray.optInt(index, -1).takeIf { it >= 0 }?.let(compared::add)
                 }
+                if (comparedArray.length() == 0) {
+                    val legacyComparedCount = comparison?.optInt("chunks_compared", 0) ?: 0
+                    for (index in 0 until minOf(legacyComparedCount, chunks.length())) {
+                        chunks.optJSONObject(index)?.optJSONObject("chunk")?.optInt("chunk_index", -1)
+                            ?.takeIf { it >= 0 }?.let(compared::add)
+                    }
+                }
                 val discrepancies = comparison?.optJSONArray("discrepancies") ?: JSONArray()
                 for (index in 0 until discrepancies.length()) {
                     discrepancies.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let(compared::add)
@@ -135,8 +142,8 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                         localResult.toString(),
                     )
                     verified++
-                    discrepancyCount += saved.optInt("discrepancy_count")
-                    unresolvedCount += saved.optInt("unresolved_count")
+                    discrepancyCount = saved.optInt("discrepancy_count")
+                    unresolvedCount = saved.optInt("unresolved_count")
                     lastMessage = "Verified cloud chunk ${index + 1}; ${saved.optInt("unresolved_count")} differences remain for review."
                     DebugLog.record(
                         app,
