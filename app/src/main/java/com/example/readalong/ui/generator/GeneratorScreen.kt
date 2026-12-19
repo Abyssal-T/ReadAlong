@@ -891,6 +891,48 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 val chapterComplete = runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
                                 val plannedSegments = segmentsByChapter[chapterKey].orEmpty()
                                 Text("First chapter: ${chapter.title} · ${if (chapterComplete) "analysis complete" else "analysis pending"} · ${plannedSegments.size} speech segments", style = MaterialTheme.typography.bodySmall)
+                                val providerComparison = runCatching {
+                                    chapter.analysisJson?.let { JSONObject(it).optJSONObject("provider_comparison") }
+                                }.getOrNull()
+                                providerComparison?.let { comparison ->
+                                    val discrepancies = comparison.optJSONArray("discrepancies") ?: JSONArray()
+                                    val pendingDiscrepancies = (0 until discrepancies.length()).mapNotNull { index ->
+                                        discrepancies.optJSONObject(index)?.takeIf { it.optString("resolution") == "needs_review" }
+                                    }
+                                    Card(Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("AI comparison · ${pendingDiscrepancies.size} needs review", style = MaterialTheme.typography.titleSmall)
+                                            Text(
+                                                if (pendingDiscrepancies.isEmpty()) "All detected differences have been reviewed. Provider evidence remains available in the project record."
+                                                else "Local and cloud results differ. Review each item; neither provider silently replaces the canonical cast or a manually confirmed speaker.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                            pendingDiscrepancies.forEach { discrepancy ->
+                                                Text(discrepancy.optString("type").replace('_', ' ') + " · " + discrepancy.optString("key").take(180), style = MaterialTheme.typography.bodyMedium)
+                                                Text("Cloud: " + discrepancy.optString("cloud_value").ifBlank { "not detected" }, style = MaterialTheme.typography.bodySmall)
+                                                Text("Local: " + discrepancy.optString("local_value").ifBlank { "not detected" }, style = MaterialTheme.typography.bodySmall)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    OutlinedButton(enabled = !loading, onClick = {
+                                                        scope.launch {
+                                                            runCatching {
+                                                                app.generatorRepository.resolveProviderDiscrepancy(project.id, chapter.id, discrepancy.optString("id"), "accepted")
+                                                                chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                            }.onFailure { failure -> message = failure.message ?: "Could not save review." }
+                                                        }
+                                                    }) { Text("Mark reviewed") }
+                                                    TextButton(enabled = !loading, onClick = {
+                                                        scope.launch {
+                                                            runCatching {
+                                                                app.generatorRepository.resolveProviderDiscrepancy(project.id, chapter.id, discrepancy.optString("id"), "rejected")
+                                                                chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                            }.onFailure { failure -> message = failure.message ?: "Could not save review." }
+                                                        }
+                                                    }) { Text("Dismiss") }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         enabled = chapterComplete && !loading,
