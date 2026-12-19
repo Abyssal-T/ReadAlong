@@ -88,6 +88,8 @@ The existing reader's Read-only / ReadAlong selector remains a separate feature.
 
 - Permanent signing secret values still need troubleshooting; this is deliberately deferred and must not block code consolidation.
 - Qwen3-TTS performance and output quality need target-device testing.
+- Local Qwen3 text analysis now has a native llama.cpp CPU runtime, model manager, provenance, and offline/privacy modes; inference quality, latency, memory, and thermal behavior still need target-device benchmarking.
+- Portable project export/import is implemented as an additive, checksummed archive. It intentionally refuses duplicate project IDs; cross-project merge/remapping is not implemented.
 - Large-EPUB and existing database migration tests need real-device coverage.
-- An in-app importer for the raw app-private backup archive must be implemented and tested before any uninstall/reinstall advice.
+- In-app full backup export, staged validation, restart-time restore, and rollback are implemented. End-to-end restore/rollback still needs a physical-device test with an existing library before any uninstall/reinstall advice.
 - A successful CI build does not replace physical-device verification.
