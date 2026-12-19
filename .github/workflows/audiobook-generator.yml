@@ -97,7 +97,7 @@ jobs:
       # PR validation and Android packaging share this runner and checkout.
       # Workflow-dispatch jobs skip Android setup entirely.
       - name: Set up Java
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk') || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -179,7 +179,7 @@ jobs:
           retention-days: 7
 
       - name: Validate dispatch metadata
-        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk' && inputs.operation != 'build-apk'
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
         env:
           PROJECT_ID: ${{ inputs.project_id }}
           JOB_ID: ${{ inputs.job_id }}
@@ -262,7 +262,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   cleanup-payload:
-    if: always() && github.event_name == 'workflow_dispatch'
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
     needs: [validate]
     runs-on: ubuntu-latest
     permissions:
