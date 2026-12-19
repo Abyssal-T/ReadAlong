@@ -348,7 +348,6 @@ class GeneratorPersistenceTest {
         val projectId = "alignment-${UUID.randomUUID()}"
         repository.createProject(
             projectId, "Alignment test", "f".repeat(64), "/private/alignment.epub",
-            sourceBookId = "source-book-1", sourceEditionId = "source-edition-1",
         )
         val chapter = repository.ensureChapter(projectId, 0, "Chapter 1", 0, 1)
         val segment = repository.ensureSegment(
