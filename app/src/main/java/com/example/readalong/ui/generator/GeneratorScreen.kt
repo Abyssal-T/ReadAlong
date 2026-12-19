@@ -609,7 +609,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 }.getOrDefault(JSONArray())
                                 (0 until entries.length()).mapNotNull { index ->
                                     val entry = entries.optJSONObject(index) ?: return@mapNotNull null
-                                    if (entry.optString("resolved_speaker_id").isBlank() && entry.optString("quote").isNotBlank()) {
+                                    val confidence = entry.optDouble("confidence", 0.0)
+                                    val needsReview = entry.optString("resolved_speaker_id").isBlank() ||
+                                        (confidence < 0.75 && !entry.optBoolean("manual_reviewed"))
+                                    if (needsReview && entry.optString("quote").isNotBlank()) {
                                         Triple(chapter, index, entry)
                                     } else null
                                 }
