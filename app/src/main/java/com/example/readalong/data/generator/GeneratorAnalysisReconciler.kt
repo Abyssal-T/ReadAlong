@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
 import java.util.Locale
+import java.security.MessageDigest
 
 /**
  * Deterministic comparison of two structured chapter-analysis proposals.
@@ -110,13 +111,18 @@ object GeneratorAnalysisReconciler {
         }
     }
 
-    private fun discrepancy(type: String, key: String, cloudValue: String, localValue: String) =
-        JSONObject()
+    private fun discrepancy(type: String, key: String, cloudValue: String, localValue: String): JSONObject {
+        val stable = "$type|$key|$cloudValue|$localValue"
+        val id = MessageDigest.getInstance("SHA-256").digest(stable.toByteArray(Charsets.UTF_8))
+            .take(12).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return JSONObject()
+            .put("id", id)
             .put("type", type)
             .put("key", key)
             .put("cloud_value", cloudValue)
             .put("local_value", localValue)
             .put("resolution", "needs_review")
+    }
 
     private fun providerLabel(result: JSONObject, fallback: String): String =
         result.optJSONObject("provenance")?.optString("provider")?.takeIf { !it.isNullOrBlank() } ?: fallback
