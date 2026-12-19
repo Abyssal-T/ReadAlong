@@ -19,6 +19,8 @@ import java.io.OutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.DataInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.zip.GZIPInputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -165,13 +167,8 @@ public final class MainActivity extends Activity {
                 out.flush();
             }
             if (total < 1024) throw new IllegalStateException("The extractor returned an empty or incomplete archive.");
-            long expanded = 0;
-            try (InputStream gzip = new GZIPInputStream(new FileInputStream(staged))) {
-                byte[] buffer = new byte[64 * 1024];
-                int n;
-                while ((n = gzip.read(buffer)) != -1) expanded += n;
-            }
-            if (expanded < 512) throw new IllegalStateException("The archive did not contain a valid tar payload.");
+            long expanded = verifyTarGzip(staged);
+            if (expanded < 512) throw new IllegalStateException("The archive did not contain a valid tar payload or ReadAlong database.");
             try (InputStream in = new FileInputStream(staged);
                  OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
                 if (out == null) throw new IllegalStateException("Could not open the selected destination.");
@@ -194,6 +191,51 @@ public final class MainActivity extends Activity {
         } finally {
             if (staged != null) staged.delete();
         }
+    }
+
+    private long verifyTarGzip(File archive) throws Exception {
+        long expanded = 0;
+        boolean foundDatabase = false;
+        try (DataInputStream in = new DataInputStream(new GZIPInputStream(new FileInputStream(archive)))) {
+            byte[] header = new byte[512];
+            while (true) {
+                try {
+                    in.readFully(header);
+                } catch (java.io.EOFException end) {
+                    break;
+                }
+                boolean zero = true;
+                for (byte b : header) if (b != 0) { zero = false; break; }
+                if (zero) break;
+                String name = new String(header, 0, 100, StandardCharsets.UTF_8).replace("\\0", "").trim();
+                String prefix = new String(header, 345, 155, StandardCharsets.UTF_8).replace("\\0", "").trim();
+                String path = prefix.isEmpty() ? name : prefix + "/" + name;
+                String sizeText = new String(header, 124, 12, StandardCharsets.US_ASCII).replace("\\0", "").trim();
+                long size = sizeText.isEmpty() ? 0 : Long.parseLong(sizeText, 8);
+                if (path.equals("databases/readalong.db")) foundDatabase = true;
+                long remaining = size;
+                while (remaining > 0) {
+                    long skipped = in.skip(remaining);
+                    if (skipped <= 0) {
+                        if (in.read() == -1) throw new java.io.EOFException("Truncated tar entry");
+                        skipped = 1;
+                    }
+                    remaining -= skipped;
+                }
+                long padding = (512 - (size % 512)) % 512;
+                while (padding > 0) {
+                    long skipped = in.skip(padding);
+                    if (skipped <= 0) {
+                        if (in.read() == -1) throw new java.io.EOFException("Truncated tar padding");
+                        skipped = 1;
+                    }
+                    padding -= skipped;
+                }
+                expanded += 512 + size + ((512 - (size % 512)) % 512);
+            }
+        }
+        if (!foundDatabase) throw new IllegalStateException("The archive is missing databases/readalong.db.");
+        return expanded;
     }
 
     private void setStatus(String message) {
