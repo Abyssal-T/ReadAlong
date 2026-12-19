@@ -251,6 +251,9 @@ class GeneratorProjectArchive(
                 segment.audioPath?.let { relative ->
                     val path = "assets/audio/${safeRelative(relative)}"
                     val sourceFile = verifiedAssets[path] ?: error("Archive is missing audio for segment ${segment.id}.")
+                    require(segment.audioSha256 != null && sha256(sourceFile).equals(segment.audioSha256, ignoreCase = true)) {
+                        "Segment audio checksum does not match its database record: ${segment.id}."
+                    }
                     installAsset(sourceFile, File(audioRoot, safeRelative(relative)), installed)
                 }
             }
