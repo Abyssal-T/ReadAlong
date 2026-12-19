@@ -118,6 +118,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
                 speakerName,
                 dialogue.optString("attribution_evidence"),
             )
+            castByName[normalized] = member
             dialogue.put("resolved_speaker_id", member.id)
         }
         val existing = chapter.analysisJson?.let { JSONObject(it) }
