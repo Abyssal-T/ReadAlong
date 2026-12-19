@@ -23,15 +23,16 @@ class GeneratorM4BExportCoordinator(
     suspend fun submitExport(
         projectId: String,
         onProgress: (String) -> Unit = {},
+        exportScope: GeneratorM4BExportScope = GeneratorM4BExportScope.FULL,
     ): GeneratorJobEntity = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val jobId = "m4b-" + UUID.randomUUID().toString()
+        val jobId = "m4b-${exportScope.wireValue.lowercase()}-" + UUID.randomUUID().toString()
         val job = GeneratorJobEntity(
             id = jobId,
             projectId = projectId,
             segmentId = null,
             operation = "assemble-m4b",
-            idempotencyKey = "m4b-export:$projectId:$jobId",
+            idempotencyKey = "m4b-export:$projectId:${exportScope.wireValue}:$jobId",
             createdAt = now,
             updatedAt = now,
         )
@@ -39,7 +40,7 @@ class GeneratorM4BExportCoordinator(
         var releaseStaged = false
         try {
             onProgress("Verifying local audio and building encrypted archive…")
-            val archive = archiveBuilder.build(projectId, encryptedArchive)
+            val archive = archiveBuilder.build(projectId, encryptedArchive, exportScope)
             repository.enqueueJob(job)
             onProgress("Uploading encrypted archive to temporary GitHub Release…")
             val release = releaseAssetStager.stage(jobId, archive.encryptedFile) { uploaded, total, bytes ->
@@ -75,6 +76,8 @@ class GeneratorM4BExportCoordinator(
                         .put("chunks", chunks)
                         .put("chapter_count", archive.chapterCount)
                         .put("segment_count", archive.segmentCount)
+                        .put("source_chapter_count", archive.sourceChapterCount)
+                        .put("export_scope", archive.exportScope.wireValue)
                 )
                 .toString()
             onProgress("Dispatching M4B assembly to GitHub Actions…")
