@@ -14,6 +14,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -137,6 +138,7 @@ class GeneratorProjectArchive(
             val temporary = File(destination.parentFile ?: app.cacheDir, destination.name + ".partial")
             try {
                 ZipOutputStream(FileOutputStream(temporary)).use { zip ->
+                    zip.setLevel(Deflater.BEST_SPEED)
                     zip.putNextEntry(ZipEntry("project.json"))
                     zip.write(document.toString().toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
