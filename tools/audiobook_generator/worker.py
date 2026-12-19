@@ -151,7 +151,7 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         source_chapter_count = int(
             manifest.get("source_chapter_count", archive.get("source_chapter_count", archive.get("chapter_count", -1)))
         )
-        source_segment_count = int(manifest.get("source_segment_count", archive.get("source_segment_count", -1)))
+        source_segment_count = int(manifest.get("source_segment_count", archive.get("source_segment_count", len(manifest_segments))))
         if export_scope not in {"FULL", "COMPLETED_CHAPTERS", "CURRENT_PROGRESS"}:
             raise JobContractError("M4B export scope is not supported")
         if source_chapter_count < 1 or int(archive.get("chapter_count", -1)) < 1:
