@@ -261,7 +261,7 @@ object FullBackupRestoreManager {
             File(context.noBackupFilesDir, "full-restore-error.txt").delete()
             return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
         } catch (failure: Exception) {
-            val rolledBack = runCatching { restoreRollback(context, rollback) }.isSuccess
+            val rolledBack = if (inProgress.isFile) runCatching { restoreRollback(context, rollback) }.isSuccess else true
             rollback.deleteRecursively()
             marker.delete()
             val message = if (rolledBack) {
