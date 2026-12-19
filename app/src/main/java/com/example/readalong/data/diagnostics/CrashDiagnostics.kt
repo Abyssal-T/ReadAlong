@@ -24,8 +24,26 @@ object CrashDiagnostics {
     fun read(context: Context): String = runCatching {
         val crash = File(context.filesDir, "last-crash.txt").takeIf { it.length() in 1..16000 }?.readText() ?: "No captured crash."
         val background = BackgroundFailures.read(context)
-        if (background == null) crash else "$crash\nRecovered background errors:\n$background"
+        redact(if (background == null) crash else "$crash\nRecovered background errors:\n$background")
     }.getOrDefault("Crash report unavailable.")
+
+    /**
+     * Diagnostics can contain exception messages or paths supplied by platform libraries.
+     * Strip common credentials and private storage paths before anything is copied for support.
+     */
+    private fun redact(input: String): String {
+        var value = input
+        value = Regex("(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+").replace(value) { "${it.groupValues[1]}[REDACTED]" }
+        value = Regex("(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,})").replace(value, "[REDACTED_CREDENTIAL]")
+        value = Regex("(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)(\\s*[:=]\\s*)[^\\s,;]+").replace(value) {
+            "${it.groupValues[1]}${it.groupValues[2]}[REDACTED]"
+        }
+        value = Regex("(?i)([?&](?:token|key|password|access_token)=)[^&\\s]+").replace(value) { "${it.groupValues[1]}[REDACTED]" }
+        value = Regex("/(?:data/user/0|data/data)/[^\\s)]+").replace(value, "[APP_PRIVATE_PATH]")
+        value = Regex("/storage/emulated/\\d+/[^\\s)]+").replace(value, "[DEVICE_STORAGE_PATH]")
+        return value.take(24_000)
+    }
+
     /** The last saved transcription error of each book, which isn't a crash and so isn't in last-crash.txt. */
     suspend fun transcriptionFailures(database: com.example.readalong.data.local.ReadAlongDatabase): String = runCatching {
         val failures = database.bookDao().metadataWithPrefix("preparation_failure:")
