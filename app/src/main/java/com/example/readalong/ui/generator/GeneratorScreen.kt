@@ -1428,10 +1428,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                             }
                                                         }
                                                         val localCast = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.boundedKnownCast(cast, excerpt.text)
+                                                        val chapterTitle = app.generatorRepository.getChapter(result.chapterId)?.title ?: result.chapterId
                                                         val localRaw = app.generatorLocalAnalysisEngine.generate(
                                                             com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
                                                             com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(
-                                                                result.chapterId, result.chapterId, excerpt.text, localCast,
+                                                                result.chapterId, chapterTitle, excerpt.text, localCast,
                                                             ),
                                                         )
                                                         val knownIds = (0 until localCast.length()).mapNotNull { index ->
