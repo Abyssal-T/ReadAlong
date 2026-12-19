@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.example.readalong.domain.epub.EpubParser
+import com.example.readalong.domain.epub.EpubTextStyle
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -260,7 +261,7 @@ class GeneratorProjectArchive(
                         href = block.href,
                         text = block.text,
                         kind = block.kind,
-                        stylesJson = JSONObject(block.styles).toString(),
+                        stylesJson = encodeSourceStyles(block.styles),
                         centered = block.centered,
                     )
                 })
@@ -386,6 +387,19 @@ class GeneratorProjectArchive(
             staging.deleteRecursively()
         }
     }
+
+    private fun encodeSourceStyles(styles: List<EpubTextStyle>): String = JSONArray().apply {
+        styles.forEach { style ->
+            put(JSONObject().apply {
+                put("start", style.start)
+                put("end", style.end)
+                put("bold", style.bold)
+                put("italic", style.italic)
+                put("underline", style.underline)
+                style.fontFamily?.let { put("fontFamily", it) }
+            })
+        }
+    }.toString()
 
     private fun chaptersSafeEnd(document: JSONObject): Int {
         val chapters = document.optJSONArray("chapters") ?: return 0
