@@ -40,6 +40,12 @@ data class GeneratorCastEntity(
     val genderPresentation: String = "neutral",
     val voiceProfileId: String? = null,
     val notes: String = "",
+    /** User-maintained alternate names stay attached to the canonical cast ID. */
+    val aliasesJson: String = "[]",
+    /** Locked identities are not silently altered by later chapter analysis. */
+    val identityLocked: Boolean = false,
+    /** character, narrator, or incidental */
+    val castRole: String = "character",
     val createdAt: Long,
     val updatedAt: Long,
 )
