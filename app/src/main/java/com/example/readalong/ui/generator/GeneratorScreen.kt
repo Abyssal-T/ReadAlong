@@ -60,6 +60,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
     val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
+    val generatorPreferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
+    var aiModePicker by remember { mutableStateOf(false) }
     var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
     var token by remember { mutableStateOf("") }
     var tokenSaved by remember { mutableStateOf(false) }
