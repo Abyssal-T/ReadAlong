@@ -77,6 +77,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var qwenVoiceDesignReady by remember { mutableStateOf(false) }
     var localAnalysisModelReady by remember { mutableStateOf(false) }
     var localAnalysisEngineReady by remember { mutableStateOf(false) }
+    var localAnalysisMemoryReady by remember { mutableStateOf(false) }
+    var localAnalysisMemoryMessage by remember { mutableStateOf("Checking available memory…") }
     var localAnalysisTestBusy by remember { mutableStateOf(false) }
     var localAnalysisTestMessage by remember { mutableStateOf<String?>(null) }
     var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
@@ -329,8 +331,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    Text(
+                        localAnalysisMemoryMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     OutlinedButton(
-                        enabled = localAnalysisEngineReady && !localAnalysisTestBusy && !loading,
+                        enabled = localAnalysisEngineReady && localAnalysisMemoryReady && !localAnalysisTestBusy && !loading,
                         onClick = {
                             scope.launch {
                                 localAnalysisTestBusy = true
