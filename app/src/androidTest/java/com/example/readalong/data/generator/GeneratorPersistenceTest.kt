@@ -1,6 +1,8 @@
 package com.example.readalong.data.generator
 
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import com.example.readalong.data.local.BookEntity
 import com.example.readalong.data.local.ImportedEpubBlockEntity
 import com.example.readalong.data.local.ImportedEpubEntity
@@ -726,5 +728,32 @@ class GeneratorPersistenceTest {
         assertTrue(added.identityKind == "confirmed")
         assertTrue(added.notes == "User notes.")
         assertTrue(repository.getCastMembers(projectId).size == 1)
+    }
+
+
+    @Test fun versionThreeCastMigrationAddsEvidenceColumnsWithSafeDefaults() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(3) {
+                override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE generator_cast (id TEXT NOT NULL PRIMARY KEY)")
+                }
+                override fun onUpgrade(db: androidx.sqlite.db.SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            })
+            .build()
+        val helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        try {
+            val db = helper.writableDatabase
+            GeneratorDatabase.MIGRATION_3_4.migrate(db)
+            db.execSQL("INSERT INTO generator_cast(id) VALUES('cast')")
+            db.query("SELECT analysisEvidence, analysisConfidence FROM generator_cast WHERE id = 'cast'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.getString(0).isEmpty())
+                assertTrue(cursor.getDouble(1) == 0.0)
+            }
+        } finally {
+            helper.close()
+        }
     }
 }
