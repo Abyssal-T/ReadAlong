@@ -152,10 +152,9 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         run: |
           mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
-          gradle_args=(--no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest
-            --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest"
-            --tests "com.example.readalong.domain.EpubParserTest"
-            --tests "com.example.readalong.domain.SentenceTimingTest")
+          # Run the complete JVM unit-test suite, not just a small smoke-test subset.
+          # Instrumentation APKs are compiled here; device/emulator execution remains a separate gate.
+          gradle_args=(--no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest)
           if [ "${READALONG_SIGNING_CONFIGURED:-false}" = "true" ]; then
             gradle_args+=( -PreadalongSigningStoreFile="$RUNNER_TEMP/readalong-release.jks"
               -PreadalongSigningStorePassword="$READALONG_KEYSTORE_PASSWORD"
