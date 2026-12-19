@@ -88,8 +88,10 @@ class ReadingNavigationTest {
             assertTrue(app.playback.state.value.isPlaying)
             compose.onNodeWithContentDescription("Pause").performClick()
             compose.waitUntil(5000) { !app.playback.state.value.isPlaying }
-            compose.onNodeWithContentDescription("Player").performClick()
+            compose.onNodeWithTag("switch_to_audio_player").assertExists().performClick()
             compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Collapse player").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("switch_to_reader").assertExists().performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("follow_passages").fetchSemanticsNodes().isNotEmpty() }
             val job = runBlocking { app.database.processingDao().find(id!!)!! }
             assertTrue(job.state in listOf("QUEUED", "PROCESSING", "PARTIAL_READY", "GENERATING_EPUB", "READY"))
         } finally {
