@@ -16,6 +16,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.util.zip.GZIPInputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import rikka.shizuku.Shizuku;
@@ -145,12 +149,13 @@ public final class MainActivity extends Activity {
     }
 
     private void writeBackup(Uri destination) {
+        File staged = null;
         long total = 0;
         try {
             ParcelFileDescriptor source = backupService.createBackup();
+            staged = File.createTempFile("readalong-backup-", ".tar.gz", getCacheDir());
             try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(source);
-                 OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
-                if (out == null) throw new IllegalStateException("Could not open the selected destination.");
+                 OutputStream out = new FileOutputStream(staged)) {
                 byte[] buffer = new byte[64 * 1024];
                 int n;
                 while ((n = in.read(buffer)) != -1) {
@@ -159,17 +164,35 @@ public final class MainActivity extends Activity {
                 }
                 out.flush();
             }
+            if (total < 1024) throw new IllegalStateException("The extractor returned an empty or incomplete archive.");
+            long expanded = 0;
+            try (InputStream gzip = new GZIPInputStream(new FileInputStream(staged))) {
+                byte[] buffer = new byte[64 * 1024];
+                int n;
+                while ((n = gzip.read(buffer)) != -1) expanded += n;
+            }
+            if (expanded < 512) throw new IllegalStateException("The archive did not contain a valid tar payload.");
+            try (InputStream in = new FileInputStream(staged);
+                 OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
+                if (out == null) throw new IllegalStateException("Could not open the selected destination.");
+                byte[] buffer = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                out.flush();
+            }
             long bytes = total;
+            long unpacked = expanded;
             runOnUiThread(() -> {
-                if (bytes > 1024) setStatus("Archive written (" + bytes + " bytes). Keep it safe. ReadAlong remains installed but stopped; reopen it when ready.");
-                else setStatus("Backup was too small (" + bytes + " bytes). Treat it as failed; do not update or uninstall ReadAlong.");
-                backupButton.setEnabled(bytes > 1024);
+                setStatus("Backup verified and saved (" + bytes + " compressed bytes; " + unpacked + " expanded bytes). Keep it private and safe. ReadAlong remains installed but stopped; reopen it when ready.");
+                backupButton.setEnabled(true);
             });
         } catch (Exception e) {
             runOnUiThread(() -> {
-                setStatus("Backup failed: " + e.getMessage() + "\nDo not update or uninstall ReadAlong.");
+                setStatus("Backup failed or did not verify: " + e.getMessage() + "\nDo not update or uninstall ReadAlong.");
                 backupButton.setEnabled(true);
             });
+        } finally {
+            if (staged != null) staged.delete();
         }
     }
 
