@@ -529,15 +529,21 @@ object FullBackupRestoreManager {
     fun restorePending(context: Context): FullBackupRestoreOutcome? {
         val marker = pendingMarker(context)
         val committed = committedMarker(context)
+        val committedIsValid = committed.isFile &&
+            committed.length() in 40L..64L &&
+            runCatching {
+                committed.readText().matches(Regex("readalong-restore-committed-v1:\\d{13}"))
+            }.getOrDefault(false)
         if (!marker.isFile) {
             committed.delete()
             return null
         }
+        if (committed.isFile && !committedIsValid) committed.delete()
         val staged = stageRoot(context)
         val rollback = rollbackRoot(context)
         val inProgress = File(rollback, "restore-in-progress")
         try {
-            if (committed.isFile) {
+            if (committedIsValid) {
                 rollback.deleteRecursively()
                 staged.deleteRecursively()
                 marker.delete()
