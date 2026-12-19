@@ -70,8 +70,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: audiobook-${{ inputs.project_id || github.ref_name }}-${{ inputs.job_id || github.sha }}
-  cancel-in-progress: false
+  # One validation build per branch; a newer push supersedes an older queued/running validation.
+  # Dispatched production jobs remain isolated by their explicit project/job IDs.
+  group: audiobook-${{ inputs.project_id || github.ref_name }}-${{ inputs.job_id || 'branch-validation' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
   validate:
