@@ -183,7 +183,7 @@ class GeneratorProjectArchive(
                             require(size <= entryLimit && total <= MAX_TOTAL_BYTES) {
                                 "Archive expands beyond the allowed storage limit."
                             }
-                            if (total % DISK_CHECK_INTERVAL < count) {
+                            if (total % DISK_CHECK_INTERVAL < count.toLong()) {
                                 require(android.os.StatFs(app.cacheDir.absolutePath).availableBytes > MIN_IMPORT_RESERVE_BYTES) {
                                     "Not enough free storage to safely import this project archive."
                                 }
