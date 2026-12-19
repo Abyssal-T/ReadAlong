@@ -1435,6 +1435,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     idempotencyKey = "local-analysis-${project.id}-${UUID.randomUUID()}",
                                                 )
                                                 app.generatorRepository.enqueueJob(localJob)
+                                                app.generatorRepository.recordJobResult(localJob.id, "running")
                                                 try {
                                                     com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis", "Running local chapter analysis; job=${localJob.id}; chunk=${chunkIndex}")
                                                     val raw = app.generatorLocalAnalysisEngine.generate(
