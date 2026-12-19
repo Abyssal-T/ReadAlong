@@ -173,6 +173,19 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         }
     }
 
+    val selectedAnalysisMode = runCatching {
+        com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
+    }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST)
+    val currentProviderPlan = com.example.readalong.data.generator.GeneratorAnalysisProviderPolicy.plan(
+        selectedAnalysisMode,
+        com.example.readalong.data.generator.GeneratorAnalysisAvailability(
+            localReady = localAnalysisEngineReady && localAnalysisSelfTestPassed,
+            cloudReady = tokenSaved && payloadKeySaved,
+            cloudPermitted = generatorPreferences.generatorCloudAllowed,
+        ),
+        allowCloudFallback = generatorPreferences.generatorCloudFallbackAllowed,
+    )
+
     LaunchedEffect(projects.map { it.id }) {
         if (projects.isNotEmpty()) {
             exportsByProject = projects.associate { project ->
@@ -1294,7 +1307,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 ) { Text("Align word timings") }
                             }
                             Button(
-                                enabled = tokenSaved && payloadKeySaved && !loading,
+                                enabled = currentProviderPlan.canStart && !loading,
                                 onClick = {
                                     loading = true
                                     scope.launch {
@@ -1623,9 +1636,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     }
     if (aiModePicker) {
         val modes = listOf(
-            "CLOUD_FIRST" to "Cloud first · local verification when available",
-            "LOCAL_FIRST" to "Local first · optional cloud fallback",
-            "HYBRID" to "Hybrid · require both providers",
+            "CLOUD_FIRST" to "Cloud first · cloud is primary; local verifies",
+            "LOCAL_FIRST" to "Local first · local is primary; cloud only on permitted fallback",
+            "HYBRID" to "Hybrid · require cloud and local verification",
             "LOCAL_ONLY" to "Local only · never upload book text",
             "CLOUD_ONLY" to "Cloud only",
         )
