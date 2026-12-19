@@ -342,6 +342,35 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         event(projectId, "dialogue_speaker_reviewed", "Assigned dialogue to ${member.displayName}.")
     }
 
+    suspend fun createConfirmedCastMember(
+        projectId: String,
+        displayName: String,
+        notes: String = "",
+    ): GeneratorCastEntity = database.withTransaction {
+        require(dao.project(projectId) != null) { "Unknown project." }
+        val cleanName = displayName.trim().take(200)
+        require(cleanName.isNotBlank()) { "Character name cannot be blank." }
+        val normalized = normalizeCastName(cleanName)
+        val matches = dao.castMembers(projectId).filter { member ->
+            val names = mutableListOf(member.displayName)
+            runCatching {
+                val aliases = JSONArray(member.aliasesJson)
+                for (index in 0 until aliases.length()) names += aliases.optString(index)
+            }
+            names.any { normalizeCastName(it) == normalized }
+        }
+        require(matches.size <= 1) { "That name matches more than one character alias. Resolve the ambiguous identities first." }
+        val member = matches.singleOrNull()
+            ?: ensureProvisionalCastMemberInternal(projectId, cleanName, notes)
+        val confirmed = member.copy(
+            identityKind = "confirmed",
+            notes = notes.takeIf { it.isNotBlank() }?.take(4_000) ?: member.notes,
+        )
+        dao.putCastMember(confirmed)
+        event(projectId, "cast_character_added", "Added or confirmed character ${confirmed.displayName}.")
+        confirmed
+    }
+
     suspend fun saveCastMember(member: GeneratorCastEntity) = database.withTransaction {
         require(dao.project(member.projectId) != null) { "Unknown project" }
         dao.putCastMember(member)
