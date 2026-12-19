@@ -1680,7 +1680,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             if (loading) CircularProgressIndicator()
             message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
             Text(
-                "Qwen voice design, speech generation, segment planning, and real word-timing alignment run on-device. Full-book M4B assembly runs on GitHub Actions using encrypted temporary release assets; the finished file is saved locally and can be copied to Downloads. Gemini chapter analysis needs the GEMINI_API_KEY repository secret. The legacy EPUB importer still has its 128 MiB archive and 48 MiB extracted-text limits.",
+                "Qwen voice design, speech generation, segment planning, and real word-timing alignment run on-device. Full-book M4B assembly runs on GitHub Actions using encrypted temporary release assets; the finished file is saved locally and can be copied to Downloads. Gemini chapter analysis needs the GEMINI_API_KEY repository secret. EPUB import streams books up to 512 MiB, with 8 MiB per text entry and up to 1 million paragraphs; reader pages are loaded on demand.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
