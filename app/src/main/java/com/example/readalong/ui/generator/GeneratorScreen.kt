@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -73,6 +76,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
     var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
@@ -595,6 +599,71 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         }
                                     }
                                 }) { Text("Add narrator") }
+                            }
+                            val unresolvedDialogue = chaptersByProject[project.id].orEmpty().flatMap { chapter ->
+                                val entries = runCatching {
+                                    chapter.analysisJson?.let { JSONObject(it).optJSONArray("dialogue") } ?: JSONArray()
+                                }.getOrDefault(JSONArray())
+                                (0 until entries.length()).mapNotNull { index ->
+                                    val entry = entries.optJSONObject(index) ?: return@mapNotNull null
+                                    if (entry.optString("resolved_speaker_id").isBlank() && entry.optString("quote").isNotBlank()) {
+                                        Triple(chapter, index, entry)
+                                    } else null
+                                }
+                            }
+                            if (unresolvedDialogue.isNotEmpty()) {
+                                Text(
+                                    "Speaker review · ${unresolvedDialogue.size} dialogue passage(s) need a character",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    "Review these before planning speech. Unreviewed dialogue is not automatically assigned to a character.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                unresolvedDialogue.take(30).forEach { (chapter, dialogueIndex, entry) ->
+                                    val reviewKey = "${chapter.id}:$dialogueIndex"
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            "${chapter.title} · ${entry.optString("speaker_name").ifBlank { "Unattributed speaker" }}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        Text("“${entry.optString("quote").take(500)}”", style = MaterialTheme.typography.bodySmall)
+                                        Box {
+                                            OutlinedButton(
+                                                enabled = !loading && castByProject[project.id].orEmpty().any { it.castRole != "narrator" },
+                                                onClick = { speakerReviewMenuKey = reviewKey },
+                                            ) { Text("Assign character") }
+                                            DropdownMenu(
+                                                expanded = speakerReviewMenuKey == reviewKey,
+                                                onDismissRequest = { speakerReviewMenuKey = null },
+                                            ) {
+                                                castByProject[project.id].orEmpty()
+                                                    .filter { it.castRole != "narrator" }
+                                                    .forEach { member ->
+                                                        DropdownMenuItem(
+                                                            text = { Text(member.displayName) },
+                                                            onClick = {
+                                                                speakerReviewMenuKey = null
+                                                                scope.launch {
+                                                                    try {
+                                                                        app.generatorRepository.reviewDialogueSpeaker(
+                                                                            project.id, chapter.id, dialogueIndex, member.id,
+                                                                        )
+                                                                        chaptersByProject = chaptersByProject + (
+                                                                            project.id to app.generatorRepository.getChapters(project.id)
+                                                                        )
+                                                                        message = "Assigned this dialogue to ${member.displayName}. Re-plan the chapter before generating speech."
+                                                                    } catch (failure: Exception) {
+                                                                        message = failure.message ?: "Could not save speaker review."
+                                                                    }
+                                                                }
+                                                            },
+                                                        )
+                                                    }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             val analyzedChapters = chaptersByProject[project.id].orEmpty().filter { chapter ->
                                 runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
