@@ -17,6 +17,8 @@ concurrency:
 jobs:
   connected-tests:
     runs-on: ubuntu-22.04
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     timeout-minutes: 60
     steps:
       - name: Checkout repository and native submodules
