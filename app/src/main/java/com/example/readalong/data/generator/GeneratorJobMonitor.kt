@@ -15,6 +15,10 @@ data class GeneratorChapterAnalysisResult(
     val entityCount: Int,
     val dialogueCount: Int,
     val bytes: Int,
+    val chunkIndex: Int = -1,
+    val chunkJson: String? = null,
+    val entitiesJson: String = "[]",
+    val dialogueJson: String = "[]",
 )
 
 class GeneratorJobMonitor(
@@ -51,6 +55,10 @@ class GeneratorJobMonitor(
             entityCount = result.optJSONArray("entities")?.length() ?: 0,
             dialogueCount = result.optJSONArray("dialogue")?.length() ?: 0,
             bytes = resultBytes.size,
+            chunkIndex = result.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1,
+            chunkJson = result.optJSONObject("chunk")?.toString(),
+            entitiesJson = result.optJSONArray("entities")?.toString() ?: "[]",
+            dialogueJson = result.optJSONArray("dialogue")?.toString() ?: "[]",
         )
     }
 
