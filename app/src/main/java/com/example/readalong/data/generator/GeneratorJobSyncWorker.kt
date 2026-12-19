@@ -133,6 +133,7 @@ object GeneratorJobSyncScheduler {
 
     fun enqueueNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<GeneratorJobSyncWorker>()
+            .setInitialDelay(30, TimeUnit.SECONDS)
             .setConstraints(constraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
