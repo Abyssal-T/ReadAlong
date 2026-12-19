@@ -695,8 +695,12 @@ class GeneratorPersistenceTest {
             .put("chunk", chunk).toString()
         repository.saveChapterAnalysis(projectId, chapter.id, analysis)
         repository.reviewDialogueSpeaker(projectId, chapter.id, 0, cast.id)
-        val saved = JSONObject(repository.getChapter(chapter.id)!!.analysisJson!!)
-            .getJSONArray("dialogue").getJSONObject(0)
+        // A retried analysis chunk must not erase or duplicate the user's speaker decision.
+        repository.saveChapterAnalysis(projectId, chapter.id, analysis)
+        val savedDialogue = JSONObject(repository.getChapter(chapter.id)!!.analysisJson!!)
+            .getJSONArray("dialogue")
+        val saved = savedDialogue.getJSONObject(0)
+        assertTrue(savedDialogue.length() == 1)
         assertTrue(saved.optString("resolved_speaker_id") == cast.id)
         assertTrue(saved.optBoolean("manual_reviewed"))
     }
