@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import java.security.MessageDigest
+import java.util.zip.CRC32
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -195,12 +196,21 @@ class GeneratorProjectArchiveTest {
 
     private fun writeMinimalEpub(file: File) {
         ZipOutputStream(FileOutputStream(file)).use { zip ->
+            val mimetype = "application/epub+zip".toByteArray(Charsets.UTF_8)
+            val crc = CRC32().apply { update(mimetype) }
+            zip.putNextEntry(ZipEntry("mimetype").apply {
+                method = ZipEntry.STORED
+                size = mimetype.size.toLong()
+                compressedSize = mimetype.size.toLong()
+                this.crc = crc.value
+            })
+            zip.write(mimetype)
+            zip.closeEntry()
             fun entry(name: String, value: String) {
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(value.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
-            entry("mimetype", "application/epub+zip")
             entry(
                 "META-INF/container.xml",
                 """<?xml version="1.0" encoding="UTF-8"?>
