@@ -1,0 +1,122 @@
+package com.example.readalong.data.generator
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.example.readalong.ReadAlongApplication
+import com.example.readalong.data.diagnostics.DebugLog
+import java.io.File
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+
+/**
+ * Recovers completed GitHub Actions artifacts after the app has been closed or the process killed.
+ * Results are written to the phone's Room database/files before the remote artifact is deleted.
+ */
+class GeneratorJobSyncWorker(
+    context: Context,
+    parameters: WorkerParameters,
+) : CoroutineWorker(context, parameters) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? ReadAlongApplication ?: return Result.failure()
+        if (File(app.noBackupFilesDir, "full-restore.pending").exists()) {
+            return Result.retry()
+        }
+        var retryNeeded = false
+        try {
+            val projects = app.generatorRepository.observeProjects().first()
+            for (project in projects) {
+                val jobs = app.generatorJobMonitor.sync(project.id)
+                for (job in jobs) {
+                    if (job.status != "succeeded") continue
+                    try {
+                        when (job.operation) {
+                            "analyze-chapter" -> {
+                                app.generatorJobMonitor.downloadChapterAnalysis(job.id)
+                            }
+                            "assemble-m4b" -> {
+                                val safeSuffix = job.id.hashCode().toUInt().toString(16)
+                                val destination = File(app.cacheDir, "generator-recovery-$safeSuffix.zip")
+                                app.generatorJobMonitor.downloadM4BExport(
+                                    job.id,
+                                    destination,
+                                    app.generatorM4BExportStore,
+                                )
+                            }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        DebugLog.record(
+                            app,
+                            "generator-background-recovery-error",
+                            "Could not recover completed generator artifact; operation=${job.operation}; retrying when possible.",
+                            failure,
+                        )
+                        val reason = failure.message.orEmpty()
+                        val permanent = listOf("expired", "invalid", "does not match", "checksum", "quote is not present")
+                            .any { reason.contains(it, ignoreCase = true) }
+                        if (permanent) {
+                            app.generatorRepository.recordJobResult(
+                                job.id,
+                                "failed",
+                                error = reason,
+                            )
+                        } else {
+                            retryNeeded = true
+                        }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            DebugLog.record(app, "generator-background-sync-error", "Background GitHub job synchronization failed; WorkManager will retry.", failure)
+            return Result.retry()
+        }
+        return if (retryNeeded) Result.retry() else Result.success()
+    }
+}
+
+object GeneratorJobSyncScheduler {
+    private const val PERIODIC_NAME = "readalong-generator-job-recovery"
+    private const val IMMEDIATE_NAME = "readalong-generator-job-recovery-now"
+
+    private fun constraints() = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+
+    fun schedule(context: Context) {
+        val request = PeriodicWorkRequestBuilder<GeneratorJobSyncWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(constraints())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+            PERIODIC_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    fun enqueueNow(context: Context) {
+        val request = OneTimeWorkRequestBuilder<GeneratorJobSyncWorker>()
+            .setConstraints(constraints())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            IMMEDIATE_NAME,
+            ExistingWorkPolicy.KEEP,
+            request,
+        )
+    }
+}
