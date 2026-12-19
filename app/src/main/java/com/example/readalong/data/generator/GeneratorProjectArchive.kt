@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.example.readalong.domain.epub.EpubParser
 import com.example.readalong.domain.epub.EpubTextStyle
 import org.json.JSONArray
@@ -44,6 +46,7 @@ class GeneratorProjectArchive(
     private val audioRoot = File(app.filesDir, "audiobook-generator")
     private val voiceRoot = File(audioRoot, "voice-profiles")
     private val exportRoot = File(app.filesDir, "generator_exports")
+    private val importMutex = Mutex()
 
     suspend fun export(projectId: String, destination: File): GeneratorArchiveResult =
         withContext(Dispatchers.IO) {
@@ -163,7 +166,8 @@ class GeneratorProjectArchive(
             }
         }
 
-    suspend fun import(archive: File): GeneratorArchiveResult = withContext(Dispatchers.IO) {
+    suspend fun import(archive: File): GeneratorArchiveResult = importMutex.withLock {
+        withContext(Dispatchers.IO) {
         com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-import-start", "Project archive import started; bytes=${archive.length()}")
         require(archive.isFile && archive.length() in 1..MAX_TOTAL_BYTES) { "Project archive is missing or exceeds the size limit." }
         val staging = File(app.cacheDir, "project-import-${System.nanoTime()}").apply {
@@ -399,6 +403,7 @@ class GeneratorProjectArchive(
             throw failure
         } finally {
             staging.deleteRecursively()
+        }
         }
     }
 
