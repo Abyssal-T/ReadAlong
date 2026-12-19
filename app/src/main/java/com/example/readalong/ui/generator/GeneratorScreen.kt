@@ -375,6 +375,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     app.appPreferences.update {
                                         it.copy(generatorLocalAnalysisValidatedVersion = (com.example.readalong.BuildConfig.VERSION_NAME + ":" + com.example.readalong.BuildConfig.VERSION_CODE))
                                     }
+                                    com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
                                     localAnalysisTestMessage = "Local model passed schema and quote checks in ${elapsed} ms."
                                     com.example.readalong.data.diagnostics.DebugLog.record(
                                         app,
