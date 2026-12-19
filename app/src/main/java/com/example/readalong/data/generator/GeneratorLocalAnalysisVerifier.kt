@@ -90,8 +90,12 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                     discrepancies.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let(compared::add)
                 }
                 val unverifiable = comparison?.optJSONArray("unverifiable_chunks") ?: JSONArray()
+                val currentBuild = GeneratorLocalAnalysisBuildFingerprint.current()
                 for (index in 0 until unverifiable.length()) {
-                    unverifiable.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let(compared::add)
+                    val entry = unverifiable.optJSONObject(index) ?: continue
+                    if (entry.optString("app_build") == currentBuild) {
+                        entry.optInt("chunk_index", -1).takeIf { it >= 0 }?.let(compared::add)
+                    }
                 }
                 val candidates = (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }
                     .filter { record -> (record.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1) !in compared }
