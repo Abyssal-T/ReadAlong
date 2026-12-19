@@ -610,7 +610,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 (0 until entries.length()).mapNotNull { index ->
                                     val entry = entries.optJSONObject(index) ?: return@mapNotNull null
                                     val confidence = entry.optDouble("confidence", 0.0)
-                                    val needsReview = entry.optString("resolved_speaker_id").isBlank() ||
+                                    val resolvedId = entry.optString("resolved_speaker_id")
+                                    val resolvedMember = castByProject[project.id].orEmpty()
+                                        .firstOrNull { it.id == resolvedId }
+                                    val needsReview = resolvedId.isBlank() || resolvedMember == null ||
+                                        resolvedMember.castRole == "narrator" ||
                                         (confidence < 0.75 && !entry.optBoolean("manual_reviewed"))
                                     if (needsReview && entry.optString("quote").isNotBlank()) {
                                         Triple(chapter, index, entry)
