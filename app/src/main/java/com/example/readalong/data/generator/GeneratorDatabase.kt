@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GeneratorEventEntity::class,
         GeneratorExportEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class GeneratorDatabase : RoomDatabase() {
@@ -34,8 +34,16 @@ abstract class GeneratorDatabase : RoomDatabase() {
                 GeneratorDatabase::class.java,
                 "audiobook-generator.db",
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
+        }
+
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN aliasesJson TEXT NOT NULL DEFAULT '[]'")
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN identityLocked INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN castRole TEXT NOT NULL DEFAULT 'character'")
+            }
         }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
