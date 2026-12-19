@@ -7,5 +7,6 @@
     <include domain="file" path="." />
     <exclude domain="file" path="qwen3-tts-models/" />
     <exclude domain="file" path="generator-analysis-models/" />
+    <exclude domain="file" path="generator-analysis-models/" />
     <exclude domain="sharedpref" path="." />
 </full-backup-content>
