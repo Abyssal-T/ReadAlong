@@ -590,7 +590,7 @@ class GeneratorPersistenceTest {
         repository.createProject(projectId, "Alias cast", "6".repeat(64), "/private/alias.epub")
         val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
         val cast = repository.ensureProvisionalCastMember(projectId, "Mira", "Initial evidence.")
-        repository.updateCastIdentity(cast.id, "Mira Vale", listOf("Mira", "The Wanderer"), "User-authored identity notes.", true, "character")
+        repository.updateCastIdentity(cast.id, "Mira Vale", listOf("The Wanderer"), "User-authored identity notes.", true, "character")
         val entity = JSONObject().put("canonical_name", "Mira").put("is_character", true)
             .put("is_possible_speaker", true).put("gender_presentation", "feminine")
             .put("description_evidence", "Automated conflicting note.").put("voice_notes", "").put("confidence", 0.99)
