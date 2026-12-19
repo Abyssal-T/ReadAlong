@@ -76,6 +76,9 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             }
         }
         // A shared alias is ambiguous: leave it unresolved instead of guessing.
+        val ambiguousCastNames = aliasCandidates
+            .filterValues { candidates -> candidates.distinctBy { it.id }.size > 1 }
+            .keys
         val castByName = aliasCandidates.filterValues { it.distinctBy { member -> member.id }.size == 1 }
             .mapValues { (_, candidates) -> candidates.first() }
         val dialogueArray = incoming.optJSONArray("dialogue") ?: JSONArray()
@@ -91,6 +94,11 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             val confidence = dialogue.optDouble("confidence", 0.0)
             if (speakerName.isBlank() || confidence < 0.75) continue
             val normalized = normalizeCastName(speakerName)
+            // Shared aliases must remain unresolved for manual review; never invent a third identity.
+            if (normalized in ambiguousCastNames) {
+                dialogue.remove("resolved_speaker_id")
+                continue
+            }
             val member = castByName[normalized] ?: ensureProvisionalCastMemberInternal(
                 projectId,
                 speakerName,
