@@ -81,6 +81,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var localAnalysisMemoryMessage by remember { mutableStateOf("Checking available memory…") }
     var localAnalysisTestBusy by remember { mutableStateOf(false) }
     var localAnalysisTestMessage by remember { mutableStateOf<String?>(null) }
+    var localVerificationBusy by remember { mutableStateOf(false) }
+    var localVerificationMessage by remember { mutableStateOf<String?>(null) }
     var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -1162,6 +1164,47 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             }
                                         }
                                     }
+                                }
+                                val chapterChunks = runCatching {
+                                    chapter.analysisJson?.let { JSONObject(it).optJSONArray("chunks") } ?: JSONArray()
+                                }.getOrDefault(JSONArray())
+                                val comparedChunkIndices = buildSet {
+                                    val indices = providerComparison?.optJSONArray("compared_chunk_indices") ?: JSONArray()
+                                    for (index in 0 until indices.length()) indices.optInt(index, -1).takeIf { it >= 0 }?.let(::add)
+                                    val rows = providerComparison?.optJSONArray("discrepancies") ?: JSONArray()
+                                    for (index in 0 until rows.length()) rows.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let(::add)
+                                }
+                                val pendingLocalChunks = (0 until chapterChunks.length()).count { index ->
+                                    val chunkIndex = chapterChunks.optJSONObject(index)?.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1
+                                    chunkIndex >= 0 && chunkIndex !in comparedChunkIndices
+                                }
+                                val localVerificationMode = generatorPreferences.generatorAnalysisMode in setOf("CLOUD_FIRST", "HYBRID")
+                                if (pendingLocalChunks > 0 && localVerificationMode && localAnalysisEngineReady && localAnalysisSelfTestPassed) {
+                                    OutlinedButton(
+                                        enabled = !loading && !localVerificationBusy,
+                                        onClick = {
+                                            scope.launch {
+                                                localVerificationBusy = true
+                                                try {
+                                                    val result = app.generatorLocalAnalysisVerifier.verifyPending(project.id, chapter.id, maxChunks = 1)
+                                                    chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                    localVerificationMessage = result.message
+                                                    message = result.message
+                                                } catch (failure: Exception) {
+                                                    localVerificationMessage = failure.message ?: "Local verification failed."
+                                                    message = localVerificationMessage
+                                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-manual-verify-error", "Manual local verification failed", failure)
+                                                } finally {
+                                                    localVerificationBusy = false
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text(if (localVerificationBusy) "Verifying locally…" else "Verify next chunk locally ($pendingLocalChunks)")
+                                    }
+                                }
+                                localVerificationMessage?.let {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
