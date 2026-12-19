@@ -61,7 +61,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
     val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
     val generatorPreferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
-    val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == com.example.readalong.BuildConfig.VERSION_NAME
+    val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == (com.example.readalong.BuildConfig.VERSION_NAME + ":" + com.example.readalong.BuildConfig.VERSION_CODE)
     var aiModePicker by remember { mutableStateOf(false) }
     var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
     var token by remember { mutableStateOf("") }
@@ -357,7 +357,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     )
                                     val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
                                     app.appPreferences.update {
-                                        it.copy(generatorLocalAnalysisValidatedVersion = com.example.readalong.BuildConfig.VERSION_NAME)
+                                        it.copy(generatorLocalAnalysisValidatedVersion = (com.example.readalong.BuildConfig.VERSION_NAME + ":" + com.example.readalong.BuildConfig.VERSION_CODE))
                                     }
                                     localAnalysisTestMessage = "Local model passed schema and quote checks in ${elapsed} ms."
                                     com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-self-test", "Local model passed on-device self-test; durationMs=${elapsed}")
