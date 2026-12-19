@@ -648,7 +648,7 @@ object FullBackupRestoreManager {
         if (!root.exists()) return
         root.listFiles()?.forEach { child ->
             if (child.isDirectory) {
-                if (child.name !in EXCLUDED_DIRECTORIES) {
+                if (child.name !in RESTORE_PRESERVED_DIRECTORIES) {
                     deleteSafeFiles(child)
                     if (child.list()?.isEmpty() == true) child.delete()
                 }
@@ -799,6 +799,7 @@ object FullBackupRestoreManager {
     }
 
     private val EXCLUDED_DIRECTORIES = setOf("qwen3-tts-models", "generator-analysis-models", "recognition")
+    private val RESTORE_PRESERVED_DIRECTORIES = setOf("qwen3-tts-models", "generator-analysis-models")
     private val EXCLUDED_FILES = setOf("debug-log.txt", "last-crash.txt", "background-failures.txt", "full-restore-complete.txt")
     private const val MAX_READALONG_DB_VERSION = 10
     private const val MAX_GENERATOR_DB_VERSION = 5
