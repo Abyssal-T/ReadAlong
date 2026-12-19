@@ -124,6 +124,7 @@ class GeneratorProjectArchive(
                 .put("events", encodeEntities(events))
                 .put("exports", exportJson)
                 .put("assets", assetManifest)
+            sanitizeJson(document)
 
             destination.parentFile?.let { require(it.exists() || it.mkdirs()) }
             val temporary = File(destination.parentFile ?: app.cacheDir, destination.name + ".partial")
@@ -381,6 +382,23 @@ class GeneratorProjectArchive(
         return constructor.newInstance(*arguments) as T
     }
 
+    private fun sanitizeJson(value: JSONObject) {
+        val iterator = value.keys()
+        val keys = mutableListOf<String>()
+        while (iterator.hasNext()) keys += iterator.next()
+        keys.forEach { key ->
+            when (val item = value.opt(key)) {
+                is String -> value.put(key, com.example.readalong.data.diagnostics.CrashDiagnostics.redact(item))
+                is JSONObject -> sanitizeJson(item)
+                is JSONArray -> for (index in 0 until item.length()) {
+                    when (val nested = item.opt(index)) {
+                        is String -> item.put(index, com.example.readalong.data.diagnostics.CrashDiagnostics.redact(nested))
+                        is JSONObject -> sanitizeJson(nested)
+                    }
+                }
+            }
+        }
+    }
     private fun safeEntry(value: String): String {
         require(value.isNotBlank() && !value.startsWith('/') && !value.contains('\\') &&
             value.split('/').none { it.isBlank() || it == "." || it == ".." } &&
