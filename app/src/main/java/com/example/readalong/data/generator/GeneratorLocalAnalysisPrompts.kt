@@ -42,6 +42,29 @@ object GeneratorLocalAnalysisPrompts {
         in the supplied excerpt. Keep evidence concise. Output empty arrays when there are no findings.
     """.trimIndent()
 
+    fun boundedKnownCast(knownCast: JSONArray, excerpt: String, maxEntries: Int = 12): JSONArray {
+        val all = (0 until knownCast.length()).mapNotNull { knownCast.optJSONObject(it) }
+        val relevant = all.filter { member ->
+            val names = mutableListOf(member.optString("canonical_name"))
+            val aliases = member.optJSONArray("aliases")
+            if (aliases != null) for (index in 0 until aliases.length()) names += aliases.optString(index)
+            names.any { name -> name.isNotBlank() && excerpt.contains(name, ignoreCase = true) }
+        }
+        val selected = (relevant + all.filterNot { it in relevant }).distinctBy { it.optString("speaker_id") }.take(maxEntries)
+        return JSONArray().apply {
+            selected.forEach { member ->
+                put(JSONObject()
+                    .put("speaker_id", member.optString("speaker_id"))
+                    .put("canonical_name", member.optString("canonical_name"))
+                    .put("identity_kind", member.optString("identity_kind"))
+                    .put("gender_presentation", member.optString("gender_presentation"))
+                    .put("aliases", member.optJSONArray("aliases") ?: JSONArray())
+                    .put("notes", member.optString("notes").take(120))
+                    .put("voice_profile_id", member.optString("voice_profile_id")))
+            }
+        }
+    }
+
     fun userPrompt(
         chapterId: String,
         chapterTitle: String,
