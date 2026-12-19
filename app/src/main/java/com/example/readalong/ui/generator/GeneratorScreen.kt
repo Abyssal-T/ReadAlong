@@ -304,7 +304,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     app.generatorAnalysisModelStore.download { progress ->
                                         scope.launch { localAnalysisModelProgress = progress }
                                     }
-                                    localAnalysisModelReady = app.generatorAnalysisModelStore.status().verified
+                                    localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
                                     val memoryStatus = app.generatorAnalysisModelStore.memoryStatus()
                                     localAnalysisMemoryReady = memoryStatus.ready
                                     localAnalysisMemoryMessage = memoryStatus.message
