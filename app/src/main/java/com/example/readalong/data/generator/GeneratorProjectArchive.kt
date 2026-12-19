@@ -1,0 +1,395 @@
+package com.example.readalong.data.generator
+
+import android.content.Context
+import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+data class GeneratorArchiveResult(
+    val projectId: String,
+    val title: String,
+    val assets: Int,
+    val bytes: Long,
+)
+
+/**
+ * Portable, checksummed archive for one audiobook project. The archive contains its source EPUB,
+ * cast/voice/analysis/checkpoint records, generated audio, voice assets, and M4B exports.
+ * It never contains GitHub/Gemini credentials or model weights.
+ *
+ * Import is additive and refuses an existing project ID; it never overwrites a live project.
+ */
+class GeneratorProjectArchive(
+    context: Context,
+    private val database: GeneratorDatabase,
+    private val audioStore: GeneratorAudioStore,
+    private val voiceStore: GeneratorVoiceAssetStore,
+) {
+    private val app = context.applicationContext
+    private val sourceRoot = File(app.filesDir, "generator_imports")
+    private val audioRoot = File(app.filesDir, "audiobook-generator")
+    private val voiceRoot = File(audioRoot, "voice-profiles")
+    private val exportRoot = File(app.filesDir, "generator_exports")
+
+    suspend fun export(projectId: String, destination: File): GeneratorArchiveResult =
+        withContext(Dispatchers.IO) {
+            val dao = database.generatorDao()
+            val project = dao.project(projectId) ?: error("Audiobook project not found.")
+            val chapters = dao.chapters(projectId)
+            val cast = dao.castMembers(projectId)
+            val voices = dao.voiceProfiles(projectId)
+            val segments = dao.segments(projectId)
+            val jobs = dao.jobs(projectId)
+            val events = dao.events(projectId)
+            val exports = dao.exports(projectId)
+
+            val assets = linkedMapOf<String, File>()
+            val source = File(project.sourceEpubPath).canonicalFile
+            require(source.isFile) { "The source EPUB is missing. Re-import the original EPUB before exporting a portable project." }
+            assets["assets/source.epub"] = source
+
+            segments.forEach { segment ->
+                segment.audioPath?.let { relative ->
+                    val file = audioStore.resolve(relative)
+                    require(file.isFile) { "Generated audio is missing for segment ${segment.id}." }
+                    assets["assets/audio/${safeRelative(relative)}"] = file
+                }
+            }
+            voices.forEach { voice ->
+                voice.referenceAudioPath?.let { relative ->
+                    val file = voiceStore.resolve(relative)
+                    require(file.isFile) { "Voice reference audio is missing for profile ${voice.id}." }
+                    assets["assets/voices/${safeRelative(relative)}"] = file
+                }
+                voice.reusablePromptPath?.let { relative ->
+                    val file = voiceStore.resolve(relative)
+                    require(file.isFile) { "Reusable voice prompt is missing for profile ${voice.id}." }
+                    assets["assets/voices/${safeRelative(relative)}"] = file
+                }
+            }
+            exports.forEach { export ->
+                val file = File(export.filePath).canonicalFile
+                require(file.parentFile == exportRoot.canonicalFile && file.isFile) {
+                    "M4B export is missing or outside private export storage: ${export.id}."
+                }
+                assets["assets/exports/${safeId(export.id)}.m4b"] = file
+            }
+            require(assets.size <= MAX_ASSETS) { "Project contains too many files to archive safely." }
+
+            val assetManifest = JSONArray()
+            var totalBytes = 0L
+            assets.forEach { (entry, file) ->
+                val size = file.length()
+                require(size in 1..MAX_ASSET_BYTES) { "Archive asset exceeds the per-file size limit: $entry" }
+                totalBytes = Math.addExact(totalBytes, size)
+                require(totalBytes <= MAX_TOTAL_BYTES) { "Project exceeds the portable archive size limit." }
+                assetManifest.put(JSONObject()
+                    .put("path", entry)
+                    .put("bytes", size)
+                    .put("sha256", sha256(file)))
+            }
+
+            val projectJson = encodeEntity(project).put("sourceEpubPath", "@asset/source.epub")
+            val exportJson = JSONArray()
+            exports.forEach { export ->
+                exportJson.put(encodeEntity(export).put("filePath", "@asset/exports/${safeId(export.id)}.m4b"))
+            }
+            val document = JSONObject()
+                .put("format", FORMAT)
+                .put("schema_version", SCHEMA_VERSION)
+                .put("created_at", System.currentTimeMillis())
+                .put("project", projectJson)
+                .put("chapters", encodeEntities(chapters))
+                .put("cast", encodeEntities(cast))
+                .put("voices", encodeEntities(voices))
+                .put("segments", encodeEntities(segments))
+                .put("jobs", encodeEntities(jobs))
+                .put("events", encodeEntities(events))
+                .put("exports", exportJson)
+                .put("assets", assetManifest)
+
+            destination.parentFile?.let { require(it.exists() || it.mkdirs()) }
+            val temporary = File(destination.parentFile ?: app.cacheDir, destination.name + ".partial")
+            try {
+                ZipOutputStream(FileOutputStream(temporary)).use { zip ->
+                    zip.putNextEntry(ZipEntry("project.json"))
+                    zip.write(document.toString().toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    assets.forEach { (entry, file) ->
+                        zip.putNextEntry(ZipEntry(entry))
+                        FileInputStream(file).use { input -> input.copyTo(zip, 128 * 1024) }
+                        zip.closeEntry()
+                    }
+                }
+                check(temporary.renameTo(destination)) { "Could not atomically publish the project archive." }
+            } finally {
+                if (temporary.exists()) temporary.delete()
+            }
+            GeneratorArchiveResult(project.id, project.title, assets.size, destination.length())
+        }
+
+    suspend fun import(archive: File): GeneratorArchiveResult = withContext(Dispatchers.IO) {
+        require(archive.isFile && archive.length() in 1..MAX_TOTAL_BYTES) { "Project archive is missing or exceeds the size limit." }
+        val staging = File(app.cacheDir, "project-import-${System.nanoTime()}").apply {
+            check(mkdirs()) { "Could not create a private import staging folder." }
+        }
+        val installed = mutableListOf<File>()
+        try {
+            val extracted = linkedMapOf<String, File>()
+            var total = 0L
+            ZipInputStream(FileInputStream(archive)).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    if (entry.isDirectory) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    val name = safeEntry(entry.name)
+                    require(name == "project.json" || name.startsWith("assets/")) { "Unexpected archive entry: $name" }
+                    require(name !in extracted) { "Archive contains a duplicate entry: $name" }
+                    val target = File(staging, name).canonicalFile
+                    require(target.toPath().startsWith(staging.canonicalFile.toPath())) { "Archive entry escapes the staging folder." }
+                    target.parentFile?.let { check(it.exists() || it.mkdirs()) }
+                    var size = 0L
+                    FileOutputStream(target).use { output ->
+                        val buffer = ByteArray(128 * 1024)
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            size += count
+                            total = Math.addExact(total, count.toLong())
+                            require(size <= MAX_ASSET_BYTES && total <= MAX_TOTAL_BYTES) {
+                                "Archive expands beyond the allowed storage limit."
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                    extracted[name] = target
+                    zip.closeEntry()
+                    require(extracted.size <= MAX_ASSETS + 1) { "Archive contains too many entries." }
+                }
+            }
+
+            val metadata = extracted["project.json"]?.readText(Charsets.UTF_8)
+                ?: error("Project archive has no project.json manifest.")
+            require(metadata.toByteArray(Charsets.UTF_8).size <= MAX_METADATA_BYTES) { "Project metadata is too large." }
+            val document = JSONObject(metadata)
+            require(document.optString("format") == FORMAT) { "This is not a ReadAlong audiobook project archive." }
+            require(document.optInt("schema_version") == SCHEMA_VERSION) { "This project archive version is not supported by this app." }
+
+            val assetRows = document.optJSONArray("assets") ?: error("Archive asset manifest is missing.")
+            val verifiedAssets = linkedMapOf<String, File>()
+            for (index in 0 until assetRows.length()) {
+                val row = assetRows.getJSONObject(index)
+                val path = safeEntry(row.getString("path"))
+                require(path.startsWith("assets/") && path !in verifiedAssets) { "Invalid or duplicate asset manifest path." }
+                val file = extracted[path] ?: error("Archive is missing asset: $path")
+                require(file.length() == row.getLong("bytes")) { "Asset size verification failed: $path" }
+                require(sha256(file).equals(row.getString("sha256"), ignoreCase = true)) {
+                    "Asset checksum verification failed: $path"
+                }
+                verifiedAssets[path] = file
+            }
+            require(verifiedAssets.size == extracted.keys.count { it.startsWith("assets/") }) {
+                "Archive contains unlisted asset files."
+            }
+            require("assets/source.epub" in verifiedAssets) { "Archive does not contain its source EPUB." }
+
+            val projectObject = document.getJSONObject("project")
+            val originalProject = decodeEntity(projectObject, GeneratorProjectEntity::class.java)
+            require(originalProject.id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))) { "Invalid project identifier." }
+            require(database.generatorDao().project(originalProject.id) == null) {
+                "This project already exists on this phone. Export/import does not overwrite existing projects."
+            }
+            val projectFile = File(sourceRoot, safeId(originalProject.id) + ".epub")
+            installAsset(verifiedAssets.getValue("assets/source.epub"), projectFile, installed)
+            val project = originalProject.copy(sourceEpubPath = projectFile.absolutePath, updatedAt = System.currentTimeMillis())
+
+            val chapters = decodeEntities(document.optJSONArray("chapters"), GeneratorChapterEntity::class.java)
+            val cast = decodeEntities(document.optJSONArray("cast"), GeneratorCastEntity::class.java)
+            val voices = decodeEntities(document.optJSONArray("voices"), GeneratorVoiceProfileEntity::class.java)
+            val segments = decodeEntities(document.optJSONArray("segments"), GeneratorSegmentEntity::class.java)
+            val jobs = decodeEntities(document.optJSONArray("jobs"), GeneratorJobEntity::class.java)
+            val events = decodeEntities(document.optJSONArray("events"), GeneratorEventEntity::class.java)
+            val exportRows = document.optJSONArray("exports")
+            val exports = decodeEntities(exportRows, GeneratorExportEntity::class.java)
+
+            fun validateProjectIds(values: List<String>) {
+                require(values.all { it == project.id }) { "Archive contains records belonging to another project." }
+            }
+            validateProjectIds(chapters.map { it.projectId })
+            validateProjectIds(cast.map { it.projectId })
+            validateProjectIds(voices.map { it.projectId })
+            validateProjectIds(segments.map { it.projectId })
+            validateProjectIds(jobs.map { it.projectId })
+            validateProjectIds(events.map { it.projectId })
+            validateProjectIds(exports.map { it.projectId })
+            require(chapters.map { it.id }.distinct().size == chapters.size) { "Duplicate chapter IDs in archive." }
+            require(segments.map { it.id }.distinct().size == segments.size) { "Duplicate segment IDs in archive." }
+            val chapterIds = chapters.map { it.id }.toSet()
+            val castIds = cast.map { it.id }.toSet()
+            val voiceIds = voices.map { it.id }.toSet()
+            require(segments.all { it.chapterId in chapterIds }) { "Archive has segments with missing chapters." }
+            require(segments.all { it.speakerId == null || it.speakerId in castIds }) { "Archive has segments with missing cast members." }
+            require(segments.all { it.voiceProfileId == null || it.voiceProfileId in voiceIds }) { "Archive has segments with missing voice profiles." }
+            require(voices.all { it.castMemberId == null || it.castMemberId in castIds }) { "Archive has voice profiles with missing cast members." }
+
+            segments.forEach { segment ->
+                segment.audioPath?.let { relative ->
+                    val path = "assets/audio/${safeRelative(relative)}"
+                    val sourceFile = verifiedAssets[path] ?: error("Archive is missing audio for segment ${segment.id}.")
+                    installAsset(sourceFile, File(audioRoot, safeRelative(relative)), installed)
+                }
+            }
+            voices.forEach { voice ->
+                listOfNotNull(voice.referenceAudioPath, voice.reusablePromptPath).forEach { relative ->
+                    val path = "assets/voices/${safeRelative(relative)}"
+                    val sourceFile = verifiedAssets[path] ?: error("Archive is missing voice asset for profile ${voice.id}.")
+                    installAsset(sourceFile, File(voiceRoot, safeRelative(relative)), installed)
+                }
+            }
+            val importedExports = exports.map { export ->
+                val path = "assets/exports/${safeId(export.id)}.m4b"
+                val sourceFile = verifiedAssets[path] ?: error("Archive is missing M4B export ${export.id}.")
+                val destination = File(exportRoot, "${safeId(export.id)}.m4b")
+                installAsset(sourceFile, destination, installed)
+                export.copy(filePath = destination.absolutePath)
+            }
+
+            database.withTransaction {
+                val dao = database.generatorDao()
+                require(dao.project(project.id) == null) { "This project was imported by another operation." }
+                dao.importProject(project)
+                if (chapters.isNotEmpty()) dao.importChapters(chapters)
+                if (cast.isNotEmpty()) dao.importCast(cast)
+                if (voices.isNotEmpty()) dao.importVoiceProfiles(voices)
+                if (segments.isNotEmpty()) dao.importSegments(segments)
+                if (jobs.isNotEmpty()) dao.importJobs(jobs)
+                if (events.isNotEmpty()) dao.importEvents(events)
+                if (importedExports.isNotEmpty()) dao.importExports(importedExports)
+            }
+            GeneratorArchiveResult(project.id, project.title, verifiedAssets.size, archive.length())
+        } catch (failure: Exception) {
+            installed.asReversed().forEach { runCatching { it.delete() } }
+            throw failure
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    private fun installAsset(source: File, destination: File, installed: MutableList<File>) {
+        require(destination.canonicalFile.toPath().startsWith(app.filesDir.canonicalFile.toPath())) {
+            "Asset destination is outside app-private storage."
+        }
+        check(destination.parentFile?.let { it.exists() || it.mkdirs() } == true) {
+            "Could not create project asset directory."
+        }
+        if (destination.exists()) {
+            require(destination.length() == source.length() && sha256(destination) == sha256(source)) {
+                "Refusing to overwrite an existing project asset."
+            }
+            return
+        }
+        val temporary = File(destination.parentFile, destination.name + ".partial")
+        try {
+            FileInputStream(source).use { input ->
+                FileOutputStream(temporary).use { output ->
+                    input.copyTo(output, 128 * 1024)
+                    output.fd.sync()
+                }
+            }
+            check(temporary.renameTo(destination)) { "Could not publish imported asset." }
+            installed += destination
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
+    }
+
+    private fun encodeEntities(values: List<Any>) = JSONArray().apply { values.forEach { put(encodeEntity(it)) } }
+
+    private fun encodeEntity(value: Any): JSONObject = JSONObject().apply {
+        value.javaClass.declaredFields
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) || it.isSynthetic }
+            .forEach { field ->
+                field.isAccessible = true
+                put(field.name, field.get(value) ?: JSONObject.NULL)
+            }
+    }
+
+    private fun <T : Any> decodeEntities(array: JSONArray?, type: Class<T>): List<T> =
+        (0 until (array?.length() ?: 0)).map { decodeEntity(array!!.getJSONObject(it), type) }
+
+    private fun <T : Any> decodeEntity(json: JSONObject, type: Class<T>): T {
+        val fields = type.declaredFields
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) || it.isSynthetic }
+        val parameterTypes = fields.map { it.type }.toTypedArray()
+        val constructor = type.declaredConstructors.firstOrNull { it.parameterTypes.contentEquals(parameterTypes) }
+            ?: error("Unsupported archive record schema: ${type.simpleName}.")
+        val arguments = fields.map { field ->
+            if (json.isNull(field.name)) {
+                null
+            } else when (field.type) {
+                String::class.java -> json.getString(field.name)
+                java.lang.Long.TYPE, java.lang.Long::class.java -> json.getLong(field.name)
+                java.lang.Integer.TYPE, java.lang.Integer::class.java -> json.getInt(field.name)
+                java.lang.Boolean.TYPE, java.lang.Boolean::class.java -> json.getBoolean(field.name)
+                java.lang.Double.TYPE, java.lang.Double::class.java -> json.getDouble(field.name)
+                java.lang.Float.TYPE, java.lang.Float::class.java -> json.getDouble(field.name).toFloat()
+                else -> error("Unsupported field type in archive: ${field.type.name}.")
+            }
+        }.toTypedArray()
+        constructor.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        return constructor.newInstance(*arguments) as T
+    }
+
+    private fun safeEntry(value: String): String {
+        require(value.isNotBlank() && !value.startsWith('/') && !value.contains('\\') &&
+            value.split('/').none { it.isBlank() || it == "." || it == ".." } &&
+            value.matches(Regex("[A-Za-z0-9._/-]{1,512}"))) { "Unsafe archive path." }
+        return value
+    }
+
+    private fun safeRelative(value: String): String {
+        require(value.isNotBlank() && !value.startsWith('/') && !value.contains('\\') &&
+            value.split('/').none { it.isBlank() || it == "." || it == ".." } &&
+            value.matches(Regex("[A-Za-z0-9._/-]{1,256}"))) { "Unsafe project-relative asset path." }
+        return value
+    }
+
+    private fun safeId(value: String): String {
+        require(value.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}"))) { "Invalid asset identifier." }
+        return value
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    companion object {
+        const val FORMAT = "readalong-audiobook-project"
+        const val SCHEMA_VERSION = 1
+        private const val MAX_ASSETS = 20_000
+        private const val MAX_ASSET_BYTES = 4L * 1024 * 1024 * 1024
+        private const val MAX_TOTAL_BYTES = 8L * 1024 * 1024 * 1024
+        private const val MAX_METADATA_BYTES = 128 * 1024 * 1024
+    }
+}
