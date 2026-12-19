@@ -1,12 +1,13 @@
 package com.example.readalong.data.generator
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -27,6 +28,14 @@ class GeneratorJobSyncWorker(
     parameters: WorkerParameters,
 ) : CoroutineWorker(context, parameters) {
 
+    private fun hasValidatedInternet(): Boolean {
+        val manager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     override suspend fun doWork(): Result {
         val app = applicationContext as? ReadAlongApplication ?: return Result.failure()
         if (app.isForeground) return Result.success()
@@ -38,7 +47,7 @@ class GeneratorJobSyncWorker(
         try {
             val token = app.generatorGitHubTokenVault.read()
             val payloadKey = app.generatorPayloadKeyVault.read()
-            val canSyncCloudJobs = !token.isNullOrBlank() && !payloadKey.isNullOrBlank()
+            val canSyncCloudJobs = !token.isNullOrBlank() && !payloadKey.isNullOrBlank() && hasValidatedInternet()
             if (!canSyncCloudJobs) {
                 DebugLog.record(app, "generator-background-sync-deferred", "Cloud artifact recovery is waiting for the GitHub token and payload key; local-only reconciliation can still run.")
             }
@@ -117,9 +126,7 @@ object GeneratorJobSyncScheduler {
     private const val PERIODIC_NAME = "readalong-generator-job-recovery"
     private const val IMMEDIATE_NAME = "readalong-generator-job-recovery-now"
 
-    private fun constraints() = Constraints.Builder()
-        .setRequiredNetworkType(NetworkType.CONNECTED)
-        .build()
+    private fun constraints() = Constraints.Builder().build()
 
     fun schedule(context: Context) {
         val request = PeriodicWorkRequestBuilder<GeneratorJobSyncWorker>(15, TimeUnit.MINUTES)
