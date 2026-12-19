@@ -1,5 +1,6 @@
 package com.example.readalong.data.generator
 
+import android.os.Build
 import com.example.readalong.BuildConfig
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.data.diagnostics.DebugLog
@@ -9,6 +10,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
+
+object GeneratorLocalAnalysisBuildFingerprint {
+    fun current(): String = listOf(
+        BuildConfig.VERSION_NAME,
+        BuildConfig.VERSION_CODE.toString(),
+        Build.DEVICE.orEmpty(),
+        Build.HARDWARE.orEmpty(),
+        Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),
+        Build.VERSION.SDK_INT.toString(),
+    ).joinToString(":")
+}
 
 data class GeneratorLocalVerificationResult(
     val verifiedChunks: Int,
@@ -33,7 +45,7 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
         if (mode !in setOf(GeneratorAnalysisMode.CLOUD_FIRST, GeneratorAnalysisMode.HYBRID)) {
             return GeneratorLocalVerificationResult(0, 0, 0, 0, 0, "Local verification is not enabled in the selected provider mode.")
         }
-        val appBuild = "${BuildConfig.VERSION_NAME}:${BuildConfig.VERSION_CODE}"
+        val appBuild = GeneratorLocalAnalysisBuildFingerprint.current()
         if (preferences.generatorLocalAnalysisValidatedVersion != appBuild) {
             return GeneratorLocalVerificationResult(0, 0, 0, 0, 0, "Run the local model self-test before local verification.")
         }
