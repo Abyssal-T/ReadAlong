@@ -143,6 +143,7 @@ object GeneratorLocalAnalysisPrompts {
                 .put("model", "Qwen3-0.6B-Q4_K_M")
                 .put("model_sha256", GeneratorAnalysisModelStore.MODEL_SHA256)
                 .put("runtime", "llama.cpp")
+                .put("runtime_version", GeneratorLocalAnalysisEngine.RUNTIME_COMMIT)
                 .put("backend", "CPU")
                 .put("context_tokens", GeneratorLocalAnalysisEngine.CONTEXT_TOKENS)
                 .put("app_build", GeneratorLocalAnalysisBuildFingerprint.current())
