@@ -327,6 +327,9 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(member.projectId == projectId) { "Character belongs to another project." }
         require(member.castRole != "narrator") { "Choose a character identity for dialogue, not the narrator entry." }
         val analysis = chapter.analysisJson?.let(::JSONObject) ?: error("Chapter has no saved analysis.")
+        require(analysis.optBoolean("complete")) {
+            "Finish chapter analysis before reviewing speakers so later chunks cannot overwrite your decision."
+        }
         val dialogue = analysis.optJSONArray("dialogue") ?: error("Chapter has no dialogue entries.")
         val entry = dialogue.optJSONObject(dialogueIndex) ?: error("Dialogue entry no longer exists.")
         require(entry.optString("quote").isNotBlank()) { "Dialogue entry has no quote to assign." }
