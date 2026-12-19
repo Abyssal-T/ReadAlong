@@ -49,6 +49,8 @@ class GeneratorLocalAnalysisPromptsTest {
         assertEquals(1, result.getJSONArray("dialogue").length())
         assertEquals(0, result.getJSONObject("chunk").getInt("chunk_index"))
         assertEquals("local", result.getString("provider"))
+        assertEquals("Local Qwen3", result.getJSONObject("provenance").getString("provider"))
+        assertEquals(GeneratorLocalAnalysisEngine.CONTEXT_TOKENS, result.getJSONObject("provenance").getInt("context_tokens"))
     }
 
     @Test fun rejectsInventedDialogueQuotes() {
