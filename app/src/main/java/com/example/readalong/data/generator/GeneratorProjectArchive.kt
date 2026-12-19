@@ -210,8 +210,12 @@ class GeneratorProjectArchive(
             require(database.generatorDao().project(originalProject.id) == null) {
                 "This project already exists on this phone. Export/import does not overwrite existing projects."
             }
+            val sourceAsset = verifiedAssets.getValue("assets/source.epub")
+            require(sha256(sourceAsset).equals(originalProject.sourceFingerprint, ignoreCase = true)) {
+                "The source EPUB does not match the fingerprint saved with this project."
+            }
             val projectFile = File(sourceRoot, safeId(originalProject.id) + ".epub")
-            installAsset(verifiedAssets.getValue("assets/source.epub"), projectFile, installed)
+            installAsset(sourceAsset, projectFile, installed)
             val project = originalProject.copy(sourceEpubPath = projectFile.absolutePath, updatedAt = System.currentTimeMillis())
 
             val chapters = decodeEntities(document.optJSONArray("chapters"), GeneratorChapterEntity::class.java)
