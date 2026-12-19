@@ -61,7 +61,7 @@ class GitHubActionsClient(
     private val owner: String = "Abyssal-T",
     private val repository: String = "ReadAlong",
     private val workflowFile: String = "audiobook-generator.yml",
-    private val ref: String = "feature/full-cast-audiobook-generator",
+    private val ref: String = "master",
 ) : GeneratorActionsClient, GeneratorArtifactSource {
     private val apiRoot = "https://api.github.com/repos/$owner/$repository"
 
