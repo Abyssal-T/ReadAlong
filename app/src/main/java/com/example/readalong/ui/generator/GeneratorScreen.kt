@@ -86,6 +86,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
     var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
     var pendingArchiveProjectId by remember { mutableStateOf<String?>(null) }
+    var reviewChapterIndexByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
 
     val importProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -977,11 +978,26 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 }
                             }
                             qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                            chaptersByProject[project.id].orEmpty().take(1).forEach { chapter ->
+                            val reviewChapters = chaptersByProject[project.id].orEmpty()
+                            val reviewIndex = (reviewChapterIndexByProject[project.id] ?: 0).coerceIn(0, (reviewChapters.size - 1).coerceAtLeast(0))
+                            if (reviewChapters.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Chapter review ${reviewIndex + 1} of ${reviewChapters.size}", style = MaterialTheme.typography.labelLarge)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(enabled = !loading && reviewIndex > 0, onClick = {
+                                            reviewChapterIndexByProject = reviewChapterIndexByProject + (project.id to (reviewIndex - 1))
+                                        }) { Text("Previous") }
+                                        TextButton(enabled = !loading && reviewIndex < reviewChapters.lastIndex, onClick = {
+                                            reviewChapterIndexByProject = reviewChapterIndexByProject + (project.id to (reviewIndex + 1))
+                                        }) { Text("Next") }
+                                    }
+                                }
+                            }
+                            reviewChapters.drop(reviewIndex).take(1).forEach { chapter ->
                                 val chapterKey = chapter.id
                                 val chapterComplete = runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
                                 val plannedSegments = segmentsByChapter[chapterKey].orEmpty()
-                                Text("First chapter: ${chapter.title} · ${if (chapterComplete) "analysis complete" else "analysis pending"} · ${plannedSegments.size} speech segments", style = MaterialTheme.typography.bodySmall)
+                                Text("${chapter.title} · ${if (chapterComplete) "analysis complete" else "analysis pending"} · ${plannedSegments.size} speech segments", style = MaterialTheme.typography.bodySmall)
                                 val providerComparison = runCatching {
                                     chapter.analysisJson?.let { JSONObject(it).optJSONObject("provider_comparison") }
                                 }.getOrNull()
