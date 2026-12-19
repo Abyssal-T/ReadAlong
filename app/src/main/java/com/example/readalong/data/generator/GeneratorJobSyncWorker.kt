@@ -77,6 +77,20 @@ class GeneratorJobSyncWorker(
                         }
                     }
                 }
+                try {
+                    val verification = app.generatorLocalAnalysisVerifier.verifyPending(project.id, maxChunks = 2)
+                    if (verification.verifiedChunks > 0) {
+                        DebugLog.record(app, "generator-background-local-verification", verification.message)
+                    }
+                    if (verification.pendingChunks > verification.skippedChunks && verification.verifiedChunks > 0) {
+                        retryNeeded = true
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    DebugLog.record(app, "generator-background-local-verification-error", "Background local verification failed; it will be retried.", failure)
+                    retryNeeded = true
+                }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
