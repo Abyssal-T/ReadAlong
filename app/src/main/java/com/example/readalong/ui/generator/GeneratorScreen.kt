@@ -501,7 +501,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             onClick = {
                                 scope.launch {
                                     runCatching { app.generatorGitHubTokenVault.save(token.trim()) }
-                                        .onSuccess { token = ""; tokenSaved = true; message = "GitHub token saved encrypted on this device." }
+                                        .onSuccess {
+                                            token = ""
+                                            tokenSaved = true
+                                            message = "GitHub token saved encrypted on this device."
+                                            com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
+                                        }
                                         .onFailure { message = it.message ?: "Could not save the token." }
                                 }
                             },
