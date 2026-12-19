@@ -9,6 +9,10 @@ on:
       - ".github/workflows/readalong-backup-extractor.yml"
   workflow_dispatch:
 
+concurrency:
+  group: readalong-backup-extractor-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
