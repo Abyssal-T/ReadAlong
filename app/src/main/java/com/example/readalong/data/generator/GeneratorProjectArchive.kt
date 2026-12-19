@@ -61,18 +61,25 @@ class GeneratorProjectArchive(
                 segment.audioPath?.let { relative ->
                     val file = audioStore.resolve(relative)
                     require(file.isFile) { "Generated audio is missing for segment ${segment.id}." }
+                    require(segment.audioSha256 != null && sha256(file).equals(segment.audioSha256, ignoreCase = true)) {
+                        "Generated audio failed checksum verification for segment ${segment.id}."
+                    }
                     assets["assets/audio/${safeRelative(relative)}"] = file
                 }
             }
             voices.forEach { voice ->
                 voice.referenceAudioPath?.let { relative ->
                     val file = voiceStore.resolve(relative)
-                    require(file.isFile) { "Voice reference audio is missing for profile ${voice.id}." }
+                    require(file.isFile && voice.referenceAudioSha256 != null && sha256(file).equals(voice.referenceAudioSha256, ignoreCase = true)) {
+                        "Voice reference audio is missing or failed checksum verification for profile ${voice.id}."
+                    }
                     assets["assets/voices/${safeRelative(relative)}"] = file
                 }
                 voice.reusablePromptPath?.let { relative ->
                     val file = voiceStore.resolve(relative)
-                    require(file.isFile) { "Reusable voice prompt is missing for profile ${voice.id}." }
+                    require(file.isFile && voice.reusablePromptSha256 != null && sha256(file).equals(voice.reusablePromptSha256, ignoreCase = true)) {
+                        "Reusable voice prompt is missing or failed checksum verification for profile ${voice.id}."
+                    }
                     assets["assets/voices/${safeRelative(relative)}"] = file
                 }
             }
