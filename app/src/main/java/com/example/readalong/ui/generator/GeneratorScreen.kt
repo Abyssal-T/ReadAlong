@@ -453,10 +453,16 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     )
                                     val appearances = chaptersByProject[project.id].orEmpty().filter { chapter ->
                                         runCatching {
-                                            val entities = chapter.analysisJson?.let { JSONObject(it).optJSONArray("entities") } ?: JSONArray()
-                                            (0 until entities.length()).any { index ->
+                                            val analysis = chapter.analysisJson?.let(::JSONObject) ?: JSONObject()
+                                            val entities = analysis.optJSONArray("entities") ?: JSONArray()
+                                            val dialogue = analysis.optJSONArray("dialogue") ?: JSONArray()
+                                            val entityMatch = (0 until entities.length()).any { index ->
                                                 entities.optJSONObject(index)?.optString("speaker_id") == castMember.id
                                             }
+                                            val dialogueMatch = (0 until dialogue.length()).any { index ->
+                                                dialogue.optJSONObject(index)?.optString("resolved_speaker_id") == castMember.id
+                                            }
+                                            entityMatch || dialogueMatch
                                         }.getOrDefault(false)
                                     }
                                     Text(
