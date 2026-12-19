@@ -1478,7 +1478,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 val currentMode = runCatching {
                                                     com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
                                                 }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST)
-                                                val shouldVerifyLocally = localAnalysisEngineReady &&
+                                                val shouldVerifyLocally = localAnalysisEngineReady && localAnalysisSelfTestPassed &&
                                                     currentMode in setOf(
                                                         com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST,
                                                         com.example.readalong.data.generator.GeneratorAnalysisMode.HYBRID,
