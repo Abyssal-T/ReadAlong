@@ -64,7 +64,7 @@ class ReadAlongApplication : Application() {
         super.onCreate()
         val processName = if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName()
             else java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000')
-        com.example.readalong.data.diagnostics.CrashDiagnostics.install(this)
+        com.example.readalong.data.diagnostics.CrashDiagnostics.install(this)\n        com.example.readalong.data.diagnostics.DebugLog.record(this, "lifecycle", "Application process started; model=${android.os.Build.MODEL}; sdk=${android.os.Build.VERSION.SDK_INT}")
         com.example.readalong.data.diagnostics.BackgroundFailures.install(this)
         if (processName != packageName) return
         com.example.readalong.ui.about.AppLanguage.load(this)
