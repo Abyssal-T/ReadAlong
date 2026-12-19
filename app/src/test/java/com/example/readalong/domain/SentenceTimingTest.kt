@@ -24,6 +24,19 @@ class SentenceTimingTest {
         assertEquals(prefix.length,p.anchors.single().sourceStart)
     }
 
+    @Test fun importedWordTimingsResolveIndividualDisplayedWordsForLiveHighlighting() {
+        val text = "The gorilla rested."
+        val source = spoken.copy(text = "The guerilla rested.", words = spoken.words.take(3))
+        val imported = source.copy(id = "epub", text = text, imported = true, words = emptyList(),
+            anchors = listOf(TranscriptAnchor(source.id, 5_000, 7_800, 0, text.length, 0, source.text.length)))
+        val words = timedParagraphWords(imported, mapOf(source.id to source))
+        assertEquals(3, words.size)
+        assertEquals("The", text.substring(words[0].first.first, words[0].first.last + 1))
+        assertEquals("gorilla", text.substring(words[1].first.first, words[1].first.last + 1))
+        assertEquals(5_300L, words[1].second.startMs)
+        assertEquals("rested", text.substring(words[2].first.first, words[2].first.last + 1))
+    }
+
     @Test fun middleOfAChunkSplitSentenceIsNotAdvertisedAsItsBeginning() {
         val source = spoken.copy(text = "quietly rested.", startMs = 7_000,
             words = listOf(TranscriptWord("quietly", 7_000, 7_300), TranscriptWord("rested.", 7_400, 7_800)))

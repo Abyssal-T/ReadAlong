@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import com.example.readalong.domain.reading.sentenceCues
+import com.example.readalong.domain.reading.timedParagraphWords
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -89,8 +90,8 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
     // Search accent: the cover's bright accent on dark pages, its deeper tone on light and sepia pages.
     val darkPage = preferences.theme == "DARK" || preferences.theme == "BLACK"
     val searchAccent = if (darkPage) palette.accent else pagePalette.preview
-    // The spoken sentence turns the page's strong ink (no highlight box): white on Cover and Dark,
-    // near-black on Light, dark brown on Sepia; the rest of the text stays muted.
+    // The currently spoken word uses the page's strong ink plus a subtle background;
+    // the rest of the text stays muted in ReadAlong mode.
     val (spokenInk, restInk) = when (preferences.theme) {
         "LIGHT" -> Color(0xFF14181B) to Color(0xFF7D8682)
         "SEPIA" -> SepiaInk to Color(0xFF9C8B72)
@@ -534,11 +535,24 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                             val cues = remember(paragraph, sources) { sentenceCues(paragraph, sources) }
                             val sentence = cues.getOrNull(com.example.readalong.domain.reading.activeSentenceIndex(cues, state.positionMs))
                             val activeSingle = sentence != null
-                            val focus = sentence?.let { it.start to it.end } ?: (0 to 0)
-                            val shownFocus = focus.takeIf { !readingOnly && (active != null || activeSingle) }
+                            // Resolve the actual spoken word from saved acoustic timestamps. This is
+                            // cached per paragraph; only the active range changes as playback advances.
+                            val wordTimings = remember(paragraph, sources) { timedParagraphWords(paragraph, sources) }
+                            val word = wordTimings.asSequence().filter { (_, timing) ->
+                                state.positionMs >= timing.startMs && state.positionMs < timing.endMs
+                            }.maxByOrNull { it.second.startMs }
+                            val wordFocus = word?.first?.let { it.first to (it.last + 1) }
+                            val sentenceFocus = sentence?.let { it.start to it.end } ?: (0 to 0)
+                            // When precise word times exist, leave the gaps between words unlit;
+                            // use sentence highlighting only for legacy passages without word data.
+                            val focus = wordFocus ?: sentenceFocus.takeIf { wordTimings.isEmpty() }
+                            val shownFocus = focus.takeIf { !readingOnly &&
+                                (wordFocus != null || (wordTimings.isEmpty() && (active != null || activeSingle))) }
                             val fade = rememberSentenceFade(shownFocus)
+                            // The current word gets a subtle filled background, not just brighter text.
+                            val wordBackground = if (wordFocus != null && !readingOnly) spokenInk.copy(alpha = .18f) else Color.Transparent
                             val styled = paragraphText(paragraph, preferences.fontFamily, preferences.useEpubFonts, epubFonts,
-                                shownFocus, spokenInk, Color.Transparent, fade, restInk)
+                                shownFocus, spokenInk, wordBackground, fade, restInk)
                                 .let { text ->
                                     // Only the paragraph being written reads the per-frame cursor.
                                     if (writingRevision >= 0 && liveWriting.isWriting(paragraph.id) && writingFrame >= 0) {
@@ -616,7 +630,7 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
 
                 androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
                 Row(Modifier.fillMaxWidth().background(colors.surface).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    IconButton(onClick = onPlayer) { Icon(painterResource(R.drawable.ic_back), tr("Player")) }
+                    IconButton(onClick = onPlayer, modifier = Modifier.testTag("switch_to_audio_player")) { Icon(painterResource(R.drawable.ic_headphones), tr("Audio player")) }
                     IconButton(onClick = { panel = "contents" }) { Icon(painterResource(R.drawable.ic_chapters), tr("Contents")) }
                     if (panel != "search") Box(Modifier.weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
                         ReaderModeSwitch(readingOnly, ::changeMode)

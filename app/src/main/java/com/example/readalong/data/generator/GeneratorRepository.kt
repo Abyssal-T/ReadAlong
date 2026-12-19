@@ -1,0 +1,618 @@
+package com.example.readalong.data.generator
+
+import androidx.room.withTransaction
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.text.Normalizer
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Small domain boundary for the phone-owned production state. Stable source keys make parsing
+ * and retries idempotent; existing completed audio is never replaced by a newly planned segment.
+ */
+class GeneratorRepository(private val database: GeneratorDatabase) {
+    private val dao get() = database.generatorDao()
+
+    fun observeProjects(): Flow<List<GeneratorProjectEntity>> = dao.observeProjects()
+    fun observeChapters(projectId: String) = dao.observeChapters(projectId)
+    suspend fun getChapters(projectId: String) = dao.chapters(projectId)
+    suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
+    suspend fun getProject(projectId: String) = dao.project(projectId)
+    suspend fun getSegment(segmentId: String) = dao.segment(segmentId)
+    suspend fun getSegments(projectId: String) = dao.segments(projectId)
+    suspend fun getChapterSegments(projectId: String, chapterId: String) = dao.segmentsForChapter(projectId, chapterId)
+
+    suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String) = database.withTransaction {
+        val segment = dao.segment(segmentId) ?: error("Unknown generator segment.")
+        require(segment.audioPath != null && segment.audioSha256 != null) {
+            "Cannot save alignment before audio is stored."
+        }
+        val alignment = JSONObject(alignmentJson)
+        require(alignment.optString("audio_sha256").equals(segment.audioSha256, ignoreCase = true)) {
+            "Alignment belongs to a different audio file."
+        }
+        require(alignment.optJSONArray("words")?.length()?.let { it > 0 } == true) {
+            "Alignment contains no word timestamps."
+        }
+        check(dao.saveSegmentAlignment(segmentId, alignmentJson, System.currentTimeMillis()) == 1) {
+            "Could not persist segment alignment."
+        }
+        event(segment.projectId, "segment_aligned", "Saved verified word-level alignment.", segmentId = segmentId)
+    }
+
+    suspend fun saveChapterAnalysis(projectId: String, chapterId: String, analysisJson: String) = database.withTransaction {
+        val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter")
+        require(chapter.projectId == projectId) { "Analysis chapter does not belong to this project." }
+        val incoming = JSONObject(analysisJson)
+        require(incoming.optString("chapter_id") == chapterId) { "Gemini result chapter ID does not match the local chapter." }
+        val chunk = incoming.optJSONObject("chunk") ?: error("Gemini result is missing its resumable chunk cursor.")
+        val now = System.currentTimeMillis()
+        // Build one project-scoped index before processing entities so renamed characters
+        // are found through their reviewed aliases instead of becoming duplicate cast records.
+        val aliasCandidates = mutableMapOf<String, MutableList<GeneratorCastEntity>>()
+        dao.castMembers(projectId).forEach { member ->
+            val names = mutableListOf(member.displayName)
+            runCatching {
+                val aliases = JSONArray(member.aliasesJson)
+                for (aliasIndex in 0 until aliases.length()) names += aliases.optString(aliasIndex)
+            }
+            names.map(::normalizeCastName).filter { it.isNotBlank() }.distinct().forEach { normalizedName ->
+                aliasCandidates.getOrPut(normalizedName) { mutableListOf() }.add(member)
+            }
+        }
+        // A shared alias is ambiguous: leave it unresolved instead of guessing.
+        val ambiguousCastNames = aliasCandidates
+            .filterValues { candidates -> candidates.distinctBy { it.id }.size > 1 }
+            .keys
+        val castByName = aliasCandidates
+            .filterValues { it.distinctBy { member -> member.id }.size == 1 }
+            .mapValues { (_, candidates) -> candidates.first() }
+            .toMutableMap()
+        val entityArray = incoming.optJSONArray("entities") ?: JSONArray()
+        for (index in 0 until entityArray.length()) {
+            val entity = entityArray.optJSONObject(index) ?: continue
+            if (!entity.optBoolean("is_character") && !entity.optBoolean("is_possible_speaker")) continue
+            val canonicalName = entity.optString("canonical_name").trim()
+            if (canonicalName.isBlank()) continue
+            val normalizedName = normalizeCastName(canonicalName)
+            if (normalizedName in ambiguousCastNames) {
+                entity.remove("speaker_id")
+                continue
+            }
+            val evidence = listOf(entity.optString("description_evidence"), entity.optString("voice_notes"))
+                .filter { it.isNotBlank() }.joinToString(" | ").take(2_000)
+            val member = castByName[normalizedName]
+                ?: ensureProvisionalCastMemberInternal(projectId, canonicalName, evidence)
+            castByName[normalizedName] = member
+            val rawGender = entity.optString("gender_presentation").lowercase()
+            val gender = rawGender.takeIf { it in setOf("feminine", "masculine", "androgynous", "neutral") } ?: "neutral"
+            entity.put("speaker_id", member.id)
+            entity.put("gender_presentation", gender)
+            dao.updateCastAnalysis(
+                member.id, gender, evidence,
+                entity.optDouble("confidence", 0.0).coerceIn(0.0, 1.0), now,
+            )
+        }
+        val dialogueArray = incoming.optJSONArray("dialogue") ?: JSONArray()
+        for (index in 0 until dialogueArray.length()) {
+            val dialogue = dialogueArray.optJSONObject(index) ?: continue
+            val matchedId = dialogue.optString("resolved_speaker_id")
+                .ifBlank { dialogue.optString("matched_speaker_id") }
+            val matchedMember = matchedId.takeIf { it.isNotBlank() }?.let { dao.castMember(it) }
+            val confidence = dialogue.optDouble("confidence", 0.0)
+            val manuallyReviewed = dialogue.optBoolean("manual_reviewed")
+            if (matchedMember != null && matchedMember.projectId == projectId &&
+                (confidence >= 0.75 || manuallyReviewed)
+            ) {
+                dialogue.put("resolved_speaker_id", matchedMember.id)
+                continue
+            }
+            // A low-confidence model suggestion is reviewable, not an accepted assignment.
+            dialogue.remove("resolved_speaker_id")
+            val speakerName = dialogue.optString("speaker_name").trim()
+            if (speakerName.isBlank() || confidence < 0.75) continue
+            val normalized = normalizeCastName(speakerName)
+            // Shared aliases must remain unresolved for manual review; never invent a third identity.
+            if (normalized in ambiguousCastNames) {
+                dialogue.remove("resolved_speaker_id")
+                continue
+            }
+            val member = castByName[normalized] ?: ensureProvisionalCastMemberInternal(
+                projectId,
+                speakerName,
+                dialogue.optString("attribution_evidence"),
+            )
+            castByName[normalized] = member
+            dialogue.put("resolved_speaker_id", member.id)
+        }
+        val existing = chapter.analysisJson?.let { JSONObject(it) }
+        val chunks = existing?.optJSONArray("chunks") ?: JSONArray()
+        val chunkIndex = chunk.optInt("chunk_index", -1)
+        require(chunkIndex >= 0) { "Invalid analysis chunk index." }
+        val chunkRecord = JSONObject()
+            .put("chunk", chunk)
+            .put("entities", incoming.optJSONArray("entities") ?: JSONArray())
+            .put("dialogue", dialogueArray)
+            .put("unresolved_references", incoming.optJSONArray("unresolved_references") ?: JSONArray())
+        val mergedChunks = (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }
+            .filter { it.optJSONObject("chunk")?.optInt("chunk_index", -1) != chunkIndex }
+            .plus(chunkRecord)
+            .sortedBy { it.optJSONObject("chunk")?.optInt("chunk_index", Int.MAX_VALUE) ?: Int.MAX_VALUE }
+        val mergedEntities = mergeAnalysisArray(existing?.optJSONArray("entities"), incoming.optJSONArray("entities")) {
+            it.optString("canonical_name", it.optString("name")).trim().lowercase()
+        }
+        val mergedDialogue = mergeAnalysisArray(existing?.optJSONArray("dialogue"), incoming.optJSONArray("dialogue")) {
+            it.optString("speaker_name").trim().lowercase() + "|" + it.optString("quote").trim().lowercase()
+        }
+        val mergedReferences = mergeAnalysisStrings(
+            existing?.optJSONArray("unresolved_references"),
+            incoming.optJSONArray("unresolved_references"),
+        )
+        val latestChunk = mergedChunks.lastOrNull()?.optJSONObject("chunk") ?: chunk
+        val merged = JSONObject()
+            .put("schema_version", 1)
+            .put("chapter_id", chapterId)
+            .put("entities", mergedEntities)
+            .put("dialogue", mergedDialogue)
+            .put("unresolved_references", mergedReferences)
+            .put("chunks", JSONArray().apply { mergedChunks.forEach { put(it) } })
+            .put("last_chunk_index", latestChunk.optInt("chunk_index"))
+            .put("next_block_offset", latestChunk.optInt("next_block_offset"))
+            .put("next_char_offset", latestChunk.optInt("next_char_offset"))
+            .put("complete", latestChunk.optBoolean("end_reached"))
+        val encoded = merged.toString()
+        require(encoded.toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) { "Merged chapter analysis exceeds the local storage limit." }
+        val status = if (latestChunk.optBoolean("end_reached")) "analyzed" else "analysis_partial"
+        check(dao.saveChapterAnalysis(chapterId, encoded, status) == 1) {
+            "Could not persist chapter analysis."
+        }
+        event(projectId, "chapter_analysis_saved", "Persisted Gemini chapter analysis chunk on the phone.", chapterId)
+    }
+
+    private fun mergeAnalysisStrings(existing: JSONArray?, incoming: JSONArray?): JSONArray {
+        val merged = JSONArray()
+        val seen = mutableSetOf<String>()
+        listOfNotNull(existing, incoming).forEach { array ->
+            for (index in 0 until array.length()) {
+                val value = array.optString(index).trim()
+                if (value.isNotBlank() && seen.add(value.lowercase())) merged.put(value)
+            }
+        }
+        return merged
+    }
+
+    private fun mergeAnalysisArray(
+        existing: JSONArray?,
+        incoming: JSONArray?,
+        key: (JSONObject) -> String,
+    ): JSONArray {
+        val merged = JSONArray()
+        val seen = mutableSetOf<String>()
+        listOfNotNull(existing, incoming).forEach { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val identity = key(item).ifBlank { item.toString() }
+                if (seen.add(identity)) merged.put(item)
+            }
+        }
+        return merged
+    }
+    fun observeCast(projectId: String) = dao.observeCast(projectId)
+    suspend fun getCastMembers(projectId: String) = dao.castMembers(projectId)
+    suspend fun getCastMember(castMemberId: String) = dao.castMember(castMemberId)
+    suspend fun getVoiceProfile(profileId: String) = dao.voiceProfile(profileId)
+    fun observeVoices(projectId: String) = dao.observeVoiceProfiles(projectId)
+    fun observeSegments(projectId: String) = dao.observeSegments(projectId)
+    fun observeJobs(projectId: String) = dao.observeJobs(projectId)
+    suspend fun getJob(jobId: String) = dao.job(jobId)
+    suspend fun getJobs(projectId: String) = dao.jobs(projectId)
+    fun observeEvents(projectId: String) = dao.observeEvents(projectId)
+
+    suspend fun createProject(
+        id: String,
+        title: String,
+        sourceFingerprint: String,
+        sourceEpubPath: String,
+        sourceBookId: String? = null,
+        sourceEditionId: String? = null,
+    ): GeneratorProjectEntity = database.withTransaction {
+        require(id.isNotBlank() && title.isNotBlank())
+        require(sourceFingerprint.matches(Regex("[a-fA-F0-9]{64}"))) { "EPUB fingerprint must be SHA-256" }
+        val existing = dao.project(id)
+        if (existing != null) {
+            require(existing.sourceFingerprint.equals(sourceFingerprint, ignoreCase = true)) {
+                "Project ID already belongs to a different EPUB"
+            }
+            if (existing.sourceEpubPath != sourceEpubPath ||
+                existing.sourceBookId != sourceBookId ||
+                existing.sourceEditionId != sourceEditionId
+            ) {
+                val now = System.currentTimeMillis()
+                dao.updateProjectSource(id, sourceEpubPath, sourceBookId, sourceEditionId, now)
+                event(id, "source_path_refreshed", "Updated the local EPUB reference without resetting project progress.")
+                return@withTransaction existing.copy(
+                    sourceEpubPath = sourceEpubPath,
+                    sourceBookId = sourceBookId,
+                    sourceEditionId = sourceEditionId,
+                    updatedAt = now,
+                )
+            }
+            return@withTransaction existing
+        }
+        val now = System.currentTimeMillis()
+        GeneratorProjectEntity(
+            id = id,
+            title = title.trim(),
+            sourceFingerprint = sourceFingerprint.lowercase(),
+            sourceEpubPath = sourceEpubPath,
+            sourceBookId = sourceBookId,
+            sourceEditionId = sourceEditionId,
+            createdAt = now,
+            updatedAt = now,
+        ).also {
+            dao.putProject(it)
+            event(it.id, "project_created", "Project created on this device.")
+        }
+    }
+
+    suspend fun ensureChapter(
+        projectId: String,
+        ordinal: Int,
+        title: String,
+        sourceStart: Int,
+        sourceEnd: Int,
+    ): GeneratorChapterEntity = database.withTransaction {
+        require(dao.project(projectId) != null) { "Unknown project" }
+        require(ordinal >= 0 && sourceStart >= 0 && sourceEnd > sourceStart)
+        val existing = dao.chapterByOrdinal(projectId, ordinal)
+        if (existing != null) return@withTransaction existing
+        val planned = GeneratorChapterEntity(
+            id = stableId("$projectId:chapter:$ordinal"),
+            projectId = projectId,
+            ordinal = ordinal,
+            title = title.take(500),
+            sourceStart = sourceStart,
+            sourceEnd = sourceEnd,
+        )
+        dao.insertChapterIfAbsent(planned)
+        dao.chapterByOrdinal(projectId, ordinal) ?: error("Could not persist chapter checkpoint")
+    }
+
+    suspend fun saveChapter(chapter: GeneratorChapterEntity) = database.withTransaction {
+        require(dao.project(chapter.projectId) != null) { "Unknown project" }
+        dao.putChapter(chapter)
+    }
+
+    suspend fun updateCastIdentity(
+        castMemberId: String,
+        displayName: String,
+        aliases: List<String>,
+        notes: String,
+        locked: Boolean,
+        role: String,
+    ) = database.withTransaction {
+        val member = dao.castMember(castMemberId) ?: error("Unknown cast member.")
+        val cleanName = displayName.trim().take(200)
+        require(cleanName.isNotBlank()) { "Character name cannot be blank." }
+        val normalizedCleanName = normalizeCastName(cleanName)
+        val canonicalCollision = dao.castMembers(member.projectId).any { other ->
+            if (other.id == member.id) false else {
+                val otherNames = mutableListOf(other.displayName)
+                runCatching {
+                    val aliases = JSONArray(other.aliasesJson)
+                    for (index in 0 until aliases.length()) otherNames += aliases.optString(index)
+                }
+                otherNames.any { normalizeCastName(it) == normalizedCleanName }
+            }
+        }
+        require(!canonicalCollision) { "Another character already uses that canonical name." }
+        require(role in setOf("character", "narrator", "incidental")) { "Invalid cast role." }
+        // Preserve the previous canonical name as an alias when a user renames a character.
+        // It can be removed in a later alias-only edit once old references are no longer needed.
+        val aliasInputs = if (normalizeCastName(member.displayName) != normalizedCleanName) {
+            listOf(member.displayName) + aliases
+        } else aliases
+        val cleanAliases = aliasInputs.map { it.trim().take(200) }
+            .filter { it.isNotBlank() && !it.equals(cleanName, ignoreCase = true) }
+            .distinctBy { normalizeCastName(it) }
+            .take(100)
+        val aliasesJson = JSONArray().apply { cleanAliases.forEach { put(it) } }.toString()
+        check(dao.updateCastIdentity(
+            castMemberId, cleanName, aliasesJson, notes.take(4_000), locked, role,
+            System.currentTimeMillis(),
+        ) == 1) { "Could not update character identity." }
+        event(member.projectId, "cast_identity_updated", "Updated the saved identity for $cleanName.")
+    }
+
+    suspend fun reviewDialogueSpeaker(
+        projectId: String,
+        chapterId: String,
+        dialogueIndex: Int,
+        castMemberId: String,
+    ) = database.withTransaction {
+        val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter.")
+        require(chapter.projectId == projectId) { "Chapter belongs to another project." }
+        require(dao.countSegmentsForChapter(chapterId) == 0) {
+            "Review speakers before planning speech for this chapter. Existing planned segments must be cleared first."
+        }
+        val member = dao.castMember(castMemberId) ?: error("Unknown character.")
+        require(member.projectId == projectId) { "Character belongs to another project." }
+        require(member.castRole != "narrator") { "Choose a character identity for dialogue, not the narrator entry." }
+        if (member.identityKind != "confirmed") dao.putCastMember(member.copy(identityKind = "confirmed"))
+        val analysis = chapter.analysisJson?.let(::JSONObject) ?: error("Chapter has no saved analysis.")
+        require(analysis.optBoolean("complete")) {
+            "Finish chapter analysis before reviewing speakers so later chunks cannot overwrite your decision."
+        }
+        val dialogue = analysis.optJSONArray("dialogue") ?: error("Chapter has no dialogue entries.")
+        val entry = dialogue.optJSONObject(dialogueIndex) ?: error("Dialogue entry no longer exists.")
+        require(entry.optString("quote").isNotBlank()) { "Dialogue entry has no quote to assign." }
+        entry.put("resolved_speaker_id", member.id)
+        entry.put("manual_reviewed", true)
+        check(dao.saveChapterAnalysis(chapterId, analysis.toString(), chapter.status) == 1) {
+            "Could not save the reviewed speaker assignment."
+        }
+        event(projectId, "dialogue_speaker_reviewed", "Assigned dialogue to ${member.displayName}.")
+    }
+
+    suspend fun createConfirmedCastMember(
+        projectId: String,
+        displayName: String,
+        notes: String = "",
+    ): GeneratorCastEntity = database.withTransaction {
+        require(dao.project(projectId) != null) { "Unknown project." }
+        val cleanName = displayName.trim().take(200)
+        require(cleanName.isNotBlank()) { "Character name cannot be blank." }
+        val normalized = normalizeCastName(cleanName)
+        val matches = dao.castMembers(projectId).filter { member ->
+            val names = mutableListOf(member.displayName)
+            runCatching {
+                val aliases = JSONArray(member.aliasesJson)
+                for (index in 0 until aliases.length()) names += aliases.optString(index)
+            }
+            names.any { normalizeCastName(it) == normalized }
+        }
+        require(matches.size <= 1) { "That name matches more than one character alias. Resolve the ambiguous identities first." }
+        val member = matches.singleOrNull()
+            ?: ensureProvisionalCastMemberInternal(projectId, cleanName)
+        val confirmed = member.copy(
+            identityKind = "confirmed",
+            notes = notes.takeIf { it.isNotBlank() }?.take(4_000) ?: member.notes,
+        )
+        dao.putCastMember(confirmed)
+        event(projectId, "cast_character_added", "Added or confirmed character ${confirmed.displayName}.")
+        confirmed
+    }
+
+    suspend fun saveCastMember(member: GeneratorCastEntity) = database.withTransaction {
+        require(dao.project(member.projectId) != null) { "Unknown project" }
+        dao.putCastMember(member)
+    }
+
+    suspend fun ensureProvisionalCastMember(
+        projectId: String,
+        canonicalName: String,
+        evidence: String = "",
+    ): GeneratorCastEntity = database.withTransaction {
+        ensureProvisionalCastMemberInternal(projectId, canonicalName, evidence)
+    }
+
+    private suspend fun ensureProvisionalCastMemberInternal(
+        projectId: String,
+        canonicalName: String,
+        evidence: String = "",
+    ): GeneratorCastEntity {
+        require(dao.project(projectId) != null) { "Unknown project" }
+        val displayName = canonicalName.trim().take(200)
+        require(displayName.isNotBlank()) { "A provisional speaker needs a name." }
+        val normalized = normalizeCastName(displayName)
+        require(normalized.isNotBlank()) { "The provisional speaker name has no usable characters." }
+        val id = stableId("$projectId:provisional:$normalized")
+        dao.castMember(id)?.let { return it }
+        val now = System.currentTimeMillis()
+        val member = GeneratorCastEntity(
+            id = id,
+            projectId = projectId,
+            displayName = displayName,
+            identityKind = "provisional",
+            genderPresentation = "neutral",
+            voiceProfileId = null,
+            notes = "",
+            analysisEvidence = evidence.take(2_000),
+            createdAt = now,
+            updatedAt = now,
+        )
+        dao.putCastMember(member)
+        event(projectId, "provisional_speaker_created", "Added provisional speaker $displayName.")
+        return dao.castMember(id) ?: error("Could not persist provisional speaker.")
+    }
+
+    private fun normalizeCastName(value: String): String =
+        Normalizer.normalize(value, Normalizer.Form.NFKC)
+            .lowercase()
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+
+    suspend fun saveExport(export: GeneratorExportEntity) = database.withTransaction {
+        require(dao.project(export.projectId) != null) { "Unknown project" }
+        require(export.bytes > 0 && export.durationMs > 0 && export.chapterCount > 0) { "Invalid M4B export metadata." }
+        dao.putExport(export)
+        event(export.projectId, "m4b_export_saved", "Saved a verified M4B export on this phone.", export.id)
+    }
+
+    fun observeExports(projectId: String) = dao.observeExports(projectId)
+    suspend fun getExport(exportId: String) = dao.export(exportId)
+    suspend fun getExports(projectId: String) = dao.exports(projectId)
+
+    suspend fun deleteExport(exportId: String) = database.withTransaction {
+        val export = dao.export(exportId) ?: return@withTransaction false
+        dao.deleteExport(exportId)
+        event(export.projectId, "m4b_export_deleted", "Deleted a phone-local M4B export.", exportId)
+        true
+    }
+
+    suspend fun saveVoiceProfile(profile: GeneratorVoiceProfileEntity) = database.withTransaction {
+        require(dao.project(profile.projectId) != null) { "Unknown project" }
+        dao.putVoiceProfile(profile)
+    }
+
+    suspend fun assignVoiceProfile(castMemberId: String, profileId: String) = database.withTransaction {
+        val castMember = dao.castMember(castMemberId) ?: error("Unknown cast member")
+        val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
+        require(castMember.projectId == profile.projectId) { "Voice profile belongs to a different project." }
+        require(profile.castMemberId == null || profile.castMemberId == castMemberId) {
+            "Voice profile is already assigned to a different cast member."
+        }
+        require(profile.status == "ready" && profile.referenceAudioPath != null && profile.referenceAudioSha256 != null) {
+            "Voice profile reference audio must be fully stored before assignment."
+        }
+        val now = System.currentTimeMillis()
+        if (castMember.voiceProfileId != profileId) {
+            dao.invalidateSegmentsForVoiceChange(castMemberId, profileId, now)
+        }
+        check(dao.assignVoiceProfile(castMemberId, profileId, now) == 1)
+        event(castMember.projectId, "voice_profile_assigned", "Assigned a voice profile to ${castMember.displayName}; prior audio and timings for this character were invalidated only when the voice changed.", profileId)
+    }
+
+    suspend fun commitVoiceProfileReferenceOnly(
+        profileId: String,
+        referenceAudio: StoredVoiceAsset,
+        assetStore: GeneratorVoiceAssetStore,
+    ): GeneratorVoiceProfileEntity {
+        require(assetStore.verify(referenceAudio.relativePath, referenceAudio.sha256)) {
+            "Synthetic reference audio is not verified in local storage."
+        }
+        return database.withTransaction {
+            val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
+            check(dao.updateVoiceProfileReferenceOnly(
+                profileId = profileId,
+                referencePath = referenceAudio.relativePath,
+                referenceSha = referenceAudio.sha256,
+                updatedAt = System.currentTimeMillis(),
+            ) == 1) { "Could not persist the local reference voice." }
+            event(profile.projectId, "voice_profile_reference_ready",
+                "Stored verified on-device synthetic reference audio; generation will reuse this reference clip.", profileId)
+            dao.voiceProfile(profileId) ?: error("Could not persist reference voice profile")
+        }
+    }
+
+    suspend fun updateVoiceProfileStatus(profileId: String, status: String) = database.withTransaction {
+        require(status in setOf("planned", "designing", "ready", "failed"))
+        check(dao.updateVoiceProfileStatus(profileId, status, System.currentTimeMillis()) == 1)
+    }
+
+    suspend fun commitVoiceProfileAssets(
+        profileId: String,
+        referenceAudio: StoredVoiceAsset,
+        reusablePrompt: StoredVoiceAsset,
+        assetStore: GeneratorVoiceAssetStore,
+    ): GeneratorVoiceProfileEntity {
+        require(assetStore.verify(referenceAudio.relativePath, referenceAudio.sha256)) { "Synthetic reference audio is not verified in local storage." }
+        require(assetStore.verify(reusablePrompt.relativePath, reusablePrompt.sha256)) { "Reusable voice prompt is not verified in local storage." }
+        return database.withTransaction {
+        val profile = dao.voiceProfile(profileId) ?: error("Unknown voice profile")
+        dao.updateVoiceProfileAssets(
+            profileId = profileId,
+            referencePath = referenceAudio.relativePath,
+            referenceSha = referenceAudio.sha256,
+            promptPath = reusablePrompt.relativePath,
+            promptSha = reusablePrompt.sha256,
+            status = "ready",
+            updatedAt = System.currentTimeMillis(),
+        )
+        event(profile.projectId, "voice_profile_ready", "Stored verified synthetic reference and reusable voice prompt.", profileId)
+        dao.voiceProfile(profileId) ?: error("Could not persist voice profile assets")
+        }
+    }
+
+    suspend fun ensureSegment(
+        projectId: String,
+        chapterId: String,
+        stableKey: String,
+        ordinal: Int,
+        sourceText: String,
+        speakerId: String?,
+        voiceProfileId: String?,
+    ): GeneratorSegmentEntity = database.withTransaction {
+        require(stableKey.isNotBlank() && sourceText.isNotBlank())
+        require(dao.project(projectId) != null) { "Unknown project" }
+        val existing = dao.segmentByStableKey(projectId, stableKey)
+        if (existing != null) {
+            if (existing.audioPath == null &&
+                (existing.speakerId != speakerId || existing.voiceProfileId != voiceProfileId)
+            ) {
+                check(dao.updateSegmentVoiceAssignment(
+                    existing.id, speakerId, voiceProfileId, System.currentTimeMillis()
+                ) == 1) { "Could not update the planned segment voice assignment." }
+                return@withTransaction dao.segment(existing.id) ?: existing
+            }
+            return@withTransaction existing
+        }
+        val id = stableId("$projectId:$stableKey")
+        val now = System.currentTimeMillis()
+        val planned = GeneratorSegmentEntity(
+            id = id,
+            projectId = projectId,
+            chapterId = chapterId,
+            stableKey = stableKey,
+            ordinal = ordinal,
+            sourceText = sourceText,
+            speakerId = speakerId,
+            voiceProfileId = voiceProfileId,
+            updatedAt = now,
+        )
+        dao.insertSegmentIfAbsent(planned)
+        dao.segmentByStableKey(projectId, stableKey) ?: error("Could not create segment checkpoint")
+    }
+
+    suspend fun enqueueJob(job: GeneratorJobEntity): GeneratorJobEntity = database.withTransaction {
+        require(dao.project(job.projectId) != null) { "Unknown project" }
+        val existing = dao.jobByIdempotencyKey(job.projectId, job.idempotencyKey)
+        if (existing != null) return@withTransaction existing
+        dao.insertJobIfAbsent(job)
+        val persisted = dao.jobByIdempotencyKey(job.projectId, job.idempotencyKey)
+            ?: error("Could not persist job checkpoint")
+        if (persisted.id == job.id) event(job.projectId, "job_queued", "Queued ${job.operation}.", job.id)
+        persisted
+    }
+
+    suspend fun recordJobResult(jobId: String, status: String, remoteRunId: Long? = null, error: String? = null) {
+        require(status in setOf("queued", "running", "succeeded", "failed", "cancelled", "awaiting_result", "result_saved"))
+        database.withTransaction {
+            val job = dao.job(jobId) ?: kotlin.error("Unknown job")
+            dao.updateJob(jobId, status, remoteRunId, error?.take(2_000), System.currentTimeMillis())
+            event(job.projectId, "job_$status", error ?: "Job status changed to $status.", jobId, job.segmentId)
+        }
+    }
+
+    suspend fun appendEvent(projectId: String, type: String, message: String, jobId: String? = null, segmentId: String? = null) {
+        require(dao.project(projectId) != null) { "Unknown project" }
+        event(projectId, type, message, jobId, segmentId)
+    }
+
+    private suspend fun event(
+        projectId: String,
+        type: String,
+        message: String,
+        jobId: String? = null,
+        segmentId: String? = null,
+    ) {
+        dao.appendEvent(
+            GeneratorEventEntity(
+                id = UUID.randomUUID().toString(),
+                projectId = projectId,
+                jobId = jobId,
+                segmentId = segmentId,
+                level = "info",
+                eventType = type,
+                message = message.take(2_000),
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    private fun stableId(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            .take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}

@@ -1,0 +1,323 @@
+name: Audiobook generator
+run-name: "ReadAlong ${{ inputs.job_id || github.event_name }}"
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/audiobook-generator.yml'
+      - 'app/**'
+      - 'tools/audiobook_generator/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/audiobook-generator.yml'
+      - 'tools/audiobook_generator/**'
+      - 'docs/full-cast-generator/**'
+      - 'app/src/main/java/com/example/readalong/data/generator/**'
+      - 'app/src/main/java/com/example/readalong/data/epub/**'
+      - 'app/src/main/java/com/example/readalong/data/local/ImportedEpubEntity.kt'
+      - 'app/src/main/java/com/example/readalong/domain/epub/**'
+      - 'app/src/main/java/com/example/readalong/domain/reading/**'
+      - 'app/src/main/java/com/example/readalong/ui/reading/**'
+      - 'app/src/main/java/com/example/readalong/ReadAlongApplication.kt'
+      - 'app/src/main/java/com/example/readalong/ui/ReadAlongApp.kt'
+      - 'app/src/main/java/com/example/readalong/ui/about/SettingsScreen.kt'
+      - 'app/src/main/java/com/example/readalong/ui/generator/**'
+      - 'app/src/androidTest/java/com/example/readalong/data/generator/**'
+      - 'app/src/androidTest/java/com/example/readalong/data/ImportedEpubTest.kt'
+      - 'app/src/test/java/com/example/readalong/domain/alignment/**'
+      - 'app/src/test/java/com/example/readalong/domain/EpubParserTest.kt'
+      - 'app/src/test/java/com/example/readalong/domain/SentenceTimingTest.kt'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/cpp/**'
+      - 'app/src/main/java/com/qwen/tts/studio/engine/**'
+      - '.gitmodules'
+      - 'external/**'
+      - 'gradle/**'
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: Phone-local audiobook project identifier
+        required: false
+        type: string
+      job_id:
+        description: Idempotent job identifier
+        required: false
+        type: string
+      operation:
+        description: Bounded production operation
+        required: true
+        type: choice
+        options:
+          - build-apk
+          - validate-project
+          - analyze-chapter
+          - assemble-m4b
+      payload_url:
+        description: Short-lived HTTPS URL for encrypted job JSON (never a permanent project URL)
+        required: false
+        type: string
+      payload_sha256:
+        description: SHA-256 of the downloaded payload
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # One validation build per branch; a newer push supersedes an older queued/running validation.
+  # Dispatched production jobs remain isolated by their explicit project/job IDs.
+  group: audiobook-${{ inputs.project_id || github.ref_name }}-${{ inputs.job_id || 'branch-validation' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate Cloudflare transfer broker syntax
+        run: node --check tools/audiobook_generator/transfer_broker/worker.js
+
+      - name: Install FFmpeg for M4B integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install payload crypto dependency
+        run: python -m pip install --disable-pip-version-check -r tools/audiobook_generator/requirements.txt
+
+      - name: Run job contract and crypto tests
+        working-directory: tools/audiobook_generator
+        run: python -m unittest -v
+
+      # PR validation and Android packaging share this runner and checkout.
+      # Workflow-dispatch jobs skip Android setup entirely.
+      - name: Set up Java
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android build dependencies
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        run: |
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          test -d "$ANDROID_HOME/platforms/android-37.0"
+          ln -sfn android-37.0 "$ANDROID_HOME/platforms/android-37"
+
+      - name: Set up Gradle
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare persistent APK signing identity (manual release build only)
+        # Normal validation uses Gradle's ephemeral debug key so a misconfigured release secret
+        # cannot block compilation and tests. The persistent identity is used only on explicit dispatch.
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk'
+        env:
+          READALONG_KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 }}
+          READALONG_KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD }}
+          READALONG_KEY_ALIAS: ${{ secrets.READALONG_KEY_ALIAS }}
+          READALONG_KEY_PASSWORD: ${{ secrets.READALONG_KEY_PASSWORD }}
+        run: |
+          if [ -n "${READALONG_KEYSTORE_BASE64:-}" ]; then
+            test -n "$READALONG_KEYSTORE_PASSWORD"
+            test -n "$READALONG_KEY_ALIAS"
+            test -n "$READALONG_KEY_PASSWORD"
+            printf '%s' "$READALONG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/readalong-release.jks"
+            test -s "$RUNNER_TEMP/readalong-release.jks"
+            echo "READALONG_SIGNING_CONFIGURED=true" >> "$GITHUB_ENV"
+          else
+            echo "Persistent signing key is not configured yet; using the temporary GitHub runner debug key."
+          fi
+
+      - name: Build ARM64 APKs and run all JVM unit tests
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        run: |
+          mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
+          # Run the complete JVM unit-test suite, not just a small smoke-test subset.
+          # Instrumentation APKs are compiled here; device/emulator execution remains a separate gate.
+          gradle_args=(--no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest)
+          if [ "${READALONG_SIGNING_CONFIGURED:-false}" = "true" ]; then
+            gradle_args+=( -PreadalongSigningStoreFile="$RUNNER_TEMP/readalong-release.jks"
+              -PreadalongSigningStorePassword="$READALONG_KEYSTORE_PASSWORD"
+              -PreadalongSigningKeyAlias="$READALONG_KEY_ALIAS"
+              -PreadalongSigningKeyPassword="$READALONG_KEY_PASSWORD" )
+          fi
+          ./gradlew "${gradle_args[@]}"
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
+          cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
+
+      - name: Upload ARM64 APKs
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        uses: actions/upload-artifact@v4
+        with:
+          name: readalong-ci-apks
+          path: ${{ runner.temp }}/readalong-ci-apks/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Preserve compile outputs for inspection
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk'))
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-generator-android-build
+          path: |
+            app/build/outputs/apk/github/debug/*.apk
+            app/build/outputs/apk/androidTest/github/debug/*.apk
+            app/build/reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Validate dispatch metadata
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+        env:
+          PROJECT_ID: ${{ inputs.project_id }}
+          JOB_ID: ${{ inputs.job_id }}
+          OPERATION: ${{ inputs.operation }}
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "tools/audiobook_generator")
+          from job_contract import validate_dispatch
+          validate_dispatch(
+              os.environ["PROJECT_ID"],
+              os.environ["JOB_ID"],
+              os.environ["OPERATION"],
+              os.environ["PAYLOAD_URL"],
+              os.environ["PAYLOAD_SHA256"],
+          )
+          print("Dispatch metadata is valid.")
+          PY
+
+      - name: Download, decrypt, and validate encrypted job payload
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+        env:
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          JOB_ID: ${{ inputs.job_id }}
+          OPERATION: ${{ inputs.operation }}
+          GENERATOR_PAYLOAD_KEY_B64: ${{ secrets.GENERATOR_PAYLOAD_KEY_B64 }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          test -n "$GENERATOR_PAYLOAD_KEY_B64" || { echo "Missing GENERATOR_PAYLOAD_KEY_B64 repository secret." >&2; exit 1; }
+          if [ "$OPERATION" = "analyze-chapter" ]; then
+            test -n "$GEMINI_API_KEY" || { echo "Missing GEMINI_API_KEY repository secret." >&2; exit 1; }
+          fi
+          curl --fail --silent --show-error --location --max-time 120 --max-filesize 3145728 "$PAYLOAD_URL" --output "$RUNNER_TEMP/job.encrypted.json"
+          python tools/audiobook_generator/worker.py \
+            --payload-file "$RUNNER_TEMP/job.encrypted.json" \
+            --sha256 "$PAYLOAD_SHA256" \
+            --project-id "$PROJECT_ID" \
+            --job-id "$JOB_ID" \
+            --operation "$OPERATION" \
+            --result-file "$RUNNER_TEMP/generator-result.json"
+
+      - name: Return Gemini chapter analysis as a temporary artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.operation == 'analyze-chapter'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generator-result-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/generator-result.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Return M4B export as a temporary artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.operation == 'assemble-m4b'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generator-export-${{ inputs.job_id }}
+          path: |
+            ${{ runner.temp }}/audiobook.m4b
+            ${{ runner.temp }}/generator-result.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Record scaffold status
+        if: always()
+        run: |
+          {
+            echo "## Audiobook generator contract checks"
+            echo "- Event: \`${{ github.event_name }}\`"
+            echo "- Project: \`${{ inputs.project_id || 'not-dispatched' }}\`"
+            echo "- Job: \`${{ inputs.job_id || 'not-dispatched' }}\`"
+            echo "- Operation: \`${{ inputs.operation || 'contract-tests-only' }}\`"
+            echo ""
+            echo "This workflow validates encrypted payloads. The analyze-chapter operation calls Gemini; assemble-m4b downloads the encrypted phone archive and returns a seven-day M4B artifact. Qwen speech generation and word alignment run on-device."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup-payload:
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+    needs: [validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Remove encrypted GitHub payload branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          suffix="$(printf '%s' "$JOB_ID" | sha256sum | cut -c1-20)"
+          branch="generator-payload-$suffix"
+          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request DELETE \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/heads/$branch")"
+          if [ "$status" != "204" ] && [ "$status" != "404" ]; then
+            echo "::warning::Could not delete temporary encrypted payload branch (HTTP $status)."
+          fi
+
+          tag="readalong-export-$suffix"
+          release_status="$(curl --silent --show-error --output "$RUNNER_TEMP/release.json" --write-out '%{http_code}' \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          if [ "$release_status" = "200" ]; then
+            release_id="$(jq -r '.id' "$RUNNER_TEMP/release.json")"
+            curl --silent --show-error --output /dev/null --request DELETE \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id" || true
+          fi
+          tag_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request DELETE \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/tags/$tag")"
+          if [ "$tag_status" != "204" ] && [ "$tag_status" != "404" ]; then
+            echo "::warning::Could not delete temporary encrypted export tag (HTTP $tag_status)."
+          fi
+

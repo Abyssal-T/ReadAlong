@@ -1,0 +1,318 @@
+package com.example.readalong.data.generator
+
+import android.content.Context
+import android.app.ActivityManager
+import com.qwen.tts.studio.engine.QwenEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+
+/**
+ * CPU-only, phone-local Qwen3-TTS adapter. VoiceDesign creates an original reference clip;
+ * the smaller CustomVoice model uses that clip for each cast member's speech. No audiobook source
+ * recording is used as a voice reference.
+ */
+class QwenLocalSpeechGenerator(
+    context: Context,
+    private val repository: GeneratorRepository,
+    private val voiceAssets: GeneratorVoiceAssetStore,
+    private val audioStore: GeneratorAudioStore,
+) : AutoCloseable {
+    private val appContext = context.applicationContext
+    private val modelStore = QwenModelStore(File(appContext.filesDir, "qwen3-tts-models"))
+    private val operationMutex = Mutex()
+    private var engine: QwenEngine? = null
+    private var loadedTalker: String? = null
+
+    fun isSpeechModelReady(): Boolean = modelStore.isSpeechModelReady()
+    fun isVoiceDesignModelReady(): Boolean = modelStore.isVoiceDesignReady()
+
+    suspend fun downloadSpeechModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
+        modelStore.downloadSpeechModel(onProgress)
+
+    suspend fun downloadVoiceDesignModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
+        modelStore.downloadVoiceDesign(onProgress)
+
+    suspend fun createDesignedVoice(
+        projectId: String,
+        castMemberId: String?,
+        designPrompt: String,
+        sampleText: String = DEFAULT_VOICE_SAMPLE,
+        onProgress: (QwenDownloadProgress) -> Unit = {},
+    ): GeneratorVoiceProfileEntity = operationMutex.withLock {
+        withContext(Dispatchers.IO) {
+            require(designPrompt.isNotBlank() && designPrompt.length <= 2_000) {
+                "Voice description must contain 1–2,000 characters."
+            }
+            require(sampleText.isNotBlank() && sampleText.length <= 500) {
+                "Voice sample text must contain 1–500 characters."
+            }
+            val project = repository.getProject(projectId) ?: error("Unknown audiobook project.")
+            if (castMemberId != null) {
+                val castMember = repository.getCastMember(castMemberId) ?: error("Unknown cast member.")
+                require(castMember.projectId == project.id) { "Cast member belongs to another project." }
+            }
+            modelStore.downloadVoiceDesign(onProgress)
+            modelStore.downloadSpeechModel(onProgress)
+            requireAvailableMemory(4_500L * 1024L * 1024L, "VoiceDesign")
+            val fingerprint = sha256("$projectId|$castMemberId|$designPrompt|$sampleText|$VOICE_DESIGN_MODEL")
+            val profileId = "qwen-${fingerprint.take(32)}"
+            val now = System.currentTimeMillis()
+            val existing = repository.getVoiceProfile(profileId)
+            if (existing?.status == "ready" && existing.referenceAudioPath != null &&
+                existing.referenceAudioSha256 != null && existing.reusablePromptPath != null &&
+                existing.reusablePromptSha256 != null &&
+                voiceAssets.verify(existing.referenceAudioPath, existing.referenceAudioSha256) &&
+                voiceAssets.verify(existing.reusablePromptPath, existing.reusablePromptSha256)
+            ) {
+                if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
+                return@withContext existing
+            }
+            val profile = GeneratorVoiceProfileEntity(
+                id = profileId,
+                projectId = projectId,
+                castMemberId = castMemberId,
+                designPrompt = designPrompt.trim(),
+                fingerprint = fingerprint,
+                provider = "qwen3-tts-android-cpu",
+                modelVersion = VOICE_DESIGN_MODEL,
+                status = "designing",
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+            )
+            repository.saveVoiceProfile(profile)
+            try {
+                val native = engineFor(modelStore.voiceDesignTalker.name)
+                require(native.getModelCapabilities()?.supportsInstruction == true) {
+                    "The downloaded Qwen model does not expose VoiceDesign capability."
+                }
+                val result = native.synthesize(
+                    text = sampleText,
+                    params = QwenEngine.NativeParams(
+                        languageId = ENGLISH_LANGUAGE_ID,
+                        instruction = designPrompt.trim(),
+                        maxAudioTokens = 512,
+                    ),
+                )
+                val samples = result.audio
+                check(result.success && samples != null && samples.isNotEmpty()) {
+                    result.errorMsg ?: "Qwen VoiceDesign did not return audio."
+                }
+                val wav = PcmWav.encode(samples, result.sampleRate)
+                val referenceAsset = voiceAssets.saveReferenceAudio(profileId, wav, sha256(wav))
+                val referenceFile = voiceAssets.resolve(referenceAsset.relativePath)
+                requireAvailableMemory(2_000L * 1024L * 1024L, "CustomVoice prompt extraction")
+                val customVoice = engineFor(modelStore.customVoiceTalker.name)
+                require(customVoice.getModelCapabilities()?.supportsCloning == true) {
+                    "The downloaded Qwen CustomVoice model does not support reference-voice prompts."
+                }
+                val promptFile = File(appContext.cacheDir, "qwen-icl-$profileId.tmp")
+                try {
+                    check(customVoice.extractIclPrompt(referenceFile.absolutePath, sampleText, promptFile.absolutePath)) {
+                        customVoice.getLastError() ?: "Could not create a reusable Qwen voice prompt."
+                    }
+                    require(promptFile.isFile && promptFile.length() in 1..(128L * 1024L * 1024L)) {
+                        "Qwen returned an invalid reusable voice prompt."
+                    }
+                    val promptBytes = promptFile.readBytes()
+                    val promptAsset = voiceAssets.saveReusablePrompt(profileId, promptBytes, sha256(promptBytes))
+                    val ready = repository.commitVoiceProfileAssets(profileId, referenceAsset, promptAsset, voiceAssets)
+                    if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
+                    ready
+                } finally {
+                    promptFile.delete()
+                }
+            } catch (failure: Throwable) {
+                runCatching { repository.updateVoiceProfileStatus(profileId, "failed") }
+                throw failure
+            }
+        }
+    }
+
+    suspend fun generateSegment(
+        segmentId: String,
+        onProgress: QwenEngine.ProgressCallback? = null,
+    ): GeneratorSegmentEntity = operationMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val segment = repository.getSegment(segmentId) ?: error("Unknown audiobook segment.")
+            if (segment.audioPath != null && segment.audioSha256 != null && audioStore.verifySegment(segmentId)) {
+                return@withContext segment
+            }
+            require(segment.sourceText.isNotBlank()) { "Cannot synthesize an empty segment." }
+            require(segment.sourceText.length <= MAX_SEGMENT_CHARACTERS) {
+                "This segment is too long for one synthesis request. Split it into smaller resumable segments first."
+            }
+            val profileId = segment.voiceProfileId ?: error("Segment has no assigned voice profile.")
+            val profile = repository.getVoiceProfile(profileId) ?: error("Assigned voice profile is missing.")
+            require(profile.projectId == segment.projectId) { "Voice profile belongs to another project." }
+            require(profile.status == "ready") { "Assigned voice profile is not ready yet. Finish synthetic voice creation first." }
+            val promptPath = profile.reusablePromptPath ?: error("Voice profile has no reusable Qwen prompt.")
+            val promptSha = profile.reusablePromptSha256 ?: error("Voice profile prompt checksum is missing.")
+            require(voiceAssets.verify(promptPath, promptSha)) { "Reusable Qwen voice prompt failed checksum verification." }
+            modelStore.downloadSpeechModel()
+            requireAvailableMemory(2_000L * 1024L * 1024L, "CustomVoice speech")
+            val native = engineFor(modelStore.customVoiceTalker.name)
+            require(native.getModelCapabilities()?.supportsCloning == true) {
+                "The downloaded Qwen CustomVoice model does not expose reference-voice cloning."
+            }
+            val reusablePrompt = voiceAssets.resolve(promptPath)
+            native.setProgressCallback(onProgress)
+            try {
+                val result = native.synthesizeWithIclPrompt(
+                    text = segment.sourceText,
+                    iclPromptPath = reusablePrompt.absolutePath,
+                    params = QwenEngine.NativeParams(
+                        languageId = ENGLISH_LANGUAGE_ID,
+                        maxAudioTokens = (segment.sourceText.length * 2).coerceIn(256, 4_096),
+                    ),
+                )
+                val samples = result.audio
+                check(result.success && samples != null && samples.isNotEmpty()) {
+                    result.errorMsg ?: "Qwen CustomVoice did not return speech audio."
+                }
+                val wav = PcmWav.encode(samples, result.sampleRate)
+                audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
+            } finally {
+                native.setProgressCallback(null)
+            }
+        }
+    }
+
+    suspend fun generateChapterSegments(
+        projectId: String,
+        chapterId: String,
+        onSegment: (completed: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
+    ): Int {
+        val segments = repository.getChapterSegments(projectId, chapterId)
+        require(segments.isNotEmpty()) { "Plan this chapter's segments before generating speech." }
+        requireReadyVoices(segments, "chapter")
+        var completed = 0
+        segments.forEachIndexed { index, segment ->
+            generateSegment(segment.id)
+            completed++
+            onSegment(completed, segments.size, segment.id)
+        }
+        return completed
+    }
+
+    suspend fun generateProjectSegments(
+        projectId: String,
+        onSegment: (completed: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
+    ): Int {
+        val chapters = repository.getChapters(projectId).associate { it.id to it.ordinal }
+        val segments = repository.getSegments(projectId).sortedWith(
+            compareBy<GeneratorSegmentEntity> { chapters[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
+        )
+        require(segments.isNotEmpty()) { "Plan speech segments for the analyzed chapters first." }
+        requireReadyVoices(segments, "project")
+        var completed = 0
+        segments.forEach { segment ->
+            generateSegment(segment.id)
+            completed++
+            onSegment(completed, segments.size, segment.id)
+        }
+        return completed
+    }
+
+    private suspend fun requireReadyVoices(segments: List<GeneratorSegmentEntity>, scope: String) {
+        val pending = segments.filterNot { segment ->
+            segment.audioPath != null && audioStore.verifySegment(segment.id)
+        }
+        val unresolved = pending.filter { it.speakerId == null }
+        require(unresolved.isEmpty()) {
+            "${unresolved.size} $scope dialogue segments still need a reviewed character assignment. Review the speaker list, then re-plan before generating speech."
+        }
+        val missing = pending.filter { it.voiceProfileId == null }
+        require(missing.isEmpty()) {
+            "${missing.size} $scope segments have no assigned voice. Create synthetic voices for the narrator and every attributed character, then re-plan."
+        }
+        val profileIds = pending.mapNotNull { it.voiceProfileId }.distinct()
+        val profiles = profileIds.associateWith { repository.getVoiceProfile(it) }
+        val notReady = profileIds.filter { id ->
+            val profile = profiles[id]
+            profile == null || profile.status != "ready" ||
+                profile.reusablePromptPath.isNullOrBlank() || profile.reusablePromptSha256.isNullOrBlank()
+        }
+        require(notReady.isEmpty()) {
+            "${notReady.size} assigned voice profiles are not ready. Finish synthetic voice creation for the narrator and every character before generating speech."
+        }
+    }
+
+    private fun requireAvailableMemory(minimumBytes: Long, modelLabel: String) {
+        val manager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        require(memory.availMem >= minimumBytes) {
+            "$modelLabel needs about ${minimumBytes / (1024L * 1024L)} MB of free RAM. Close other apps and try again."
+        }
+    }
+
+    private fun engineFor(talkerName: String): QwenEngine {
+        if (engine != null && loadedTalker == talkerName) return engine!!
+        engine?.close()
+        engine = null
+        loadedTalker = null
+        val native = QwenEngine()
+        check(native.setBackendPreference(QwenEngine.BACKEND_CPU)) { "Qwen CPU backend is unavailable." }
+        native.setCpuThreads(Runtime.getRuntime().availableProcessors().coerceAtMost(6).coerceAtLeast(1))
+        check(native.loadModels(modelStore.modelDirectory().absolutePath, talkerName)) {
+            native.getLastError() ?: "Could not load Qwen model $talkerName."
+        }
+        engine = native
+        loadedTalker = talkerName
+        return native
+    }
+
+    override fun close() {
+        engine?.close()
+        engine = null
+        loadedTalker = null
+    }
+
+    private fun sha256(value: String): String = sha256(value.toByteArray(Charsets.UTF_8))
+
+    private fun sha256(value: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(value)
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    companion object {
+        private const val ENGLISH_LANGUAGE_ID = 2050
+        private const val MAX_SEGMENT_CHARACTERS = 2_000
+        private const val VOICE_DESIGN_MODEL = "Qwen3-TTS-1.7B-VoiceDesign-Q4_K_M"
+        private const val DEFAULT_VOICE_SAMPLE =
+            "Hello. I am the voice of this audiobook character. I will speak clearly and consistently."
+    }
+}
+
+private object PcmWav {
+    fun encode(samples: FloatArray, sampleRate: Int): ByteArray {
+        require(samples.isNotEmpty()) { "No speech samples to encode." }
+        require(sampleRate in 8_000..96_000) { "Unexpected Qwen sample rate: $sampleRate." }
+        val dataBytes = Math.multiplyExact(samples.size, 2)
+        val buffer = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.put("RIFF".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(36 + dataBytes)
+        buffer.put("WAVE".toByteArray(Charsets.US_ASCII))
+        buffer.put("fmt ".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(16)
+        buffer.putShort(1)
+        buffer.putShort(1)
+        buffer.putInt(sampleRate)
+        buffer.putInt(sampleRate * 2)
+        buffer.putShort(2)
+        buffer.putShort(16)
+        buffer.put("data".toByteArray(Charsets.US_ASCII))
+        buffer.putInt(dataBytes)
+        samples.forEach { sample ->
+            val safe = if (sample.isFinite()) sample.coerceIn(-1f, 1f) else 0f
+            val pcm = (safe * if (safe < 0f) 32768f else 32767f).toInt()
+            buffer.putShort(pcm.toShort())
+        }
+        return buffer.array()
+    }
+}

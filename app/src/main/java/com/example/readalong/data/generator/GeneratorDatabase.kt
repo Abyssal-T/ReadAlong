@@ -1,0 +1,69 @@
+package com.example.readalong.data.generator
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/** Separate database keeps generator iteration isolated from ReadAlong's established library schema. */
+@Database(
+    entities = [
+        GeneratorProjectEntity::class,
+        GeneratorChapterEntity::class,
+        GeneratorCastEntity::class,
+        GeneratorVoiceProfileEntity::class,
+        GeneratorSegmentEntity::class,
+        GeneratorJobEntity::class,
+        GeneratorEventEntity::class,
+        GeneratorExportEntity::class,
+    ],
+    version = 4,
+    exportSchema = true,
+)
+abstract class GeneratorDatabase : RoomDatabase() {
+    abstract fun generatorDao(): GeneratorDao
+
+    companion object {
+        @Volatile private var instance: GeneratorDatabase? = null
+
+        fun get(context: Context): GeneratorDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(
+                context.applicationContext,
+                GeneratorDatabase::class.java,
+                "audiobook-generator.db",
+            )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .build().also { instance = it }
+        }
+
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN analysisEvidence TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN analysisConfidence REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN aliasesJson TEXT NOT NULL DEFAULT '[]'")
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN identityLocked INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN castRole TEXT NOT NULL DEFAULT 'character'")
+            }
+        }
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS generator_exports (" +
+                        "id TEXT NOT NULL, projectId TEXT NOT NULL, filePath TEXT NOT NULL, " +
+                        "sha256 TEXT NOT NULL, bytes INTEGER NOT NULL, durationMs INTEGER NOT NULL, " +
+                        "chapterCount INTEGER NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY(id))"
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_generator_exports_projectId ON generator_exports(projectId)")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_generator_exports_sha256 ON generator_exports(sha256)")
+            }
+        }
+    }
+}

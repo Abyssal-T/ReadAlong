@@ -1,0 +1,139 @@
+package com.example.readalong.data.generator
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface GeneratorDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putProject(value: GeneratorProjectEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertChapterIfAbsent(value: GeneratorChapterEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChapter(value: GeneratorChapterEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCastMember(value: GeneratorCastEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putVoiceProfile(value: GeneratorVoiceProfileEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertSegmentIfAbsent(value: GeneratorSegmentEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSegment(value: GeneratorSegmentEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertJobIfAbsent(value: GeneratorJobEntity): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJob(value: GeneratorJobEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun appendEvent(value: GeneratorEventEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putExport(value: GeneratorExportEntity)
+
+    @Query("SELECT * FROM generator_projects ORDER BY updatedAt DESC")
+    fun observeProjects(): Flow<List<GeneratorProjectEntity>>
+
+    @Query("UPDATE generator_projects SET sourceEpubPath = :path, sourceBookId = :bookId, sourceEditionId = :editionId, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updateProjectSource(id: String, path: String, bookId: String?, editionId: String?, updatedAt: Long): Int
+
+    @Query("SELECT * FROM generator_projects WHERE id = :id LIMIT 1")
+    suspend fun project(id: String): GeneratorProjectEntity?
+
+    @Query("SELECT * FROM generator_chapters WHERE id = :id LIMIT 1")
+    suspend fun chapter(id: String): GeneratorChapterEntity?
+
+    @Query("UPDATE generator_chapters SET analysisJson = :analysisJson, status = :status WHERE id = :chapterId")
+    suspend fun saveChapterAnalysis(chapterId: String, analysisJson: String, status: String): Int
+
+    @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId AND ordinal = :ordinal LIMIT 1")
+    suspend fun chapterByOrdinal(projectId: String, ordinal: Int): GeneratorChapterEntity?
+
+    @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal")
+    fun observeChapters(projectId: String): Flow<List<GeneratorChapterEntity>>
+
+    @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal")
+    suspend fun chapters(projectId: String): List<GeneratorChapterEntity>
+
+    @Query("SELECT * FROM generator_cast WHERE id = :id LIMIT 1")
+    suspend fun castMember(id: String): GeneratorCastEntity?
+
+    @Query("UPDATE generator_cast SET voiceProfileId = :profileId, updatedAt = :updatedAt WHERE id = :castId")
+    suspend fun assignVoiceProfile(castId: String, profileId: String, updatedAt: Long): Int
+
+    @Query("UPDATE generator_cast SET genderPresentation = CASE WHEN identityLocked = 0 AND identityKind = 'provisional' AND voiceProfileId IS NULL THEN :genderPresentation ELSE genderPresentation END, analysisEvidence = :evidence, analysisConfidence = :confidence, updatedAt = :updatedAt WHERE id = :castId")
+    suspend fun updateCastAnalysis(castId: String, genderPresentation: String, evidence: String, confidence: Double, updatedAt: Long): Int
+
+    @Query("UPDATE generator_cast SET displayName = :displayName, aliasesJson = :aliasesJson, notes = :notes, identityLocked = :identityLocked, castRole = :castRole, updatedAt = :updatedAt WHERE id = :castId")
+    suspend fun updateCastIdentity(castId: String, displayName: String, aliasesJson: String, notes: String, identityLocked: Boolean, castRole: String, updatedAt: Long): Int
+
+    @Query("SELECT * FROM generator_cast WHERE projectId = :projectId ORDER BY createdAt")
+    fun observeCast(projectId: String): Flow<List<GeneratorCastEntity>>
+
+    @Query("SELECT * FROM generator_cast WHERE projectId = :projectId ORDER BY createdAt")
+    suspend fun castMembers(projectId: String): List<GeneratorCastEntity>
+
+    @Query("SELECT * FROM generator_voice_profiles WHERE id = :id LIMIT 1")
+    suspend fun voiceProfile(id: String): GeneratorVoiceProfileEntity?
+
+    @Query("UPDATE generator_voice_profiles SET referenceAudioPath = :referencePath, referenceAudioSha256 = :referenceSha, reusablePromptPath = :promptPath, reusablePromptSha256 = :promptSha, status = :status, updatedAt = :updatedAt WHERE id = :profileId")
+    suspend fun updateVoiceProfileAssets(profileId: String, referencePath: String, referenceSha: String, promptPath: String, promptSha: String, status: String, updatedAt: Long): Int
+
+    @Query("UPDATE generator_voice_profiles SET referenceAudioPath = :referencePath, referenceAudioSha256 = :referenceSha, reusablePromptPath = NULL, reusablePromptSha256 = NULL, status = 'ready', updatedAt = :updatedAt WHERE id = :profileId")
+    suspend fun updateVoiceProfileReferenceOnly(profileId: String, referencePath: String, referenceSha: String, updatedAt: Long): Int
+
+    @Query("UPDATE generator_voice_profiles SET status = :status, updatedAt = :updatedAt WHERE id = :profileId")
+    suspend fun updateVoiceProfileStatus(profileId: String, status: String, updatedAt: Long): Int
+
+    @Query("SELECT * FROM generator_voice_profiles WHERE projectId = :projectId ORDER BY createdAt")
+    fun observeVoiceProfiles(projectId: String): Flow<List<GeneratorVoiceProfileEntity>>
+
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal")
+    fun observeSegments(projectId: String): Flow<List<GeneratorSegmentEntity>>
+
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND stableKey = :stableKey LIMIT 1")
+    suspend fun segmentByStableKey(projectId: String, stableKey: String): GeneratorSegmentEntity?
+
+    @Query("SELECT * FROM generator_segments WHERE id = :id LIMIT 1")
+    suspend fun segment(id: String): GeneratorSegmentEntity?
+
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND chapterId = :chapterId ORDER BY ordinal")
+    suspend fun segmentsForChapter(projectId: String, chapterId: String): List<GeneratorSegmentEntity>
+
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE chapterId = :chapterId")
+    suspend fun countSegmentsForChapter(chapterId: String): Int
+
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal")
+    suspend fun segments(projectId: String): List<GeneratorSegmentEntity>
+
+    @Query("UPDATE generator_segments SET speakerId = :speakerId, voiceProfileId = :voiceProfileId, updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
+    suspend fun updateSegmentVoiceAssignment(segmentId: String, speakerId: String?, voiceProfileId: String?, updatedAt: Long): Int
+
+    @Query("UPDATE generator_segments SET voiceProfileId = :profileId, audioPath = NULL, audioSha256 = NULL, alignmentJson = NULL, status = 'planned', updatedAt = :updatedAt WHERE speakerId = :castMemberId")
+    suspend fun invalidateSegmentsForVoiceChange(castMemberId: String, profileId: String, updatedAt: Long): Int
+
+    @Query("UPDATE generator_segments SET alignmentJson = :alignmentJson, status = 'aligned', updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NOT NULL AND audioSha256 IS NOT NULL")
+    suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String, updatedAt: Long): Int
+
+    @Query("SELECT * FROM generator_exports WHERE projectId = :projectId ORDER BY createdAt DESC")
+    fun observeExports(projectId: String): Flow<List<GeneratorExportEntity>>
+
+    @Query("SELECT * FROM generator_exports WHERE id = :id LIMIT 1")
+    suspend fun export(id: String): GeneratorExportEntity?
+
+    @Query("SELECT * FROM generator_exports WHERE projectId = :projectId ORDER BY createdAt DESC")
+    suspend fun exports(projectId: String): List<GeneratorExportEntity>
+
+    @Query("DELETE FROM generator_exports WHERE id = :id")
+    suspend fun deleteExport(id: String): Int
+
+    @Query("SELECT * FROM generator_events WHERE projectId = :projectId ORDER BY createdAt DESC")
+    fun observeEvents(projectId: String): Flow<List<GeneratorEventEntity>>
+
+    @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId ORDER BY createdAt")
+    fun observeJobs(projectId: String): Flow<List<GeneratorJobEntity>>
+
+    @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId ORDER BY createdAt")
+    suspend fun jobs(projectId: String): List<GeneratorJobEntity>
+
+    @Query("UPDATE generator_segments SET audioPath = :path, audioSha256 = :sha256, alignmentJson = NULL, status = 'audio_ready', updatedAt = :updatedAt WHERE id = :segmentId")
+    suspend fun markSegmentAudioReady(segmentId: String, path: String, sha256: String, updatedAt: Long): Int
+
+    @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId AND idempotencyKey = :key LIMIT 1")
+    suspend fun jobByIdempotencyKey(projectId: String, key: String): GeneratorJobEntity?
+
+    @Query("SELECT * FROM generator_jobs WHERE id = :jobId LIMIT 1")
+    suspend fun job(jobId: String): GeneratorJobEntity?
+
+    @Query("UPDATE generator_jobs SET status = :status, remoteRunId = :runId, lastError = :error, updatedAt = :updatedAt WHERE id = :jobId")
+    suspend fun updateJob(jobId: String, status: String, runId: Long?, error: String?, updatedAt: Long): Int
+}

@@ -186,4 +186,42 @@ class ReadAlongApplication : Application() {
     val playbackStore by lazy { com.example.readalong.playback.PlaybackStore() }
     val bookNotes by lazy { com.example.readalong.data.book.BookNotesRepository(database) }
     val playback by lazy { com.example.readalong.playback.PlaybackCoordinator(this, bookRepository, database, playbackStore, bookNotes) }
+
+    /** Generator data and verified audio are local-first and survive remote workflow expiry. */
+    val generatorDatabase by lazy { com.example.readalong.data.generator.GeneratorDatabase.get(this) }
+    val generatorRepository by lazy { com.example.readalong.data.generator.GeneratorRepository(generatorDatabase) }
+    val generatorAudioStore by lazy { com.example.readalong.data.generator.GeneratorAudioStore(this, generatorDatabase) }
+    val generatorM4BExportStore by lazy { com.example.readalong.data.generator.GeneratorM4BExportStore(this, generatorRepository) }
+    val generatorGitHubTokenVault by lazy { com.example.readalong.data.generator.GitHubTokenVault(this) }
+    val generatorGitHubActions by lazy { com.example.readalong.data.generator.GitHubActionsClient(generatorGitHubTokenVault) }
+    val generatorPayloadKeyVault by lazy { com.example.readalong.data.generator.GeneratorPayloadKeyVault(this) }
+    val generatorPayloadUploader by lazy { com.example.readalong.data.generator.PresignedPayloadUploader() }
+    val generatorGitHubPayloadStager by lazy { com.example.readalong.data.generator.GitHubPayloadStager(generatorGitHubTokenVault) }
+    val generatorChapterReader by lazy { com.example.readalong.data.generator.GeneratorChapterReader(database, generatorDatabase) }
+    val generatorSegmentAligner by lazy { com.example.readalong.data.generator.GeneratorSegmentAligner(whistleEngine, generatorRepository, generatorAudioStore) }
+    val generatorVoiceAssetStore by lazy { com.example.readalong.data.generator.GeneratorVoiceAssetStore(this) }
+    val generatorQwenSpeechGenerator by lazy { com.example.readalong.data.generator.QwenLocalSpeechGenerator(this, generatorRepository, generatorVoiceAssetStore, generatorAudioStore) }
+    val generatorJobMonitor by lazy {
+        com.example.readalong.data.generator.GeneratorJobMonitor(generatorRepository, generatorGitHubActions, generatorGitHubActions)
+    }
+    val generatorTransferBrokerVault by lazy { com.example.readalong.data.generator.GeneratorTransferBrokerVault(this) }
+    val generatorTransferBrokerClient by lazy {
+        com.example.readalong.data.generator.GeneratorTransferBrokerClient(generatorTransferBrokerVault)
+    }
+    val generatorJobSubmission by lazy {
+        com.example.readalong.data.generator.GeneratorJobSubmission(
+            generatorRepository, generatorPayloadKeyVault, generatorPayloadUploader, generatorGitHubActions,
+            generatorTransferBrokerClient,
+            generatorGitHubPayloadStager,
+        )
+    }
+    val generatorReleaseAssetStager by lazy {
+        com.example.readalong.data.generator.GitHubReleaseAssetStager(generatorGitHubTokenVault)
+    }
+    val generatorM4BExportCoordinator by lazy {
+        com.example.readalong.data.generator.GeneratorM4BExportCoordinator(
+            this, generatorRepository, generatorAudioStore, generatorPayloadKeyVault,
+            generatorReleaseAssetStager, generatorJobSubmission,
+        )
+    }
 }

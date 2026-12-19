@@ -1,0 +1,3 @@
+# Install in a CUDA-capable worker image; do not install on ordinary GitHub-hosted CPU runners.
+qwen-tts
+soundfile

@@ -1,0 +1,1153 @@
+package com.example.readalong.ui.generator
+
+import android.net.Uri
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.readalong.ReadAlongApplication
+import com.example.readalong.data.local.ImportedEpubEntity
+import java.io.File
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.json.JSONArray
+import java.util.UUID
+
+@Composable
+fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
+    val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
+    var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
+    var token by remember { mutableStateOf("") }
+    var tokenSaved by remember { mutableStateOf(false) }
+    var payloadKey by remember { mutableStateOf("") }
+    var payloadKeySaved by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
+    var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
+    var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
+    var qwenSpeechReady by remember { mutableStateOf(false) }
+    var qwenVoiceDesignReady by remember { mutableStateOf(false) }
+    var qwenProgress by remember { mutableStateOf<String?>(null) }
+    var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
+    var newCharacterNameByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
+    var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
+    var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
+    var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
+
+    val saveM4bLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mp4")) { uri ->
+        val selected = pendingExport
+        if (uri != null && selected != null) {
+            scope.launch {
+                try {
+                    val source = app.generatorM4BExportStore.resolve(selected)
+                    withContext(Dispatchers.IO) {
+                        val output = context.contentResolver.openOutputStream(uri)
+                            ?: error("Could not open the selected destination.")
+                        output.use { destination ->
+                            FileInputStream(source).use { input -> input.copyTo(destination) }
+                        }
+                    }
+                    message = "Saved " + (selected.bytes / (1024L * 1024L)) + " MB M4B to the selected folder."
+                } catch (failure: Exception) {
+                    message = failure.message ?: "Could not save the M4B file."
+                } finally {
+                    pendingExport = null
+                }
+            }
+        } else {
+            pendingExport = null
+        }
+    }
+
+    LaunchedEffect(projects.map { it.id }) {
+        if (projects.isNotEmpty()) {
+            exportsByProject = projects.associate { project ->
+                project.id to runCatching { app.generatorRepository.getExports(project.id) }.getOrDefault(emptyList())
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
+        qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
+        editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
+        tokenSaved = app.generatorGitHubTokenVault.read() != null
+        payloadKeySaved = app.generatorPayloadKeyVault.read() != null
+        if (tokenSaved) runs = runCatching { app.generatorGitHubActions.recentRuns(10) }.getOrDefault(emptyList())
+    }
+
+    LaunchedEffect(projects.map { it.id }, tokenSaved) {
+        if (tokenSaved) {
+            projects.forEach { project ->
+                runCatching { app.generatorJobMonitor.sync(project.id) }
+            }
+            runs = runCatching { app.generatorGitHubActions.recentRuns(10) }.getOrDefault(runs)
+        }
+        localJobs = projects.flatMap { project ->
+            runCatching { app.generatorRepository.getJobs(project.id) }.getOrDefault(emptyList())
+        }
+        castByProject = projects.associate { project ->
+            project.id to runCatching { app.generatorRepository.getCastMembers(project.id) }.getOrDefault(emptyList())
+        }
+        chaptersByProject = projects.associate { project ->
+            project.id to runCatching { app.generatorRepository.getChapters(project.id) }.getOrDefault(emptyList())
+        }
+        segmentsByChapter = projects.flatMap { project ->
+            runCatching { app.generatorRepository.getSegments(project.id) }.getOrDefault(emptyList())
+        }.groupBy { it.chapterId }
+        exportsByProject = projects.associate { project ->
+            project.id to runCatching { app.generatorRepository.getExports(project.id) }.getOrDefault(emptyList())
+        }
+    }
+
+    fun createProject(edition: ImportedEpubEntity) {
+        if (loading) return
+        loading = true
+        message = null
+        scope.launch {
+            try {
+                val source = File(Uri.parse(edition.uri).path ?: error("The imported EPUB path is missing."))
+                require(source.isFile) { "The imported EPUB is no longer available. Re-import it from the book screen." }
+                val fingerprint = withContext(Dispatchers.IO) {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    source.inputStream().buffered().use { input ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            digest.update(buffer, 0, count)
+                        }
+                    }
+                    digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                }
+                val id = "epub-${fingerprint.take(40)}"
+                val project = app.generatorRepository.createProject(id, edition.title, fingerprint, source.absolutePath, edition.bookId, edition.editionId)
+                val chapters = com.example.readalong.data.generator.GeneratorEpubIndexer(
+                    app.database,
+                    app.generatorRepository,
+                ).index(project.id, edition.bookId, edition.editionId)
+                chaptersByProject = chaptersByProject + (project.id to chapters)
+                message = "Project ready: ${project.title}. Indexed ${chapters.size} chapter sections in bounded pages. Your EPUB remains on this phone."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Could not create the project."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    Scaffold { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onBack) { Text("Back") }
+                Text("Full-cast generator", style = MaterialTheme.typography.headlineSmall)
+            }
+
+            Text(
+                "Your EPUB project, cast, voice profiles, checkpoints, and generated audio stay on this phone. Qwen speech runs locally; GitHub Actions handles Gemini chapter analysis and final M4B assembly. Encrypted temporary transfer uses GitHub itself—no Cloudflare account or cloud GPU is needed.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("On-device Qwen speech", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Speech can run locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. Download the 0.6B CustomVoice model (~860 MB) for character speech and the 1.7B VoiceDesign model (~1.4 GB) to create original synthetic character voices. Both share the tokenizer.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text("Speech model: ${if (qwenSpeechReady) "verified and ready" else "not downloaded"} · VoiceDesign: ${if (qwenVoiceDesignReady) "verified and ready" else "not downloaded"}", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !loading && !qwenSpeechReady, onClick = {
+                            loading = true
+                            qwenProgress = "Preparing Speech model download…"
+                            scope.launch {
+                                try {
+                                    app.generatorQwenSpeechGenerator.downloadSpeechModel { progress ->
+                                        scope.launch {
+                                            val total = progress.totalBytes?.let { " / ${it / (1024 * 1024)} MB" }.orEmpty()
+                                            qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB$total"
+                                        }
+                                    }
+                                    qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
+                                    message = "Qwen Speech model downloaded and SHA-256 verified on this phone."
+                                } catch (failure: Exception) {
+                                    message = failure.message ?: "Could not download Qwen CustomVoice."
+                                } finally {
+                                    loading = false
+                                    qwenProgress = null
+                                }
+                            }
+                        }) { Text(if (qwenSpeechReady) "Speech model ready" else "Download speech model") }
+                        Button(enabled = !loading && !qwenVoiceDesignReady, onClick = {
+                            loading = true
+                            qwenProgress = "Preparing VoiceDesign download…"
+                            scope.launch {
+                                try {
+                                    app.generatorQwenSpeechGenerator.downloadVoiceDesignModel { progress ->
+                                        scope.launch {
+                                            val total = progress.totalBytes?.let { " / ${it / (1024 * 1024)} MB" }.orEmpty()
+                                            qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB$total"
+                                        }
+                                    }
+                                    qwenVoiceDesignReady = app.generatorQwenSpeechGenerator.isVoiceDesignModelReady()
+                                    message = "Qwen VoiceDesign model downloaded and SHA-256 verified on this phone."
+                                } catch (failure: Exception) {
+                                    message = failure.message ?: "Could not download Qwen VoiceDesign."
+                                } finally {
+                                    loading = false
+                                    qwenProgress = null
+                                }
+                            }
+                        }) { Text(if (qwenVoiceDesignReady) "VoiceDesign ready" else "Download VoiceDesign") }
+                    }
+                    qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    Text(
+                        "Model files stay in private phone storage. The first download is large; interrupted downloads resume and each file is checksum-verified. VoiceDesign needs roughly 4.5 GB of free RAM while loading; close background apps if it reports low memory.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("GitHub connection", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (tokenSaved) "A GitHub token is encrypted on this device." else "Create a fine-grained token for this repository with Actions: read/write and Contents: read/write permissions.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("GitHub token") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = token.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    runCatching { app.generatorGitHubTokenVault.save(token.trim()) }
+                                        .onSuccess { token = ""; tokenSaved = true; message = "GitHub token saved encrypted on this device." }
+                                        .onFailure { message = it.message ?: "Could not save the token." }
+                                }
+                            },
+                        ) { Text("Save securely") }
+                        TextButton(
+                            enabled = tokenSaved,
+                            onClick = {
+                                scope.launch {
+                                    app.generatorGitHubTokenVault.clear()
+                                    tokenSaved = false
+                                    runs = emptyList()
+                                    message = "GitHub token cleared from this device."
+                                }
+                            },
+                        ) { Text("Clear token") }
+                    }
+                    TextButton(
+                        enabled = tokenSaved && !loading,
+                        onClick = {
+                            loading = true
+                            scope.launch {
+                                try {
+                                    runs = app.generatorGitHubActions.recentRuns(10)
+                                    projects.forEach { project -> app.generatorJobMonitor.sync(project.id) }
+                                    localJobs = projects.flatMap { project -> app.generatorRepository.getJobs(project.id) }
+                                    message = "GitHub connection and local job checkpoints refreshed."
+                                } catch (failure: Exception) {
+                                    message = failure.message ?: "GitHub connection failed."
+                                } finally { loading = false }
+                            }
+                        },
+                    ) { Text("Check workflow connection") }
+                    if (runs.isNotEmpty()) {
+                        Text("Recent workflow runs", style = MaterialTheme.typography.titleSmall)
+                        runs.take(5).forEach { run ->
+                            Text("${run.name} · ${run.status}${run.conclusion?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Encrypted GitHub job transfer", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "No separate storage account is needed. The phone encrypts job data and audio archives with AES-256-GCM. Small job payloads use a temporary GitHub branch; large M4B audio archives use temporary encrypted GitHub Release assets. GitHub Actions removes the temporary branch, release, and tag after processing.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        if (payloadKeySaved) "An AES-256 payload key is encrypted on this device."
+                        else "Generate a shared AES-256 key. The phone encrypts each job before upload; GitHub Actions decrypts it only after download.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = payloadKey,
+                        onValueChange = { payloadKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Base64 AES-256 key") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = payloadKey.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    runCatching {
+                                        val normalized = app.generatorPayloadKeyVault.normalizeBase64Key(payloadKey.trim())
+                                        app.generatorPayloadKeyVault.save(normalized)
+                                        normalized
+                                    }.onSuccess { normalized ->
+                                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                                .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", normalized))
+                                            payloadKey = ""
+                                            payloadKeySaved = true
+                                            message = "Payload key saved encrypted and copied. Add it to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
+                                        }
+                                        .onFailure { message = it.message ?: "Could not save the payload key." }
+                                }
+                            },
+                        ) { Text("Save key") }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val generated = app.generatorPayloadKeyVault.generateBase64Key()
+                                    try {
+                                        app.generatorPayloadKeyVault.save(generated)
+                                        payloadKey = generated
+                                        payloadKeySaved = true
+                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                            .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", generated))
+                                        message = "Random AES-256 key saved and copied. Add it to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
+                                    } catch (failure: Exception) {
+                                        message = failure.message ?: "Could not create the payload key."
+                                    }
+                                }
+                            },
+                        ) { Text("Generate & copy") }
+                        TextButton(
+                            enabled = payloadKeySaved,
+                            onClick = {
+                                scope.launch {
+                                    app.generatorPayloadKeyVault.clear()
+                                    payloadKeySaved = false
+                                    payloadKey = ""
+                                    message = "Payload encryption key cleared from this device."
+                                }
+                            },
+                        ) { Text("Clear") }
+                    }
+                    Text(
+                        "After generating, add the same copied value to this repository's Settings → Secrets and variables → Actions as GENERATOR_PAYLOAD_KEY_B64.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/personal-access-tokens/new")))
+                    }) { Text("Create GitHub fine-grained token") }
+                    Text(
+                        "For this repository, give the fine-grained token Actions: write and Contents: write. The token stays encrypted in Android Keystore; the AES key is stored separately as the repository secret.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Abyssal-T/ReadAlong/settings/secrets/actions")))
+                    }) { Text("Open repository Actions secrets") }
+                    Text(
+                        "Chapter analysis uses Gemini. Creating an API key in Google AI Studio can be done in your phone browser; free-tier quotas apply. Add the key as GEMINI_API_KEY in the repository Actions secrets.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/api-keys")))
+                    }) { Text("Get Gemini API key") }
+                }
+            }
+
+            Text("Create a project from an imported EPUB", style = MaterialTheme.typography.titleMedium)
+            if (editions.isEmpty()) {
+                Text("No EPUB is attached to a library book yet. Open a book, import its EPUB, then return here.")
+            } else {
+                editions.forEach { edition ->
+                    val book = books.firstOrNull { it.id == edition.bookId }
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(edition.title.ifBlank { book?.title ?: "Imported EPUB" }, style = MaterialTheme.typography.titleSmall)
+                            Text(book?.title ?: "Library book", style = MaterialTheme.typography.bodySmall)
+                            Button(enabled = !loading, onClick = { createProject(edition) }) {
+                                Text("Create or resume project")
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (projects.isNotEmpty()) {
+                Text("On-device projects", style = MaterialTheme.typography.titleMedium)
+                projects.forEach { project ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(project.title, style = MaterialTheme.typography.titleSmall)
+                            Text("Project ${project.id.take(18)}… · ${project.status}", style = MaterialTheme.typography.bodySmall)
+                            castByProject[project.id].orEmpty().forEach { castMember ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "Cast: ${castMember.displayName} · ${castMember.genderPresentation} · ${if (castMember.voiceProfileId == null) "voice pending" else "voice ready"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    val appearances = chaptersByProject[project.id].orEmpty().filter { chapter ->
+                                        runCatching {
+                                            val analysis = chapter.analysisJson?.let(::JSONObject) ?: JSONObject()
+                                            val entities = analysis.optJSONArray("entities") ?: JSONArray()
+                                            val dialogue = analysis.optJSONArray("dialogue") ?: JSONArray()
+                                            val entityMatch = (0 until entities.length()).any { index ->
+                                                entities.optJSONObject(index)?.optString("speaker_id") == castMember.id
+                                            }
+                                            val dialogueMatch = (0 until dialogue.length()).any { index ->
+                                                dialogue.optJSONObject(index)?.optString("resolved_speaker_id") == castMember.id
+                                            }
+                                            entityMatch || dialogueMatch
+                                        }.getOrDefault(false)
+                                    }
+                                    Text(
+                                        "Role: ${castMember.castRole} · ${if (castMember.identityLocked) "identity locked" else "editable identity"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    if (castMember.analysisEvidence.isNotBlank()) {
+                                        Text("Analysis evidence: ${castMember.analysisEvidence}", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            "Speaker/character confidence: ${(castMember.analysisConfidence * 100).toInt()}%",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                    }
+                                    Text(
+                                        if (appearances.isEmpty()) "Chapter appearances: not identified yet"
+                                        else "First appearance: ${appearances.first().title} · Latest: ${appearances.last().title} · ${appearances.size} chapter(s)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    val usedSegments = segmentsByChapter.values.flatten().count { it.speakerId == castMember.id }
+                                    Text("Assigned dialogue/narration segments: $usedSegments", style = MaterialTheme.typography.bodySmall)
+                                    OutlinedTextField(
+                                        value = nameDraftByCast[castMember.id] ?: castMember.displayName,
+                                        onValueChange = { nameDraftByCast = nameDraftByCast + (castMember.id to it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Character name") },
+                                        singleLine = true,
+                                    )
+                                    OutlinedTextField(
+                                        value = aliasesDraftByCast[castMember.id] ?: runCatching {
+                                            val a = JSONArray(castMember.aliasesJson)
+                                            (0 until a.length()).map { a.optString(it) }.joinToString(", ")
+                                        }.getOrDefault(""),
+                                        onValueChange = { aliasesDraftByCast = aliasesDraftByCast + (castMember.id to it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Aliases (comma-separated)") },
+                                    )
+                                    OutlinedTextField(
+                                        value = notesDraftByCast[castMember.id] ?: castMember.notes,
+                                        onValueChange = { notesDraftByCast = notesDraftByCast + (castMember.id to it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Identity / appearance / personality notes") },
+                                        minLines = 2,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(enabled = !loading, onClick = {
+                                            scope.launch {
+                                                try {
+                                                    val aliasText = aliasesDraftByCast[castMember.id] ?: runCatching {
+                                                        val a = JSONArray(castMember.aliasesJson)
+                                                        (0 until a.length()).map { a.optString(it) }.joinToString(", ")
+                                                    }.getOrDefault("")
+                                                    app.generatorRepository.updateCastIdentity(
+                                                        castMember.id, nameDraftByCast[castMember.id] ?: castMember.displayName, aliasText.split(","),
+                                                        notesDraftByCast[castMember.id] ?: castMember.notes,
+                                                        castMember.identityLocked, castMember.castRole,
+                                                    )
+                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                    message = "Saved identity details for ${castMember.displayName}."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not save character details."
+                                                }
+                                            }
+                                        }) { Text("Save character details") }
+                                        TextButton(enabled = !loading, onClick = {
+                                            scope.launch {
+                                                try {
+                                                    val aliasText = aliasesDraftByCast[castMember.id] ?: runCatching {
+                                                        val a = JSONArray(castMember.aliasesJson)
+                                                        (0 until a.length()).map { a.optString(it) }.joinToString(", ")
+                                                    }.getOrDefault("")
+                                                    val nextLock = !castMember.identityLocked
+                                                    app.generatorRepository.updateCastIdentity(
+                                                        castMember.id, nameDraftByCast[castMember.id] ?: castMember.displayName, aliasText.split(","),
+                                                        notesDraftByCast[castMember.id] ?: castMember.notes,
+                                                        nextLock, castMember.castRole,
+                                                    )
+                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                    message = if (nextLock) "Locked ${castMember.displayName}; chapter analysis will preserve this identity." else "Unlocked ${castMember.displayName}."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not change identity lock."
+                                                }
+                                            }
+                                        }) { Text(if (castMember.identityLocked) "Unlock identity" else "Lock identity") }
+                                    }
+                                    val defaultVoicePrompt = when (castMember.genderPresentation) {
+                                        "feminine" -> "A natural adult feminine voice, expressive but restrained, clear diction, warm mid-range tone."
+                                        "masculine" -> "A natural adult masculine voice, expressive but restrained, clear diction, warm mid-range tone."
+                                        "androgynous" -> "A natural androgynous adult voice, expressive but restrained, clear diction, balanced mid-range tone."
+                                        else -> "A natural adult neutral voice, expressive but restrained, clear diction, warm balanced tone."
+                                    }
+                                    OutlinedTextField(
+                                        value = voicePromptByCast[castMember.id] ?: defaultVoicePrompt,
+                                        onValueChange = { value -> voicePromptByCast = voicePromptByCast + (castMember.id to value) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Voice design · ${castMember.displayName}") },
+                                    )
+                                    OutlinedButton(
+                                        enabled = qwenVoiceDesignReady && !loading,
+                                        onClick = {
+                                            loading = true
+                                            qwenProgress = "Designing voice for ${castMember.displayName}…"
+                                            scope.launch {
+                                                try {
+                                                    val prompt = voicePromptByCast[castMember.id] ?: defaultVoicePrompt
+                                                    app.generatorQwenSpeechGenerator.createDesignedVoice(
+                                                        projectId = project.id,
+                                                        castMemberId = castMember.id,
+                                                        designPrompt = prompt,
+                                                        onProgress = { progress ->
+                                                            scope.launch { qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB" }
+                                                        },
+                                                    )
+                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                    qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
+                                                    message = "Created an original synthetic voice and reusable Qwen prompt for ${castMember.displayName}."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not create the character voice."
+                                                } finally {
+                                                    loading = false
+                                                    qwenProgress = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text(if (castMember.voiceProfileId == null) "Create synthetic voice" else "Regenerate synthetic voice") }
+                                }
+                            }
+                            if (castByProject[project.id].orEmpty().none { it.displayName.equals("Narrator", ignoreCase = true) }) {
+                                OutlinedButton(enabled = !loading, onClick = {
+                                    scope.launch {
+                                        try {
+                                            val narrator = app.generatorRepository.ensureProvisionalCastMember(project.id, "Narrator", "Narration voice for the audiobook.")
+                                            app.generatorRepository.updateCastIdentity(
+                                                narrator.id, narrator.displayName, emptyList(),
+                                                narrator.notes, narrator.identityLocked, "narrator",
+                                            )
+                                            castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                            message = "Added a narrator voice slot."
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not add narrator."
+                                        }
+                                    }
+                                }) { Text("Add narrator") }
+                            }
+                            OutlinedTextField(
+                                value = newCharacterNameByProject[project.id] ?: "",
+                                onValueChange = { newCharacterNameByProject = newCharacterNameByProject + (project.id to it) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Add a character to this book") },
+                                singleLine = true,
+                            )
+                            OutlinedButton(
+                                enabled = !loading && !newCharacterNameByProject[project.id].isNullOrBlank(),
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            val character = app.generatorRepository.createConfirmedCastMember(
+                                                project.id, newCharacterNameByProject[project.id].orEmpty(),
+                                            )
+                                            castByProject = castByProject + (
+                                                project.id to app.generatorRepository.getCastMembers(project.id)
+                                            )
+                                            newCharacterNameByProject = newCharacterNameByProject + (project.id to "")
+                                            message = "Added or confirmed ${character.displayName} in this book's character list."
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not add this character."
+                                        }
+                                    }
+                                },
+                            ) { Text("Add character") }
+                            val unresolvedDialogue = chaptersByProject[project.id].orEmpty().flatMap { chapter ->
+                                val entries = runCatching {
+                                    chapter.analysisJson?.let {
+                                        val analysis = JSONObject(it)
+                                        if (analysis.optBoolean("complete")) analysis.optJSONArray("dialogue") else null
+                                    } ?: JSONArray()
+                                }.getOrDefault(JSONArray())
+                                (0 until entries.length()).mapNotNull { index ->
+                                    val entry = entries.optJSONObject(index) ?: return@mapNotNull null
+                                    val confidence = entry.optDouble("confidence", 0.0)
+                                    val resolvedId = entry.optString("resolved_speaker_id")
+                                    val resolvedMember = castByProject[project.id].orEmpty()
+                                        .firstOrNull { it.id == resolvedId }
+                                    val needsReview = resolvedId.isBlank() || resolvedMember == null ||
+                                        resolvedMember.castRole == "narrator" ||
+                                        (confidence < 0.75 && !entry.optBoolean("manual_reviewed"))
+                                    if (needsReview && entry.optString("quote").isNotBlank()) {
+                                        Triple(chapter, index, entry)
+                                    } else null
+                                }
+                            }
+                            if (unresolvedDialogue.isNotEmpty()) {
+                                Text(
+                                    "Speaker review · ${unresolvedDialogue.size} dialogue passage(s) need a character",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    "Review these before planning speech. Unreviewed dialogue is not automatically assigned to a character.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                unresolvedDialogue.take(30).forEach { (chapter, dialogueIndex, entry) ->
+                                    val reviewKey = "${chapter.id}:$dialogueIndex"
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            "${chapter.title} · ${entry.optString("speaker_name").ifBlank { "Unattributed speaker" }}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        Text("“${entry.optString("quote").take(500)}”", style = MaterialTheme.typography.bodySmall)
+                                        Box {
+                                            OutlinedButton(
+                                                enabled = !loading && castByProject[project.id].orEmpty().any { it.castRole != "narrator" },
+                                                onClick = { speakerReviewMenuKey = reviewKey },
+                                            ) { Text("Assign character") }
+                                            DropdownMenu(
+                                                expanded = speakerReviewMenuKey == reviewKey,
+                                                onDismissRequest = { speakerReviewMenuKey = null },
+                                            ) {
+                                                castByProject[project.id].orEmpty()
+                                                    .filter { it.castRole != "narrator" }
+                                                    .forEach { member ->
+                                                        DropdownMenuItem(
+                                                            text = { Text(member.displayName) },
+                                                            onClick = {
+                                                                speakerReviewMenuKey = null
+                                                                scope.launch {
+                                                                    try {
+                                                                        app.generatorRepository.reviewDialogueSpeaker(
+                                                                            project.id, chapter.id, dialogueIndex, member.id,
+                                                                        )
+                                                                        chaptersByProject = chaptersByProject + (
+                                                                            project.id to app.generatorRepository.getChapters(project.id)
+                                                                        )
+                                                                        castByProject = castByProject + (
+                                                                            project.id to app.generatorRepository.getCastMembers(project.id)
+                                                                        )
+                                                                        message = "Assigned this dialogue to ${member.displayName}. Re-plan the chapter before generating speech."
+                                                                    } catch (failure: Exception) {
+                                                                        message = failure.message ?: "Could not save speaker review."
+                                                                    }
+                                                                }
+                                                            },
+                                                        )
+                                                    }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            val analyzedChapters = chaptersByProject[project.id].orEmpty().filter { chapter ->
+                                runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
+                            }
+                            val allPlannedSegments = segmentsByChapter.values.flatten().filter { segment ->
+                                analyzedChapters.any { it.id == segment.chapterId }
+                            }
+                            val projectAudioSegments = allPlannedSegments.filter { it.audioPath != null && it.audioSha256 != null }
+                            val projectUnalignedSegments = projectAudioSegments.filter { it.alignmentJson == null }
+                            val projectChapters = chaptersByProject[project.id].orEmpty()
+                            val projectChapterIds = projectChapters.map { it.id }.toSet()
+                            val allProjectSegments = segmentsByChapter.filterKeys { it in projectChapterIds }.values.flatten()
+                            val everyChapterHasSegments = projectChapters.isNotEmpty() &&
+                                projectChapters.all { chapter -> allProjectSegments.any { it.chapterId == chapter.id } }
+                            val exportReady = everyChapterHasSegments && allProjectSegments.isNotEmpty() &&
+                                allProjectSegments.all { it.audioPath != null && it.audioSha256 != null }
+                            Text(
+                                "${analyzedChapters.size} chapters analyzed · ${allPlannedSegments.size} segments planned · ${projectAudioSegments.size} audio segments saved",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                "Create a synthetic voice for the narrator and each character first. If you create or change a voice after planning, plan again before generating.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    enabled = analyzedChapters.isNotEmpty() && !loading,
+                                    onClick = {
+                                        loading = true
+                                        qwenProgress = "Planning all analyzed chapters…"
+                                        scope.launch {
+                                            try {
+                                                val results = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
+                                                    app.generatorRepository, app.generatorChapterReader
+                                                ).planProject(project.id)
+                                                val refreshed = analyzedChapters.associate { chapter ->
+                                                    chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id)
+                                                }
+                                                segmentsByChapter = segmentsByChapter + refreshed
+                                                message = "Planned ${results.sumOf { it.createdOrReusedSegments }} segments across ${results.size} analyzed chapters."
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not plan project speech."
+                                            } finally {
+                                                loading = false
+                                                qwenProgress = null
+                                            }
+                                        }
+                                    },
+                                ) { Text("Plan analyzed chapters") }
+                                Button(
+                                    enabled = qwenSpeechReady && allPlannedSegments.isNotEmpty() && !loading,
+                                    onClick = {
+                                        loading = true
+                                        qwenProgress = "Generating all audiobook speech…"
+                                        scope.launch {
+                                            try {
+                                                val count = app.generatorQwenSpeechGenerator.generateProjectSegments(project.id) { done, total, segmentId ->
+                                                    scope.launch { qwenProgress = "Generated segment $done of $total · ${segmentId.take(16)}" }
+                                                }
+                                                val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
+                                                segmentsByChapter = segmentsByChapter + refreshed
+                                                message = "Generated or verified $count speech segments across the analyzed chapters."
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not generate project speech."
+                                            } finally {
+                                                loading = false
+                                                qwenProgress = null
+                                            }
+                                        }
+                                    },
+                                ) { Text("Generate all speech") }
+                            }
+                            OutlinedButton(
+                                enabled = projectUnalignedSegments.isNotEmpty() && !loading,
+                                onClick = {
+                                    loading = true
+                                    qwenProgress = "Aligning all real word timestamps…"
+                                    scope.launch {
+                                        var aligned = 0
+                                        var failed = 0
+                                        try {
+                                            projectUnalignedSegments.forEachIndexed { index, segment ->
+                                                try {
+                                                    val audio = app.generatorAudioStore.resolve(segment.audioPath!!)
+                                                    app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audio))
+                                                    aligned++
+                                                } catch (failure: Exception) {
+                                                    failed++
+                                                }
+                                                qwenProgress = "Aligned $aligned of ${index + 1} · ${projectUnalignedSegments.size} pending"
+                                            }
+                                            val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
+                                            segmentsByChapter = segmentsByChapter + refreshed
+                                            message = "Saved word-level timing for $aligned segments. ${if (failed > 0) "$failed segments need retry." else ""}"
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not align project speech."
+                                        } finally {
+                                            loading = false
+                                            qwenProgress = null
+                                        }
+                                    }
+                                },
+                            ) { Text("Align all word timings") }
+                            OutlinedButton(
+                                enabled = exportReady && tokenSaved && payloadKeySaved && !loading,
+                                onClick = {
+                                    loading = true
+                                    qwenProgress = "Verifying phone audio and building encrypted M4B input…"
+                                    scope.launch {
+                                        try {
+                                            val job = app.generatorM4BExportCoordinator.submitExport(project.id) { progress ->
+                                                scope.launch { qwenProgress = progress }
+                                            }
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            message = "Submitted full-book M4B assembly. GitHub will return the finished audiobook as a temporary artifact."
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not submit the M4B export."
+                                        } finally {
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            loading = false
+                                            qwenProgress = null
+                                        }
+                                    }
+                                },
+                            ) { Text("Build full-book M4B") }
+                            exportsByProject[project.id].orEmpty().forEach { export ->
+                                Text(
+                                    "Saved M4B · ${export.chapterCount} chapters · ${export.bytes / (1024L * 1024L)} MB",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        enabled = !loading,
+                                        onClick = {
+                                            pendingExport = export
+                                            saveM4bLauncher.launch("${project.title}.m4b")
+                                        },
+                                    ) { Text("Save to Downloads") }
+                                    TextButton(
+                                        enabled = !loading,
+                                        onClick = {
+                                            scope.launch {
+                                                try {
+                                                    app.generatorM4BExportStore.deleteExport(export.id)
+                                                    exportsByProject = exportsByProject + (project.id to app.generatorRepository.getExports(project.id))
+                                                    message = "Deleted the phone-local M4B export."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not delete M4B export."
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Delete") }
+                                }
+                            }
+                            qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            chaptersByProject[project.id].orEmpty().take(1).forEach { chapter ->
+                                val chapterKey = chapter.id
+                                val chapterComplete = runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
+                                val plannedSegments = segmentsByChapter[chapterKey].orEmpty()
+                                Text("First chapter: ${chapter.title} · ${if (chapterComplete) "analysis complete" else "analysis pending"} · ${plannedSegments.size} speech segments", style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        enabled = chapterComplete && !loading,
+                                        onClick = {
+                                            loading = true
+                                            scope.launch {
+                                                try {
+                                                    val result = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
+                                                        app.generatorRepository, app.generatorChapterReader
+                                                    ).planChapter(project.id, chapter.id)
+                                                    segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                    message = "Planned ${result.createdOrReusedSegments} segments: ${result.narratorSegments} narrator, ${result.dialogueSegments} character dialogue, and ${result.unresolvedDialogueQuotes} unassigned dialogue passages to review."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not plan chapter speech."
+                                                } finally { loading = false }
+                                            }
+                                        },
+                                    ) { Text("Plan segments") }
+                                    Button(
+                                        enabled = qwenSpeechReady && plannedSegments.isNotEmpty() && !loading,
+                                        onClick = {
+                                            loading = true
+                                            qwenProgress = "Generating chapter speech…"
+                                            scope.launch {
+                                                try {
+                                                    val count = app.generatorQwenSpeechGenerator.generateChapterSegments(project.id, chapter.id) { done, total, segmentId ->
+                                                        scope.launch { qwenProgress = "Generated segment $done of $total · ${segmentId.take(16)}" }
+                                                    }
+                                                    segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                    message = "Generated or verified $count chapter speech segments on this phone."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not generate chapter speech."
+                                                } finally {
+                                                    loading = false
+                                                    qwenProgress = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Generate speech") }
+                                }
+                                val audioReadySegments = plannedSegments.filter { it.audioPath != null && it.audioSha256 != null }
+                                val unalignedSegments = audioReadySegments.filter { it.alignmentJson == null }
+                                OutlinedButton(
+                                    enabled = audioReadySegments.isNotEmpty() && unalignedSegments.isNotEmpty() && !loading,
+                                    onClick = {
+                                        loading = true
+                                        qwenProgress = "Aligning real word timestamps…"
+                                        scope.launch {
+                                            var aligned = 0
+                                            var failed = 0
+                                            try {
+                                                unalignedSegments.forEachIndexed { index, segment ->
+                                                    try {
+                                                        val audio = app.generatorAudioStore.resolve(segment.audioPath!!)
+                                                        val durationMs = wavDurationMs(audio)
+                                                        app.generatorSegmentAligner.alignAndSave(segment.id, durationMs)
+                                                        aligned++
+                                                    } catch (failure: Exception) {
+                                                        failed++
+                                                    }
+                                                    qwenProgress = "Aligned $aligned of ${index + 1} · ${unalignedSegments.size} pending"
+                                                }
+                                                segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                message = "Saved real word-level timestamps for $aligned segments. ${if (failed > 0) "$failed segments need an alignment retry." else ""}"
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not align generated speech."
+                                            } finally {
+                                                loading = false
+                                                qwenProgress = null
+                                            }
+                                        }
+                                    },
+                                ) { Text("Align word timings") }
+                            }
+                            Button(
+                                enabled = tokenSaved && payloadKeySaved && !loading,
+                                onClick = {
+                                    loading = true
+                                    scope.launch {
+                                        try {
+                                            val now = System.currentTimeMillis()
+                                            val job = com.example.readalong.data.generator.GeneratorJobEntity(
+                                                id = "validate-${UUID.randomUUID()}",
+                                                projectId = project.id,
+                                                segmentId = null,
+                                                operation = "validate-project",
+                                                idempotencyKey = "validate-${project.id}-${UUID.randomUUID()}",
+                                                createdAt = now,
+                                                updatedAt = now,
+                                            )
+                                            val payload = JSONObject()
+                                                .put("schema_version", 1)
+                                                .put("project_id", project.id)
+                                                .put("job_id", job.id)
+                                                .put("operation", job.operation)
+                                                .toString()
+                                            val submitted = app.generatorJobSubmission.submit(job, payload)
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            message = if (submitted.alreadySubmitted) {
+                                                "This validation job was already submitted."
+                                            } else {
+                                                "Encrypted validation job uploaded and dispatched to GitHub Actions."
+                                            }
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not submit the validation job."
+                                        } finally { loading = false }
+                                    }
+                                },
+                            ) { Text("Test encrypted GitHub job") }
+                            Button(
+                                enabled = tokenSaved && payloadKeySaved && !loading,
+                                onClick = {
+                                    loading = true
+                                    scope.launch {
+                                        try {
+                                            val chapter = app.generatorRepository.getChapters(project.id).firstOrNull { candidate ->
+                                                candidate.analysisJson?.let { !JSONObject(it).optBoolean("complete") } ?: true
+                                            } ?: error("All indexed chapters have completed analysis.")
+                                            val currentChapter = app.generatorRepository.getChapter(chapter.id) ?: chapter
+                                            val previousAnalysis = currentChapter.analysisJson?.let { JSONObject(it) }
+                                            require(previousAnalysis?.optBoolean("complete") != true) {
+                                                "This chapter has already been fully analyzed."
+                                            }
+                                            val blockOffset = previousAnalysis?.optInt("next_block_offset") ?: 0
+                                            val charOffset = previousAnalysis?.optInt("next_char_offset") ?: 0
+                                            val chunkIndex = (previousAnalysis?.optInt("last_chunk_index", -1) ?: -1) + 1
+                                            val textChunk = app.generatorChapterReader.readTextChunk(
+                                                projectId = project.id,
+                                                chapterId = chapter.id,
+                                                blockOffset = blockOffset,
+                                                charOffset = charOffset,
+                                                maxChars = 60_000,
+                                            )
+                                            require(textChunk.text.isNotBlank()) { "The selected chapter chunk contains no readable text." }
+                                            val knownCast = JSONArray().apply {
+                                                app.generatorRepository.getCastMembers(project.id).forEach { member ->
+                                                    put(JSONObject()
+                                                        .put("speaker_id", member.id)
+                                                        .put("canonical_name", member.displayName)
+                                                        .put("identity_kind", member.identityKind)
+                                                        .put("gender_presentation", member.genderPresentation)
+                                                        .put("notes", member.notes)
+                                                        .put("voice_profile_id", member.voiceProfileId))
+                                                }
+                                            }
+                                            val now = System.currentTimeMillis()
+                                            val job = com.example.readalong.data.generator.GeneratorJobEntity(
+                                                id = "analysis-${UUID.randomUUID()}",
+                                                projectId = project.id,
+                                                segmentId = null,
+                                                operation = "analyze-chapter",
+                                                idempotencyKey = "analysis-${project.id}-${UUID.randomUUID()}",
+                                                createdAt = now,
+                                                updatedAt = now,
+                                            )
+                                            val payload = JSONObject()
+                                                .put("schema_version", 1)
+                                                .put("project_id", project.id)
+                                                .put("job_id", job.id)
+                                                .put("operation", job.operation)
+                                                .put("chapter", JSONObject()
+                                                    .put("chapter_id", chapter.id)
+                                                    .put("title", chapter.title)
+                                                    .put("text", textChunk.text)
+                                                    .put("known_cast", knownCast))
+                                                .put("chunk", JSONObject()
+                                                    .put("chunk_index", chunkIndex)
+                                                    .put("block_offset", blockOffset)
+                                                    .put("char_offset", charOffset)
+                                                    .put("next_block_offset", textChunk.nextBlockOffset)
+                                                    .put("next_char_offset", textChunk.nextCharOffset)
+                                                    .put("end_reached", textChunk.endReached))
+                                                .toString()
+                                            app.generatorJobSubmission.submit(job, payload)
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            message = "Submitted chapter chunk ${chunkIndex + 1} (${textChunk.text.length} characters) of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
+                                        } catch (failure: Exception) {
+                                            message = failure.message ?: "Could not submit chapter analysis."
+                                        } finally { loading = false }
+                                    }
+                                },
+                            ) { Text("Analyze / continue next chapter") }
+                        }
+                    }
+                }
+            }
+            if (localJobs.isNotEmpty()) {
+                Text("On-device job checkpoints", style = MaterialTheme.typography.titleMedium)
+                localJobs.sortedByDescending { it.updatedAt }.forEach { job ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(job.operation, style = MaterialTheme.typography.titleSmall)
+                            Text("${job.id.take(22)}… · ${job.status}", style = MaterialTheme.typography.bodySmall)
+                            if (job.operation == "assemble-m4b" && job.status == "succeeded") {
+                                Button(
+                                    enabled = !loading,
+                                    onClick = {
+                                        loading = true
+                                        scope.launch {
+                                            try {
+                                                val saved = app.generatorJobMonitor.downloadM4BExport(
+                                                    job.id,
+                                                    File(context.cacheDir, job.id + ".artifact.zip"),
+                                                    app.generatorM4BExportStore,
+                                                )
+                                                exportsByProject = exportsByProject + (job.projectId to app.generatorRepository.getExports(job.projectId))
+                                                localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                                message = "Saved verified M4B to phone storage: " + saved.chapterCount + " chapters, " + (saved.bytes / (1024L * 1024L)) + " MB."
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not save the M4B artifact."
+                                            } finally {
+                                                loading = false
+                                            }
+                                        }
+                                    },
+                                ) { Text("Save M4B to phone") }
+                            }
+                            if (job.operation == "analyze-chapter" && job.status == "succeeded") {
+                                Button(
+                                    enabled = !loading,
+                                    onClick = {
+                                        loading = true
+                                        scope.launch {
+                                            try {
+                                                val result = app.generatorJobMonitor.downloadChapterAnalysis(job.id)
+                                                message = "Saved chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
+                                                localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                                castByProject = castByProject + (job.projectId to app.generatorRepository.getCastMembers(job.projectId))
+                                                chaptersByProject = chaptersByProject + (job.projectId to app.generatorRepository.getChapters(job.projectId))
+                                            } catch (failure: Exception) {
+                                                message = failure.message ?: "Could not download chapter analysis."
+                                            } finally {
+                                                loading = false
+                                            }
+                                        }
+                                    },
+                                ) { Text("Save analysis to phone") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (loading) CircularProgressIndicator()
+            message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
+            Text(
+                "Qwen voice design, speech generation, segment planning, and real word-timing alignment run on-device. Full-book M4B assembly runs on GitHub Actions using encrypted temporary release assets; the finished file is saved locally and can be copied to Downloads. Gemini chapter analysis needs the GEMINI_API_KEY repository secret. The legacy EPUB importer still has its 128 MiB archive and 48 MiB extracted-text limits.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+
+private fun wavDurationMs(file: File): Long {
+    require(file.isFile && file.length() >= 44L) { "Generated WAV file is missing or truncated." }
+    val header = ByteArray(44)
+    file.inputStream().use { input ->
+        var offset = 0
+        while (offset < header.size) {
+            val count = input.read(header, offset, header.size - offset)
+            if (count < 0) error("Generated WAV header is incomplete.")
+            offset += count
+        }
+    }
+    val buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+    require(String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+        String(header, 8, 4, Charsets.US_ASCII) == "WAVE" &&
+        String(header, 36, 4, Charsets.US_ASCII) == "data"
+    ) { "Generated audio is not a supported PCM WAV." }
+    val sampleRate = buffer.getInt(24)
+    val channels = buffer.getShort(22).toInt()
+    val bitsPerSample = buffer.getShort(34).toInt()
+    val dataBytes = buffer.getInt(40).toLong() and 0xffffffffL
+    require(sampleRate > 0 && channels == 1 && bitsPerSample == 16 && dataBytes > 0L) {
+        "Generated WAV format is not supported for word alignment."
+    }
+    return dataBytes * 1_000L / (sampleRate.toLong() * channels * bitsPerSample / 8L)
+}

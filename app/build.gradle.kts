@@ -40,7 +40,23 @@ android {
         }
     }
 
+    // Optional stable CI signing identity. The keystore is supplied only by GitHub Actions secrets.
+    val ciSigningStoreFile = providers.gradleProperty("readalongSigningStoreFile")
+    if (ciSigningStoreFile.isPresent) {
+        signingConfigs {
+            create("ci") {
+                storeFile = file(ciSigningStoreFile.get())
+                storePassword = providers.gradleProperty("readalongSigningStorePassword").get()
+                keyAlias = providers.gradleProperty("readalongSigningKeyAlias").get()
+                keyPassword = providers.gradleProperty("readalongSigningKeyPassword").get()
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (ciSigningStoreFile.isPresent) signingConfig = signingConfigs.getByName("ci")
+        }
         release {
             optimization {
                 enable = true

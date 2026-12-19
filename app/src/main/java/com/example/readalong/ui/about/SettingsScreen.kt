@@ -28,7 +28,7 @@ import com.example.readalong.R
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () -> Unit, onAbout: () -> Unit, onLink: () -> Unit = {}) {
+fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () -> Unit, onAbout: () -> Unit, onLink: () -> Unit = {}, onGenerator: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val preferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
     val reader by app.readerPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.ReaderPreferences())
@@ -156,7 +156,10 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
             }
         }
         SettingsSection("Devices") {
-            SettingsGroup { SettingsRow("Link a computer", onClick = onLink) }
+            SettingsGroup {
+                SettingsRow("Link a computer", onClick = onLink)
+                SettingsRow("Full-cast audiobook generator", summary = "Create a narrated audiobook from an EPUB", onClick = onGenerator)
+            }
         }
         SettingsSection("About") {
             SettingsGroup {
