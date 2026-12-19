@@ -89,6 +89,10 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                 for (index in 0 until discrepancies.length()) {
                     discrepancies.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let(compared::add)
                 }
+                val unverifiable = comparison?.optJSONArray("unverifiable_chunks") ?: JSONArray()
+                for (index in 0 until unverifiable.length()) {
+                    unverifiable.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let(compared::add)
+                }
                 val candidates = (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }
                     .filter { record -> (record.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1) !in compared }
                 pendingTotal += candidates.size
@@ -108,8 +112,14 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                         excerpt.nextCharOffset != chunk.optInt("next_char_offset")
                     ) {
                         skipped++
-                        lastMessage = "A cloud chunk is larger than the local model's safe context and was left pending."
-                        DebugLog.record(app, "local-analysis-skip", "Skipped oversized cloud chunk; chapter=${chapter.id}; chunk=${index}")
+                        lastMessage = "A cloud chunk is larger than the local model's safe context. It was marked unverifiable to avoid repeating the same failed check."
+                        app.generatorRepository.markChunkUnverifiable(
+                            projectId,
+                            chapter.id,
+                            index,
+                            "Stored cloud chunk exceeds the local model's $LOCAL_CHUNK_LIMIT-character context limit.",
+                        )
+                        DebugLog.record(app, "local-analysis-skip", "Marked oversized cloud chunk unverifiable; chapter=${chapter.id}; chunk=${index}")
                         continue
                     }
                     require(excerpt.text.isNotBlank()) { "The stored cloud chunk has no matching local source text." }
