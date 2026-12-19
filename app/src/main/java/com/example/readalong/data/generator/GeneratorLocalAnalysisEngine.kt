@@ -36,7 +36,7 @@ class GeneratorLocalAnalysisEngine(
     suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             NativeLlamaRuntime.ensureLoaded()
-            modelStore.status().verified
+            modelStore.status().verified && modelStore.memoryStatus().ready
         }.getOrDefault(false)
     }
 
