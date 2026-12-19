@@ -33,6 +33,7 @@ class GeneratorJobSyncWorker(
             return Result.retry()
         }
         var retryNeeded = false
+        var localVerificationBudget = 2
         try {
             val projects = app.generatorRepository.observeProjects().first()
             for (project in projects) {
@@ -77,8 +78,9 @@ class GeneratorJobSyncWorker(
                         }
                     }
                 }
-                try {
-                    val verification = app.generatorLocalAnalysisVerifier.verifyPending(project.id, maxChunks = 2)
+                if (localVerificationBudget > 0) try {
+                    val verification = app.generatorLocalAnalysisVerifier.verifyPending(project.id, maxChunks = localVerificationBudget)
+                    localVerificationBudget -= verification.verifiedChunks
                     if (verification.verifiedChunks > 0) {
                         DebugLog.record(app, "generator-background-local-verification", verification.message)
                     }
