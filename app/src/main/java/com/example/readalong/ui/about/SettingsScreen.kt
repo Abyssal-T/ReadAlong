@@ -296,7 +296,9 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
     pendingFullRestore?.let { summary ->
         AlertDialog(
             onDismissRequest = {
-                com.example.readalong.data.backup.FullBackupRestoreManager.cancelPreparedRestore(context)
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.readalong.data.backup.FullBackupRestoreManager.cancelPreparedRestore(context)
+                }
                 pendingFullRestore = null
             },
             title = { Text("Restore full backup?") },
@@ -324,7 +326,9 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
             },
             dismissButton = {
                 TextButton(onClick = {
-                    com.example.readalong.data.backup.FullBackupRestoreManager.cancelPreparedRestore(context)
+                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        com.example.readalong.data.backup.FullBackupRestoreManager.cancelPreparedRestore(context)
+                    }
                     pendingFullRestore = null
                 }) { Text("Cancel") }
             },
