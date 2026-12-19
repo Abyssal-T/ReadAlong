@@ -23,8 +23,20 @@ object GeneratorAnalysisReconciler {
         }
 
         val discrepancies = JSONArray()
-        compareEntities(cloud.optJSONArray("entities"), local.optJSONArray("entities"), discrepancies)
-        compareDialogue(cloud.optJSONArray("dialogue"), local.optJSONArray("dialogue"), discrepancies)
+        val cloudEntities = cloud.optJSONArray("entities")
+        val localEntities = local.optJSONArray("entities")
+        val cloudDialogue = cloud.optJSONArray("dialogue")
+        val localDialogue = local.optJSONArray("dialogue")
+        duplicateKeys(cloudEntities) { normalize(it.optString("canonical_name").ifBlank { it.optString("name") }) }
+            .forEach { (key, count) -> discrepancies.put(discrepancy("duplicate_entity_cloud", key, count.toString(), "")) }
+        duplicateKeys(localEntities) { normalize(it.optString("canonical_name").ifBlank { it.optString("name") }) }
+            .forEach { (key, count) -> discrepancies.put(discrepancy("duplicate_entity_local", key, "", count.toString())) }
+        duplicateKeys(cloudDialogue) { normalize(it.optString("quote")) }
+            .forEach { (key, count) -> discrepancies.put(discrepancy("duplicate_dialogue_cloud", key, count.toString(), "")) }
+        duplicateKeys(localDialogue) { normalize(it.optString("quote")) }
+            .forEach { (key, count) -> discrepancies.put(discrepancy("duplicate_dialogue_local", key, "", count.toString())) }
+        compareEntities(cloudEntities, localEntities, discrepancies)
+        compareDialogue(cloudDialogue, localDialogue, discrepancies)
 
         return JSONObject()
             .put("schema_version", 1)
@@ -58,6 +70,11 @@ object GeneratorAnalysisReconciler {
                     if (cloudAliases != localAliases) {
                         out.put(discrepancy("alias_conflict", key, cloudAliases.sorted().joinToString(", "), localAliases.sorted().joinToString(", ")))
                     }
+                    if (c.has("confidence") && l.has("confidence") &&
+                        kotlin.math.abs(c.optDouble("confidence") - l.optDouble("confidence")) >= 0.30
+                    ) {
+                        out.put(discrepancy("entity_confidence_conflict", key, c.optDouble("confidence").toString(), l.optDouble("confidence").toString()))
+                    }
                 }
             }
         }
@@ -78,9 +95,25 @@ object GeneratorAnalysisReconciler {
                     if (cloudSpeaker != localSpeaker) {
                         out.put(discrepancy("speaker_conflict", quoteKey, c.optString("speaker_name"), l.optString("speaker_name")))
                     }
+                    if (c.has("confidence") && l.has("confidence") &&
+                        kotlin.math.abs(c.optDouble("confidence") - l.optDouble("confidence")) >= 0.30
+                    ) {
+                        out.put(discrepancy("dialogue_confidence_conflict", quoteKey, c.optDouble("confidence").toString(), l.optDouble("confidence").toString()))
+                    }
                 }
             }
         }
+    }
+
+    private fun duplicateKeys(array: JSONArray?, keyOf: (JSONObject) -> String): Map<String, Int> {
+        if (array == null) return emptyMap()
+        val counts = mutableMapOf<String, Int>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val key = keyOf(item)
+            if (key.isNotBlank()) counts[key] = (counts[key] ?: 0) + 1
+        }
+        return counts.filterValues { it > 1 }
     }
 
     private fun entityIndex(array: JSONArray?): Map<String, JSONObject> = buildMap {
