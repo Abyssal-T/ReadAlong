@@ -98,7 +98,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val dialogueArray = incoming.optJSONArray("dialogue") ?: JSONArray()
         for (index in 0 until dialogueArray.length()) {
             val dialogue = dialogueArray.optJSONObject(index) ?: continue
-            val matchedId = dialogue.optString("matched_speaker_id")
+            val matchedId = dialogue.optString("resolved_speaker_id")
+                .ifBlank { dialogue.optString("matched_speaker_id") }
             val matchedMember = matchedId.takeIf { it.isNotBlank() }?.let { dao.castMember(it) }
             val confidence = dialogue.optDouble("confidence", 0.0)
             val manuallyReviewed = dialogue.optBoolean("manual_reviewed")
