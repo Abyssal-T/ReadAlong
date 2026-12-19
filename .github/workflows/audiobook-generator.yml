@@ -333,9 +333,9 @@ jobs:
             adb install -r -g ci-apks/app.apk
             adb install -r -g ci-apks/test.apk
             adb shell am instrument -w -r -e class "com.example.readalong.data.generator.GeneratorPersistenceTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee generator-instrumentation.txt
-            ! grep -q "FAILURES!!!\\|INSTRUMENTATION_FAILED\\|Process crashed" generator-instrumentation.txt
+            ! grep -Eq "FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed" generator-instrumentation.txt
             adb shell am instrument -w -r -e class "com.example.readalong.data.ImportedEpubTest" com.example.readalong.test/androidx.test.runner.AndroidJUnitRunner | tee epub-instrumentation.txt
-            ! grep -q "FAILURES!!!\\|INSTRUMENTATION_FAILED\\|Process crashed" epub-instrumentation.txt
+            ! grep -Eq "FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed" epub-instrumentation.txt
 
       - name: Preserve emulator test logs
         if: always()
