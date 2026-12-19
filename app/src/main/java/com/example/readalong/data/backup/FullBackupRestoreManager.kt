@@ -744,6 +744,7 @@ object FullBackupRestoreManager {
         val escaped = destination.absolutePath.replace("'", "''")
         database.execSQL("VACUUM INTO '$escaped'")
         require(destination.isFile && destination.length() > 0) { "Could not create a consistent SQLite backup snapshot." }
+        syncFile(destination)
     }
 
     private fun collectFiles(root: File, current: File, output: MutableList<Pair<String, File>>) {
