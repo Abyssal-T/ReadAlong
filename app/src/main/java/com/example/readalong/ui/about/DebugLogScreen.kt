@@ -91,7 +91,8 @@ internal fun DebugLogScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 readOnly = true,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
                 label = { Text(tr("Log contents")) },
-                maxLines = 24,\n                supportingText = { Text(tr("${logText.length} characters · newest events at the bottom")) }
+                maxLines = 24,
+                supportingText = { Text(tr("${logText.length} characters · newest events at the bottom")) }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { refresh(); status = "Log refreshed." }) { Text(tr("Refresh")) }
