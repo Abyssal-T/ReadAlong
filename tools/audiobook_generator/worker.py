@@ -179,7 +179,7 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
                 if segment_id in segment_ids:
                     raise JobContractError("M4B export contains duplicate segment identities")
                 segment_ids.add(segment_id)
-                segment_manifest.append({"id": segment_id, "sha256": expected_sha})
+                segment_manifest.append({"id": segment_id, "sha256": expected_sha, "chapter_id": str(item["chapter_id"])})
             segments.append({
                 "path": str(path),
                 "sha256": expected_sha,
