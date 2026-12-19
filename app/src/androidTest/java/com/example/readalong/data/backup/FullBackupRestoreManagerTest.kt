@@ -111,6 +111,7 @@ class FullBackupRestoreManagerTest {
         entries += "databases/audiobook-generator.db-wal" to walFile.readBytes()
         val shmFile = File(generatorDbFile.absolutePath + "-shm")
         if (shmFile.isFile) entries += "databases/audiobook-generator.db-shm" to shmFile.readBytes()
+        entries += "databases/androidx.work.workdb" to byteArrayOf(9, 8, 7)
 
         val legacyArchive = File(app.cacheDir, "legacy-backup-${System.nanoTime()}.tar.gz")
         FileOutputStream(legacyArchive).use { file ->
@@ -133,6 +134,7 @@ class FullBackupRestoreManagerTest {
             assertTrue(File(staged, "databases/readalong.db").isFile)
             assertTrue(File(staged, "databases/audiobook-generator.db").isFile)
             assertTrue(!File(staged, "databases/audiobook-generator.db-wal").exists())
+            assertTrue(!File(staged, "databases/androidx.work.workdb").exists())
             val restoredGeneratorDb = SQLiteDatabase.openDatabase(
                 File(staged, "databases/audiobook-generator.db").absolutePath,
                 null,
