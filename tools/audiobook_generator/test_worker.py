@@ -101,7 +101,7 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(result["export"]["export_scope"], "CURRENT_PROGRESS")
             self.assertEqual(result["export"]["source_chapter_count"], 2)
             self.assertEqual(result["export"]["segment_count"], 1)
-            self.assertEqual(result["export"]["segment_manifest"], [{"id": "segment-1", "sha256": audio_sha}])
+            self.assertEqual(result["export"]["segment_manifest"], [{"id": "segment-1", "sha256": audio_sha, "chapter_id": "chapter-1"}])
             self.assertEqual(json.loads(result_path.read_text())["job_id"], job_id)
 
     def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
