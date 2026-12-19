@@ -264,17 +264,22 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val analysis = chapter.analysisJson?.let { JSONObject(it) } ?: error("Chapter has no analysis to review.")
         val comparison = analysis.optJSONObject("provider_comparison") ?: JSONObject()
         val entries = comparison.optJSONArray("unverifiable_chunks") ?: JSONArray()
-        val existing = (0 until entries.length()).any { index ->
-            entries.optJSONObject(index)?.optInt("chunk_index", -1) == chunkIndex
+        var existingIndex = -1
+        for (index in 0 until entries.length()) {
+            if (entries.optJSONObject(index)?.optInt("chunk_index", -1) == chunkIndex) {
+                existingIndex = index
+                break
+            }
         }
-        if (!existing) {
-            entries.put(
-                JSONObject()
-                    .put("chunk_index", chunkIndex)
-                    .put("reason", reason.take(500))
-                    .put("app_build", GeneratorLocalAnalysisBuildFingerprint.current())
-                    .put("recorded_at", System.currentTimeMillis()),
-            )
+        val currentBuild = GeneratorLocalAnalysisBuildFingerprint.current()
+        val existingBuild = entries.optJSONObject(existingIndex)?.optString("app_build")
+        if (existingIndex < 0 || existingBuild != currentBuild) {
+            val entry = JSONObject()
+                .put("chunk_index", chunkIndex)
+                .put("reason", reason.take(500))
+                .put("app_build", currentBuild)
+                .put("recorded_at", System.currentTimeMillis())
+            if (existingIndex < 0) entries.put(entry) else entries.put(existingIndex, entry)
         }
         comparison.put("unverifiable_chunks", entries)
         val encoded = analysis.put("provider_comparison", comparison).toString()
