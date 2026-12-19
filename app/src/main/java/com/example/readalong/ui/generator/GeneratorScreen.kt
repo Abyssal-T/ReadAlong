@@ -1061,7 +1061,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 style = MaterialTheme.typography.bodySmall,
                                             )
                                             pendingDiscrepancies.forEach { discrepancy ->
-                                                Text(discrepancy.optString("type").replace('_', ' ') + " · " + discrepancy.optString("key").take(180), style = MaterialTheme.typography.bodyMedium)
+                                                Text("Chunk " + (discrepancy.optInt("chunk_index", -1) + 1) + " · " + discrepancy.optString("type").replace('_', ' ') + " · " + discrepancy.optString("key").take(180), style = MaterialTheme.typography.bodyMedium)
                                                 Text("Cloud: " + discrepancy.optString("cloud_value").ifBlank { "not detected" }, style = MaterialTheme.typography.bodySmall)
                                                 Text("Local: " + discrepancy.optString("local_value").ifBlank { "not detected" }, style = MaterialTheme.typography.bodySmall)
                                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
