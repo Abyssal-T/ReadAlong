@@ -1,5 +1,6 @@
 package com.example.readalongbackup;
 
+import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import java.io.ByteArrayOutputStream;
@@ -8,6 +9,14 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 public final class BackupUserService extends IBackupService.Stub {
+    @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+        if (code == 16777115) {
+            System.exit(0);
+            return true;
+        }
+        return super.onTransact(code, data, reply, flags);
+    }
+
     private static final String TARGET = "com.example.readalong";
     private static final String DATA_DIR = "/data/user/0/" + TARGET;
 
