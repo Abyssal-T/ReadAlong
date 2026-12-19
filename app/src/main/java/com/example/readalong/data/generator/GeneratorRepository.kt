@@ -162,6 +162,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             .put("next_block_offset", latestChunk.optInt("next_block_offset"))
             .put("next_char_offset", latestChunk.optInt("next_char_offset"))
             .put("complete", latestChunk.optBoolean("end_reached"))
+        existing?.optJSONObject("provider_comparison")?.let { merged.put("provider_comparison", it) }
         val encoded = merged.toString()
         require(encoded.toByteArray(Charsets.UTF_8).size <= 8 * 1024 * 1024) { "Merged chapter analysis exceeds the local storage limit." }
         val status = if (latestChunk.optBoolean("end_reached")) "analyzed" else "analysis_partial"
