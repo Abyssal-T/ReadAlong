@@ -20,6 +20,15 @@ interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun appendEvent(value: GeneratorEventEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putExport(value: GeneratorExportEntity)
 
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importProject(value: GeneratorProjectEntity)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importChapters(values: List<GeneratorChapterEntity>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importCast(values: List<GeneratorCastEntity>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importVoiceProfiles(values: List<GeneratorVoiceProfileEntity>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importSegments(values: List<GeneratorSegmentEntity>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importJobs(values: List<GeneratorJobEntity>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importEvents(values: List<GeneratorEventEntity>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importExports(values: List<GeneratorExportEntity>)
+
     @Query("SELECT * FROM generator_projects ORDER BY updatedAt DESC")
     fun observeProjects(): Flow<List<GeneratorProjectEntity>>
 
@@ -44,6 +53,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal")
     suspend fun chapters(projectId: String): List<GeneratorChapterEntity>
 
+    @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal")
+    suspend fun archiveChapters(projectId: String): List<GeneratorChapterEntity>
+
     @Query("SELECT * FROM generator_cast WHERE id = :id LIMIT 1")
     suspend fun castMember(id: String): GeneratorCastEntity?
 
@@ -61,6 +73,12 @@ interface GeneratorDao {
 
     @Query("SELECT * FROM generator_cast WHERE projectId = :projectId ORDER BY createdAt")
     suspend fun castMembers(projectId: String): List<GeneratorCastEntity>
+
+    @Query("SELECT * FROM generator_voice_profiles WHERE projectId = :projectId ORDER BY createdAt")
+    suspend fun voiceProfiles(projectId: String): List<GeneratorVoiceProfileEntity>
+
+    @Query("SELECT * FROM generator_events WHERE projectId = :projectId ORDER BY createdAt")
+    suspend fun events(projectId: String): List<GeneratorEventEntity>
 
     @Query("SELECT * FROM generator_voice_profiles WHERE id = :id LIMIT 1")
     suspend fun voiceProfile(id: String): GeneratorVoiceProfileEntity?
