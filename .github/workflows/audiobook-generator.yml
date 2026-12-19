@@ -252,7 +252,11 @@ jobs:
 
       - name: Install Android build dependencies
         run: |
-          sdkmanager "platforms;android-37" "ndk;28.2.13676358" "cmake;3.22.1"
+          # API 37 is published by SDK Manager as android-37.0. AGP's plain
+          # compileSdk=37 lookup expects android-37, so provide that alias too.
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          test -d "$ANDROID_HOME/platforms/android-37.0"
+          ln -sfn android-37.0 "$ANDROID_HOME/platforms/android-37"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
