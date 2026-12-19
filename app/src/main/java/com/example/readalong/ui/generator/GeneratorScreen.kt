@@ -1379,6 +1379,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                                     chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
                                                     message = "Local Qwen3 analysis saved for chunk ${chunkIndex + 1} of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
                                                 } catch (localFailure: Exception) {
                                                     app.generatorRepository.recordJobResult(localJob.id, "failed", error = localFailure.message ?: "Local analysis failed.")
                                                     if (com.example.readalong.data.generator.GeneratorAnalysisProvider.CLOUD in providerPlan.fallback) {
@@ -1517,6 +1519,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         )
                                                         message = "Saved cloud analysis and ran local verification. ${comparison.optInt("discrepancy_count")} total differences; ${comparison.optInt("unresolved_count")} need review."
                                                         com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify", "Compared cloud and local chapter results; chapter=${result.chapterId}; chunk=${result.chunkIndex}")
+                                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                        throw cancelled
                                                     } catch (verificationFailure: Exception) {
                                                         message = "Cloud analysis was saved. Local verification could not complete: " + (verificationFailure.message ?: "unknown local verification error")
                                                         com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify-error", "Cloud result saved but local verification failed", verificationFailure)
