@@ -566,6 +566,7 @@ object FullBackupRestoreManager {
                 target.parentFile?.mkdirs()
                 File(target.absolutePath + "-wal").delete()
                 File(target.absolutePath + "-shm").delete()
+                File(target.absolutePath + "-journal").delete()
                 target.delete()
                 File(staged, "databases/$name").copyTo(target, overwrite = true)
                 syncFile(target)
@@ -612,7 +613,7 @@ object FullBackupRestoreManager {
         val databaseNames = JSONArray()
         listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
             val target = context.getDatabasePath(name)
-            listOf("", "-wal", "-shm").forEach { suffix ->
+            listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
                 val current = File(target.absolutePath + suffix)
                 if (current.isFile) {
                     val backup = File(rollbackDatabases, current.name)
