@@ -18,8 +18,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GeneratorJobEntity::class,
         GeneratorEventEntity::class,
         GeneratorExportEntity::class,
+        GeneratorSourceBlockEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class GeneratorDatabase : RoomDatabase() {
@@ -34,8 +35,15 @@ abstract class GeneratorDatabase : RoomDatabase() {
                 GeneratorDatabase::class.java,
                 "audiobook-generator.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { instance = it }
+        }
+
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS generator_source_blocks (projectId TEXT NOT NULL, ordinal INTEGER NOT NULL, spine INTEGER NOT NULL, href TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(projectId, ordinal))")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_generator_source_blocks_projectId_spine ON generator_source_blocks(projectId, spine)")
+            }
         }
 
         internal val MIGRATION_3_4 = object : Migration(3, 4) {
