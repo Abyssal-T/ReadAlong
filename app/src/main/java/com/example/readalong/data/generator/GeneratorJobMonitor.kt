@@ -145,14 +145,84 @@ class GeneratorJobMonitor(
             val bytes = export.optLong("bytes")
             val durationMs = export.optLong("duration_ms")
             val chapterCount = export.optInt("chapter_count")
-            require(sha.matches(Regex("[a-fA-F0-9]{64}")) && bytes > 0 && durationMs > 0 && chapterCount > 0) {
+            val exportScope = export.optString("export_scope", GeneratorM4BExportScope.FULL.wireValue)
+            val expectedChapters = repository.getChapters(job.projectId)
+            val sourceChapterCount = export.optInt("source_chapter_count", expectedChapters.size)
+            val currentSegments = repository.getSegments(job.projectId)
+            val segmentCount = export.optInt("segment_count", currentSegments.size)
+            require(sha.matches(Regex("[a-fA-F0-9]{64}")) && bytes > 0 && durationMs > 0 &&
+                chapterCount > 0 && segmentCount > 0 &&
+                exportScope in GeneratorM4BExportScope.entries.map { it.wireValue }
+            ) {
                 "M4B result manifest contains invalid verification metadata."
             }
             require(m4bFile.length() == bytes) { "Downloaded M4B size does not match its verification manifest." }
-            val expectedChapters = repository.getChapters(job.projectId).size
-            require(chapterCount == expectedChapters) { "Downloaded M4B chapter count does not match the phone's indexed EPUB." }
-            val saved = exportStore.commitExport(job.projectId, m4bFile, sha, durationMs, chapterCount)
-            log("cloud-export", "Verified M4B artifact saved locally; job=$jobId; bytes=$bytes; chapters=$chapterCount", null)
+            require(sourceChapterCount == expectedChapters.size && chapterCount <= sourceChapterCount) {
+                "Downloaded M4B chapter count does not match the phone's indexed EPUB."
+            }
+            if (exportScope == GeneratorM4BExportScope.FULL.wireValue) {
+                require(chapterCount == sourceChapterCount && segmentCount == currentSegments.size) {
+                    "Full M4B export does not contain the complete source project."
+                }
+            }
+
+            val segmentManifest = export.optJSONArray("segment_manifest") ?: JSONArray()
+            val currentById = currentSegments.associateBy { it.id }
+            val selectedIds = mutableListOf<String>()
+            val selectedChapters = linkedSetOf<String>()
+            val selectedChecksums = mutableMapOf<String, String>()
+            if (segmentManifest.length() == 0 && exportScope == GeneratorM4BExportScope.FULL.wireValue) {
+                // Backward compatibility for a full export job dispatched by an older app build.
+                currentSegments.forEach { segment ->
+                    selectedIds += segment.id
+                    selectedChapters += segment.chapterId
+                    selectedChecksums[segment.id] = segment.audioSha256.orEmpty()
+                }
+            } else {
+                for (index in 0 until segmentManifest.length()) {
+                    val item = segmentManifest.optJSONObject(index) ?: error("M4B segment manifest entry is invalid.")
+                    val segmentId = item.optString("id")
+                    val segmentSha = item.optString("sha256")
+                    val chapterId = item.optString("chapter_id")
+                    require(segmentId.isNotBlank() && segmentSha.matches(Regex("[a-fA-F0-9]{64}")) && chapterId.isNotBlank()) {
+                        "M4B segment manifest entry is missing identity or checksum evidence."
+                    }
+                    val local = currentById[segmentId] ?: error("M4B export references a segment that is no longer in this project.")
+                    require(local.chapterId == chapterId && local.audioSha256.equals(segmentSha, ignoreCase = true) &&
+                        !local.audioPath.isNullOrBlank()
+                    ) {
+                        "M4B export segment evidence no longer matches the phone's saved project."
+                    }
+                    selectedIds += segmentId
+                    selectedChapters += chapterId
+                    selectedChecksums[segmentId] = segmentSha
+                }
+            }
+            require(selectedIds.size == segmentCount && selectedIds.distinct().size == selectedIds.size &&
+                selectedChapters.size == chapterCount
+            ) {
+                "M4B segment manifest counts do not match the assembled audiobook."
+            }
+            val projectChapterIds = expectedChapters.map { it.id }.toSet()
+            require(selectedChapters.all { it in projectChapterIds }) {
+                "M4B export contains a chapter that is not part of the indexed EPUB."
+            }
+            val projectOrder = currentSegments.sortedWith(
+                compareBy<GeneratorSegmentEntity> { expectedChapters.firstOrNull { chapter -> chapter.id == it.chapterId }?.ordinal ?: Int.MAX_VALUE }
+                    .thenBy { it.ordinal }
+            ).map { it.id }.filter { it in selectedIds }
+            require(projectOrder == selectedIds) { "M4B export segments are not in the phone's original story order." }
+
+            val saved = exportStore.commitExport(
+                projectId = job.projectId,
+                sourceFile = m4bFile,
+                expectedSha256 = sha,
+                durationMs = durationMs,
+                chapterCount = chapterCount,
+                exportScope = exportScope,
+                segmentIds = selectedIds,
+            )
+            log("cloud-export", "Verified M4B artifact saved locally; job=$jobId; bytes=$bytes; chapters=$chapterCount; segments=$segmentCount; scope=$exportScope", null)
             withContext(NonCancellable) {
                 runCatching { repository.recordJobResult(jobId, "result_saved") }
                 runCatching { artifactSource.deleteArtifact(artifact.id) }
