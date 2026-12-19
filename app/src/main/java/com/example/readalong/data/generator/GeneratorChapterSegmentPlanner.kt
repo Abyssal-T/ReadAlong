@@ -45,8 +45,13 @@ class GeneratorChapterSegmentPlanner(
             "Chapter analysis is not complete yet. Continue analysis before planning speech."
         }
         val cast = repository.getCastMembers(projectId)
-        val narrator = cast.firstOrNull { it.displayName.equals("Narrator", ignoreCase = true) }
-            ?: repository.ensureProvisionalCastMember(projectId, "Narrator", "Narration voice.")
+        val narrator = cast.firstOrNull { it.castRole == "narrator" }
+            ?: repository.ensureProvisionalCastMember(projectId, "Narrator", "Narration voice.").also { created ->
+                repository.updateCastIdentity(
+                    created.id, created.displayName, emptyList(), created.notes,
+                    created.identityLocked, "narrator",
+                )
+            }
         val castById = (cast + narrator).associateBy { it.id }
         val dialogue = analysis.optJSONArray("dialogue")
         val dialogueEntries = (0 until (dialogue?.length() ?: 0)).mapNotNull { index ->
@@ -54,11 +59,15 @@ class GeneratorChapterSegmentPlanner(
                 val speakerId = item.optString("resolved_speaker_id")
                     .ifBlank { item.optString("matched_speaker_id") }
                 val quote = item.optString("quote").trim()
-                val confidence = item.optDouble("confidence", 0.0)
-                val manuallyReviewed = item.optBoolean("manual_reviewed")
-                if (speakerId.isBlank() || speakerId !in castById || quote.isBlank() ||
-                    (confidence < 0.75 && !manuallyReviewed)
-                ) null else DialogueQuote(quote, speakerId)
+                if (quote.isBlank()) null else {
+                    val confidence = item.optDouble("confidence", 0.0)
+                    val manuallyReviewed = item.optBoolean("manual_reviewed")
+                    val acceptedSpeakerId = speakerId.takeIf {
+                        it in castById && (confidence >= 0.75 || manuallyReviewed)
+                    }
+                    // Keep uncertain dialogue as its own unassigned span; never hide it in narration.
+                    DialogueQuote(quote, acceptedSpeakerId)
+                }
             }
         }
 
@@ -76,21 +85,23 @@ class GeneratorChapterSegmentPlanner(
                 val planned = buildSpans(block.text, spans, narrator.id)
                 spans.forEach { span -> matchedQuoteKeys += span.quoteText.lowercase() }
                 for (span in planned) {
-                    val castMember = castById[span.speakerId] ?: narrator
+                    val castMember = span.speakerId?.let { castById[it] }
                     val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
                     for (piece in pieces) {
                         if (piece.text.isBlank()) continue
-                        val stableKey = "${chapterId}:${block.ordinal}:${piece.start}:${piece.end}:${castMember.id}"
+                        val speakerKey = castMember?.id ?: "unresolved"
+                        val stableKey = "${chapterId}:${block.ordinal}:${piece.start}:${piece.end}:${speakerKey}"
                         repository.ensureSegment(
                             projectId = projectId,
                             chapterId = chapterId,
                             stableKey = stableKey,
                             ordinal = ordinal++,
                             sourceText = piece.text,
-                            speakerId = castMember.id,
-                            voiceProfileId = castMember.voiceProfileId,
+                            speakerId = castMember?.id,
+                            voiceProfileId = castMember?.voiceProfileId,
                         )
-                        if (castMember.id == narrator.id) narratorCount++ else dialogueCount++
+                        if (castMember?.id == narrator.id) narratorCount++
+                        else if (castMember != null) dialogueCount++
                     }
                 }
             }
@@ -101,12 +112,12 @@ class GeneratorChapterSegmentPlanner(
             createdOrReusedSegments = ordinal,
             narratorSegments = narratorCount,
             dialogueSegments = dialogueCount,
-            unresolvedDialogueQuotes = dialogueEntries.map { it.text.lowercase() }.distinct().count { it !in matchedQuoteKeys },
+            unresolvedDialogueQuotes = dialogueEntries.count { it.speakerId == null },
         )
     }
 
-    private data class DialogueQuote(val text: String, val speakerId: String)
-    private data class Span(val start: Int, val end: Int, val speakerId: String, val quoteText: String)
+    private data class DialogueQuote(val text: String, val speakerId: String?)
+    private data class Span(val start: Int, val end: Int, val speakerId: String?, val quoteText: String)
     private data class TextSpan(val text: String, val sourceStart: Int, val speakerId: String)
     private data class Piece(val text: String, val start: Int, val end: Int)
 
