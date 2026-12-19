@@ -605,6 +605,7 @@ class GeneratorPersistenceTest {
         val savedDialogue = savedAnalysis.getJSONArray("dialogue").getJSONObject(0)
         assertTrue(saved.identityLocked)
         assertTrue(saved.displayName == "Mira Vale")
+        assertTrue(saved.genderPresentation == "neutral")
         assertTrue(saved.notes == "User-authored identity notes.")
         assertTrue(saved.analysisEvidence.contains("Automated conflicting note."))
         assertTrue(saved.analysisConfidence >= 0.98)
