@@ -77,6 +77,7 @@ class GeneratorM4BExportCoordinator(
                         .put("chapter_count", archive.chapterCount)
                         .put("segment_count", archive.segmentCount)
                         .put("source_chapter_count", archive.sourceChapterCount)
+                        .put("source_segment_count", archive.sourceSegmentCount)
                         .put("export_scope", archive.exportScope.wireValue)
                 )
                 .toString()
