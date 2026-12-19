@@ -1207,7 +1207,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         }
                                     }
                                 }
-                                val unverifiableChunkCount = providerComparison?.optJSONArray("unverifiable_chunks")?.length() ?: 0
+                                val currentLocalBuild = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
+                                val unverifiableEntries = providerComparison?.optJSONArray("unverifiable_chunks") ?: JSONArray()
+                                val unverifiableChunkCount = (0 until unverifiableEntries.length()).count { index ->
+                                    unverifiableEntries.optJSONObject(index)?.optString("app_build") == currentLocalBuild
+                                }
                                 if (unverifiableChunkCount > 0) {
                                     Text(
                                         "$unverifiableChunkCount chunk(s) exceed the local model's safe context and were not compared. Re-run chapter analysis with local verification enabled to use smaller cloud chunks.",
