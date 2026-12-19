@@ -133,6 +133,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(chunkIndex >= 0) { "Invalid analysis chunk index." }
         val chunkRecord = JSONObject()
             .put("chunk", chunk)
+            .put("provider", incoming.optString("provider", "cloud"))
             .put("entities", incoming.optJSONArray("entities") ?: JSONArray())
             .put("dialogue", dialogueArray)
             .put("unresolved_references", incoming.optJSONArray("unresolved_references") ?: JSONArray())
