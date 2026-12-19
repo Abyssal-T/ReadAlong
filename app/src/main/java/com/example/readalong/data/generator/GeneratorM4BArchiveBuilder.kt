@@ -26,6 +26,7 @@ data class GeneratorM4BArchive(
     val chapterCount: Int,
     val segmentCount: Int,
     val sourceChapterCount: Int,
+    val sourceSegmentCount: Int,
     val exportScope: GeneratorM4BExportScope,
     val segmentIds: List<String>,
 )
@@ -171,6 +172,7 @@ class GeneratorM4BArchiveBuilder(
             chapterCount = selection.chapters.size,
             segmentCount = selection.segments.size,
             sourceChapterCount = selection.sourceChapterCount,
+            sourceSegmentCount = selection.sourceSegmentCount,
             exportScope = scope,
             segmentIds = selection.segments.map { it.id },
         )
