@@ -233,6 +233,9 @@ public final class MainActivity extends Activity {
                 }
                 expanded += 512 + size + ((512 - (size % 512)) % 512);
             }
+            byte[] tail = new byte[8192];
+            int tailRead;
+            while ((tailRead = in.read(tail)) != -1) expanded += tailRead;
         }
         if (!foundDatabase) throw new IllegalStateException("The archive is missing databases/readalong.db.");
         return expanded;
