@@ -16,9 +16,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
+import android.provider.DocumentsContract;
 import java.io.DataInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.GZIPInputStream;
@@ -151,13 +149,12 @@ public final class MainActivity extends Activity {
     }
 
     private void writeBackup(Uri destination) {
-        File staged = null;
         long total = 0;
         try {
             ParcelFileDescriptor source = backupService.createBackup();
-            staged = File.createTempFile("readalong-backup-", ".tar.gz", getCacheDir());
             try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(source);
-                 OutputStream out = new FileOutputStream(staged)) {
+                 OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
+                if (out == null) throw new IllegalStateException("Could not open the selected destination.");
                 byte[] buffer = new byte[64 * 1024];
                 int n;
                 while ((n = in.read(buffer)) != -1) {
@@ -167,16 +164,12 @@ public final class MainActivity extends Activity {
                 out.flush();
             }
             if (total < 1024) throw new IllegalStateException("The extractor returned an empty or incomplete archive.");
-            long expanded = verifyTarGzip(staged);
-            if (expanded < 512) throw new IllegalStateException("The archive did not contain a valid tar payload or ReadAlong database.");
-            try (InputStream in = new FileInputStream(staged);
-                 OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
-                if (out == null) throw new IllegalStateException("Could not open the selected destination.");
-                byte[] buffer = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
-                out.flush();
+            long expanded;
+            try (InputStream savedArchive = getContentResolver().openInputStream(destination)) {
+                if (savedArchive == null) throw new IllegalStateException("Could not reopen the saved backup for verification.");
+                expanded = verifyTarGzip(savedArchive);
             }
+            if (expanded < 512) throw new IllegalStateException("The archive did not contain a valid tar payload or ReadAlong database.");
             long bytes = total;
             long unpacked = expanded;
             runOnUiThread(() -> {
@@ -184,19 +177,18 @@ public final class MainActivity extends Activity {
                 backupButton.setEnabled(true);
             });
         } catch (Exception e) {
+            try { DocumentsContract.deleteDocument(getContentResolver(), destination); } catch (Exception ignored) {}
             runOnUiThread(() -> {
-                setStatus("Backup failed or did not verify: " + e.getMessage() + "\nDo not update or uninstall ReadAlong.");
+                setStatus("Backup failed or did not verify: " + e.getMessage() + "\nAny incomplete file was removed if the storage provider allowed it. Do not update or uninstall ReadAlong.");
                 backupButton.setEnabled(true);
             });
-        } finally {
-            if (staged != null) staged.delete();
         }
     }
 
-    private long verifyTarGzip(File archive) throws Exception {
+    private long verifyTarGzip(InputStream archiveInput) throws Exception {
         long expanded = 0;
         boolean foundDatabase = false;
-        try (DataInputStream in = new DataInputStream(new GZIPInputStream(new FileInputStream(archive)))) {
+        try (DataInputStream in = new DataInputStream(new GZIPInputStream(archiveInput))) {
             byte[] header = new byte[512];
             while (true) {
                 try {
