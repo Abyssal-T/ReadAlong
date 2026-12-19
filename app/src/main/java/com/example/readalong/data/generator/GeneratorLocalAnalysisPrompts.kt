@@ -137,6 +137,7 @@ object GeneratorLocalAnalysisPrompts {
             .put("dialogue", dialogue)
             .put("unresolved_references", unresolved)
             .put("chunk", chunk)
+            .put("provider", "local")
     }
 
     private fun requireConfidence(item: JSONObject, label: String) {
