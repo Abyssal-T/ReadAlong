@@ -55,6 +55,9 @@ class GeneratorProjectArchive(
             val assets = linkedMapOf<String, File>()
             val source = File(project.sourceEpubPath).canonicalFile
             require(source.isFile) { "The source EPUB is missing. Re-import the original EPUB before exporting a portable project." }
+            require(sha256(source).equals(project.sourceFingerprint, ignoreCase = true)) {
+                "The source EPUB changed after this project was created. Re-import it to avoid archiving mismatched chapter offsets."
+            }
             assets["assets/source.epub"] = source
 
             segments.forEach { segment ->
@@ -246,15 +249,40 @@ class GeneratorProjectArchive(
             validateProjectIds(jobs.map { it.projectId })
             validateProjectIds(events.map { it.projectId })
             validateProjectIds(exports.map { it.projectId })
-            require(chapters.map { it.id }.distinct().size == chapters.size) { "Duplicate chapter IDs in archive." }
-            require(segments.map { it.id }.distinct().size == segments.size) { "Duplicate segment IDs in archive." }
+            require(chapters.map { it.id }.distinct().size == chapters.size && chapters.map { it.ordinal }.distinct().size == chapters.size) {
+                "Archive contains duplicate chapter IDs or ordinals."
+            }
+            require(cast.map { it.id }.distinct().size == cast.size) { "Archive contains duplicate cast IDs." }
+            require(voices.map { it.id }.distinct().size == voices.size) { "Archive contains duplicate voice profile IDs." }
+            require(segments.map { it.id }.distinct().size == segments.size && segments.map { it.stableKey }.distinct().size == segments.size) {
+                "Archive contains duplicate segment IDs or stable keys."
+            }
+            require(jobs.map { it.id }.distinct().size == jobs.size && jobs.map { it.idempotencyKey }.distinct().size == jobs.size) {
+                "Archive contains duplicate job IDs or idempotency keys."
+            }
+            require(events.map { it.id }.distinct().size == events.size && exports.map { it.id }.distinct().size == exports.size) {
+                "Archive contains duplicate event or export IDs."
+            }
+            require(chapters.all { it.ordinal >= 0 && it.sourceStart >= 0 && it.sourceEnd >= it.sourceStart }) {
+                "Archive contains invalid chapter offsets."
+            }
             val chapterIds = chapters.map { it.id }.toSet()
             val castIds = cast.map { it.id }.toSet()
             val voiceIds = voices.map { it.id }.toSet()
+            val segmentIds = segments.map { it.id }.toSet()
+            val jobIds = jobs.map { it.id }.toSet()
             require(segments.all { it.chapterId in chapterIds }) { "Archive has segments with missing chapters." }
             require(segments.all { it.speakerId == null || it.speakerId in castIds }) { "Archive has segments with missing cast members." }
             require(segments.all { it.voiceProfileId == null || it.voiceProfileId in voiceIds }) { "Archive has segments with missing voice profiles." }
+            require(cast.all { it.voiceProfileId == null || it.voiceProfileId in voiceIds }) { "Archive has cast members with missing voice profiles." }
             require(voices.all { it.castMemberId == null || it.castMemberId in castIds }) { "Archive has voice profiles with missing cast members." }
+            require(jobs.all { it.segmentId == null || it.segmentId in segmentIds }) { "Archive has jobs with missing segments." }
+            require(events.all { (it.jobId == null || it.jobId in jobIds) && (it.segmentId == null || it.segmentId in segmentIds) }) {
+                "Archive has events with missing jobs or segments."
+            }
+            require(exports.all { it.sha256.matches(Regex("[a-fA-F0-9]{64}")) && it.bytes > 0 && it.durationMs > 0 && it.chapterCount > 0 }) {
+                "Archive contains invalid M4B export metadata."
+            }
 
             segments.forEach { segment ->
                 segment.audioPath?.let { relative ->
