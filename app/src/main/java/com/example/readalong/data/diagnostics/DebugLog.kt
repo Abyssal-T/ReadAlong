@@ -22,7 +22,13 @@ object DebugLog {
 
     fun record(context: Context, category: String, message: String, error: Throwable? = null) {
         val safeCategory = sanitize(category).take(48)
-        val safeMessage = sanitize(message).take(2_000)
+        // When an exception is supplied, caller text may embed EPUB excerpts, filenames, or server
+        // responses. Keep the operation category and exception type instead.
+        val safeMessage = if (error != null) {
+            "Operation failed (${error.javaClass.simpleName})."
+        } else {
+            sanitize(message).take(2_000)
+        }
         val entry = buildString {
             append(timestamp.get().format(Date())).append(" [").append(safeCategory).append("] ")
             append(safeMessage)
