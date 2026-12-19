@@ -65,7 +65,7 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -92,6 +92,64 @@ jobs:
       - name: Run job contract and crypto tests
         working-directory: tools/audiobook_generator
         run: python -m unittest -v
+
+      # PR validation and Android packaging share this runner and checkout.
+      # Workflow-dispatch jobs skip Android setup entirely.
+      - name: Set up Java
+        if: github.event_name == 'pull_request'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        if: github.event_name == 'pull_request'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android build dependencies
+        if: github.event_name == 'pull_request'
+        run: |
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          test -d "$ANDROID_HOME/platforms/android-37.0"
+          ln -sfn android-37.0 "$ANDROID_HOME/platforms/android-37"
+
+      - name: Set up Gradle
+        if: github.event_name == 'pull_request'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build ARM64 APKs and run focused JVM tests
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
+          ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest \\
+            --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" \\
+            --tests "com.example.readalong.domain.EpubParserTest" \\
+            --tests "com.example.readalong.domain.SentenceTimingTest"
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
+          cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
+
+      - name: Upload ARM64 APKs
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: readalong-ci-apks
+          path: ${{ runner.temp }}/readalong-ci-apks/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Preserve compile outputs for inspection
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-generator-android-build
+          path: |
+            app/build/outputs/apk/github/debug/*.apk
+            app/build/outputs/apk/androidTest/github/debug/*.apk
+            app/build/reports/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Validate dispatch metadata
         if: github.event_name == 'workflow_dispatch'
@@ -224,71 +282,3 @@ jobs:
             echo "::warning::Could not delete temporary encrypted export tag (HTTP $tag_status)."
           fi
 
-  # Build on x86_64 because Android's AAPT2 resource compiler is a Linux x86_64 host tool.
-  # The APK still contains the ARM64 app/native libraries selected by the Gradle ABI filter.
-  android-build:
-    if: github.event_name == 'pull_request'
-    needs: validate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-
-      - name: Install Android build dependencies
-        run: |
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
-          test -d "$ANDROID_HOME/platforms/android-37.0"
-          ln -sfn android-37.0 "$ANDROID_HOME/platforms/android-37"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Build ARM64 app and instrumentation APKs
-        run: |
-          mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
-          ./gradlew --no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest
-          cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
-          cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
-
-      - name: Run focused JVM tests
-        run: |
-          ./gradlew --no-configuration-cache testGithubDebugUnitTest --tests "com.example.readalong.domain.alignment.EpubAlignerWordTimingTest" --tests "com.example.readalong.domain.EpubParserTest" --tests "com.example.readalong.domain.SentenceTimingTest"
-
-      - name: Upload ARM64 APKs
-        uses: actions/upload-artifact@v4
-        with:
-          name: readalong-ci-apks
-          path: ${{ runner.temp }}/readalong-ci-apks/*.apk
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Preserve compile outputs for inspection
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: audiobook-generator-android-build
-          path: |
-            app/build/outputs/apk/github/debug/*.apk
-            app/build/outputs/apk/androidTest/github/debug/*.apk
-            app/build/reports/
-          if-no-files-found: warn
-          retention-days: 7
-
-  # Instrumentation APK is compiled and uploaded above. Runtime instrumentation
-  # requires an ARM64 emulator/device because the pinned native Whistle runtime
-  # is ARM64-only; GitHub-hosted ARM64 runners do not expose /dev/kvm. Run those
-  # tests on a physical ARM64 device before release.
