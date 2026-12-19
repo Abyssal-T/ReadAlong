@@ -27,7 +27,7 @@ jobs:
         run: |
           sdkmanager="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" --install "platforms;android-37" "build-tools;36.0.0"
+          "$sdkmanager" --install "platforms;android-36" "build-tools;36.0.0"
       - name: Build extractor APK
         run: ./gradlew --no-configuration-cache :backup-extractor:assembleDebug
       - name: Upload APK
