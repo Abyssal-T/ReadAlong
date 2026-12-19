@@ -8,11 +8,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.readalong.ReadAlongApplication
 import java.io.File
 import java.io.FileInputStream
+import java.io.DataInputStream
+import java.io.EOFException
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 import java.util.zip.Deflater
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -145,7 +148,9 @@ object FullBackupRestoreManager {
                 copyLimited(input, incoming, MAX_ARCHIVE_BYTES)
                 staged.deleteRecursively()
                 check(staged.mkdirs()) { "Could not create the restore staging directory." }
-                val summary = ZipFile(incoming).use { zip ->
+                val summary = if (isGzip(incoming)) {
+                    prepareLegacyTarBackup(context, incoming, staged)
+                } else ZipFile(incoming).use { zip ->
                     val manifestEntry = zip.getEntry(MANIFEST) ?: error("This is not a ReadAlong full backup.")
                     require(manifestEntry.size in 1..MAX_MANIFEST_BYTES) { "Backup manifest is invalid or too large." }
                     val manifest = zip.getInputStream(manifestEntry).bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
