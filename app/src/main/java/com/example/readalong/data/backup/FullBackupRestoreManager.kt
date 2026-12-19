@@ -67,48 +67,62 @@ object FullBackupRestoreManager {
                 require(files.size <= MAX_FILES) { "The backup contains too many files." }
 
                 var totalBytes = 0L
-                val manifestFiles = JSONArray()
                 files.forEach { (archivePath, file) ->
                     val size = file.length()
                     require(size in 0..MAX_FILE_BYTES) { "A backup file exceeds the supported size limit: $archivePath" }
                     totalBytes = Math.addExact(totalBytes, size)
                     require(totalBytes <= MAX_TOTAL_BYTES) { "The full backup exceeds the 20 GB limit." }
-                    manifestFiles.put(JSONObject()
-                        .put("path", archivePath)
-                        .put("bytes", size)
-                        .put("sha256", sha256(file)))
                 }
+                val manifestFiles = JSONArray()
+                totalBytes = 0L
                 val createdAt = System.currentTimeMillis()
                 val versionName = runCatching {
                     app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "unknown"
                 }.getOrDefault("unknown")
-                val manifest = JSONObject()
-                    .put("format", FORMAT)
-                    .put("format_version", FORMAT_VERSION)
-                    .put("created_at", createdAt)
-                    .put("app_version", versionName)
-                    .put("readalong_db_version", dbVersion(readalongSnapshot))
-                    .put("generator_db_version", dbVersion(generatorSnapshot))
-                    .put("external_media_note", "Audio and documents stored outside ReadAlong's private app storage are references only and may need to be selected again after restore.")
-                    .put("credentials_note", "Encrypted cloud credentials and Android Keystore keys are not exported. Re-enter provider credentials after restoring on another device.")
-                    .put("files", manifestFiles)
 
                 ZipOutputStream(output.buffered()).use { zip ->
-                    zip.putNextEntry(ZipEntry(MANIFEST))
-                    zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
                     val buffer = ByteArray(256 * 1024)
                     files.forEach { (archivePath, file) ->
+                        val beforeLength = file.length()
+                        val beforeModified = file.lastModified()
+                        val digest = MessageDigest.getInstance("SHA-256")
+                        var copied = 0L
                         zip.putNextEntry(ZipEntry(archivePath))
                         FileInputStream(file).buffered().use { input ->
                             while (true) {
                                 val count = input.read(buffer)
                                 if (count < 0) break
+                                copied = Math.addExact(copied, count.toLong())
+                                require(copied <= MAX_FILE_BYTES) { "A backup file grew beyond the supported size limit: $archivePath" }
+                                digest.update(buffer, 0, count)
                                 zip.write(buffer, 0, count)
                             }
                         }
                         zip.closeEntry()
+                        require(copied == beforeLength && file.length() == beforeLength && file.lastModified() == beforeModified) {
+                            "A file changed while the backup was being created. Retry when the app is idle: $archivePath"
+                        }
+                        totalBytes = Math.addExact(totalBytes, copied)
+                        require(totalBytes <= MAX_TOTAL_BYTES) { "The full backup exceeds the 20 GB limit." }
+                        val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                        manifestFiles.put(JSONObject()
+                            .put("path", archivePath)
+                            .put("bytes", copied)
+                            .put("sha256", hash))
                     }
+                    val manifest = JSONObject()
+                        .put("format", FORMAT)
+                        .put("format_version", FORMAT_VERSION)
+                        .put("created_at", createdAt)
+                        .put("app_version", versionName)
+                        .put("readalong_db_version", dbVersion(readalongSnapshot))
+                        .put("generator_db_version", dbVersion(generatorSnapshot))
+                        .put("external_media_note", "Audio and documents stored outside ReadAlong's private app storage are references only and may need to be selected again after restore.")
+                        .put("credentials_note", "Encrypted cloud credentials and Android Keystore keys are not exported. Re-enter provider credentials after restoring on another device.")
+                        .put("files", manifestFiles)
+                    zip.putNextEntry(ZipEntry(MANIFEST))
+                    zip.write(manifest.toString().toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
                     zip.finish()
                 }
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "full-backup-export", "Exported full backup; files=${files.size}; bytes=${totalBytes}")
