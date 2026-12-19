@@ -155,12 +155,15 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                     val knownIds = (0 until boundedCast.length()).mapNotNull { castIndex ->
                         boundedCast.optJSONObject(castIndex)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
                     }.toSet()
-                    val localResult = GeneratorLocalAnalysisPrompts.parseAndValidate(
-                        localRaw,
-                        chapter.id,
-                        excerpt.text,
-                        knownIds,
-                        chunk,
+                    val localResult = GeneratorLocalAnalysisPrompts.attachProvenance(
+                        GeneratorLocalAnalysisPrompts.parseAndValidate(
+                            localRaw,
+                            chapter.id,
+                            excerpt.text,
+                            knownIds,
+                            chunk,
+                        ),
+                        currentBuild,
                     )
                     val cloudResult = JSONObject()
                         .put("chapter_id", chapter.id)
