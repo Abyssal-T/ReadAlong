@@ -137,7 +137,7 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
                     .semantics { contentDescription = tr("Close player") }, contentAlignment = Alignment.Center) {
                     Box(Modifier.size(width = 36.dp, height = 4.dp).background(handleColor, RoundedCornerShape(2.dp)))
                 }
-                Box(Modifier.align(Alignment.CenterEnd)) {
+                IconButton(onClick = onFollow, modifier = Modifier.align(Alignment.CenterStart).testTag("switch_to_reader")) {\n                    Icon(painterResource(R.drawable.ic_book), tr("Reader"))\n                }\n                Box(Modifier.align(Alignment.CenterEnd)) {
                     IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), tr("More options")) }
                     DropdownMenu(menu, { menu = false }) {
                         // The matching EPUB comes first and tinted, since it's what turns an audiobook into a ReadAlong.
