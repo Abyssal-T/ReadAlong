@@ -495,6 +495,7 @@ object FullBackupRestoreManager {
         }
         val generated = context.getDatabasePath(temporaryName)
         check(generated.isFile) { "Could not initialize an empty audiobook generator database." }
+        checkpointLegacyDatabase(generated)
         destination.parentFile?.mkdirs()
         generated.copyTo(destination, overwrite = true)
         generated.delete()
