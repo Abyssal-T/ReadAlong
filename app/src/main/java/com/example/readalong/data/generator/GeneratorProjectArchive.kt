@@ -491,23 +491,25 @@ class GeneratorProjectArchive(
         return constructor.newInstance(*arguments) as T
     }
 
-    private fun sanitizeJson(value: JSONObject) {
-        val iterator = value.keys()
-        val keys = mutableListOf<String>()
-        while (iterator.hasNext()) keys += iterator.next()
-        keys.forEach { key ->
-            when (val item = value.opt(key)) {
-                is String -> value.put(key, com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(item))
-                is JSONObject -> sanitizeJson(item)
-                is JSONArray -> for (index in 0 until item.length()) {
-                    when (val nested = item.opt(index)) {
-                        is String -> item.put(index, com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(nested))
-                        is JSONObject -> sanitizeJson(nested)
-                    }
-                }
+    /** Redact diagnostic strings only; never rewrite book text, dialogue quotes, or analysis evidence. */
+    private fun sanitizeJson(document: JSONObject) {
+        val jobs = document.optJSONArray("jobs") ?: JSONArray()
+        for (index in 0 until jobs.length()) {
+            val job = jobs.optJSONObject(index) ?: continue
+            if (!job.isNull("lastError")) {
+                job.put("lastError", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(job.optString("lastError")))
+            }
+        }
+        val events = document.optJSONArray("events") ?: JSONArray()
+        for (index in 0 until events.length()) {
+            val event = events.optJSONObject(index) ?: continue
+            event.put("message", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(event.optString("message")))
+            if (!event.isNull("detailsJson")) {
+                event.put("detailsJson", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(event.optString("detailsJson")))
             }
         }
     }
+
     private fun safeEntry(value: String): String {
         require(value.isNotBlank() && !value.startsWith('/') && !value.contains('\\') &&
             value.split('/').none { it.isBlank() || it == "." || it == ".." } &&
