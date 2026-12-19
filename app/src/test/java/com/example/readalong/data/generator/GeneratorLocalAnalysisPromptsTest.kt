@@ -48,6 +48,7 @@ class GeneratorLocalAnalysisPromptsTest {
         assertEquals("chapter-1", result.getString("chapter_id"))
         assertEquals(1, result.getJSONArray("dialogue").length())
         assertEquals(0, result.getJSONObject("chunk").getInt("chunk_index"))
+        assertEquals("local", result.getString("provider"))
     }
 
     @Test fun rejectsInventedDialogueQuotes() {
