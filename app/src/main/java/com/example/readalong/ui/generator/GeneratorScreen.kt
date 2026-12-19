@@ -95,15 +95,18 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             loading = true
             try {
                 val staged = File(context.cacheDir, "incoming-project-${UUID.randomUUID()}.zip")
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        staged.outputStream().use { output -> input.copyTo(output, 128 * 1024) }
-                    } ?: error("Could not read the selected project archive.")
+                try {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            staged.outputStream().use { output -> input.copyTo(output, 128 * 1024) }
+                        } ?: error("Could not read the selected project archive.")
+                    }
+                    val result = app.generatorProjectArchive.import(staged)
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "project-import", "Imported audiobook project ${result.projectId}; assets=${result.assets}; bytes=${result.bytes}")
+                    message = "Imported '${result.title}' with ${result.assets} verified files. Your existing projects were not overwritten."
+                } finally {
+                    staged.delete()
                 }
-                val result = app.generatorProjectArchive.import(staged)
-                staged.delete()
-                com.example.readalong.data.diagnostics.DebugLog.record(app, "project-import", "Imported audiobook project ${result.projectId}; assets=${result.assets}; bytes=${result.bytes}")
-                message = "Imported '${result.title}' with ${result.assets} verified files. Your existing projects were not overwritten."
             } catch (failure: Exception) {
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "project-import-error", "Audiobook project import failed", failure)
                 message = failure.message ?: "Could not import the audiobook project."
