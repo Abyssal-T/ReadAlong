@@ -71,6 +71,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var qwenVoiceDesignReady by remember { mutableStateOf(false) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
     var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
@@ -444,6 +446,63 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         "Cast: ${castMember.displayName} · ${castMember.genderPresentation} · ${if (castMember.voiceProfileId == null) "voice pending" else "voice ready"}",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
+                                    OutlinedTextField(
+                                        value = aliasesDraftByCast[castMember.id] ?: runCatching {
+                                            val a = JSONArray(castMember.aliasesJson)
+                                            (0 until a.length()).map { a.optString(it) }.joinToString(", ")
+                                        }.getOrDefault(""),
+                                        onValueChange = { aliasesDraftByCast = aliasesDraftByCast + (castMember.id to it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Aliases (comma-separated)") },
+                                    )
+                                    OutlinedTextField(
+                                        value = notesDraftByCast[castMember.id] ?: castMember.notes,
+                                        onValueChange = { notesDraftByCast = notesDraftByCast + (castMember.id to it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Identity / appearance / personality notes") },
+                                        minLines = 2,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(enabled = !loading, onClick = {
+                                            scope.launch {
+                                                try {
+                                                    val aliasText = aliasesDraftByCast[castMember.id] ?: runCatching {
+                                                        val a = JSONArray(castMember.aliasesJson)
+                                                        (0 until a.length()).map { a.optString(it) }.joinToString(", ")
+                                                    }.getOrDefault("")
+                                                    app.generatorRepository.updateCastIdentity(
+                                                        castMember.id, castMember.displayName, aliasText.split(","),
+                                                        notesDraftByCast[castMember.id] ?: castMember.notes,
+                                                        castMember.identityLocked, castMember.castRole,
+                                                    )
+                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                    message = "Saved identity details for ${castMember.displayName}."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not save character details."
+                                                }
+                                            }
+                                        }) { Text("Save character details") }
+                                        TextButton(enabled = !loading, onClick = {
+                                            scope.launch {
+                                                try {
+                                                    val aliasText = aliasesDraftByCast[castMember.id] ?: runCatching {
+                                                        val a = JSONArray(castMember.aliasesJson)
+                                                        (0 until a.length()).map { a.optString(it) }.joinToString(", ")
+                                                    }.getOrDefault("")
+                                                    val nextLock = !castMember.identityLocked
+                                                    app.generatorRepository.updateCastIdentity(
+                                                        castMember.id, castMember.displayName, aliasText.split(","),
+                                                        notesDraftByCast[castMember.id] ?: castMember.notes,
+                                                        nextLock, castMember.castRole,
+                                                    )
+                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                    message = if (nextLock) "Locked ${castMember.displayName}; chapter analysis will preserve this identity." else "Unlocked ${castMember.displayName}."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not change identity lock."
+                                                }
+                                            }
+                                        }) { Text(if (castMember.identityLocked) "Unlock identity" else "Lock identity") }
+                                    }
                                     val defaultVoicePrompt = when (castMember.genderPresentation) {
                                         "feminine" -> "A natural adult feminine voice, expressive but restrained, clear diction, warm mid-range tone."
                                         "masculine" -> "A natural adult masculine voice, expressive but restrained, clear diction, warm mid-range tone."
