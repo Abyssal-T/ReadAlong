@@ -307,6 +307,32 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         event(member.projectId, "cast_identity_updated", "Updated the saved identity for $cleanName.", castMemberId)
     }
 
+    suspend fun reviewDialogueSpeaker(
+        projectId: String,
+        chapterId: String,
+        dialogueIndex: Int,
+        castMemberId: String,
+    ) = database.withTransaction {
+        val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter.")
+        require(chapter.projectId == projectId) { "Chapter belongs to another project." }
+        require(dao.countSegmentsForChapter(chapterId) == 0) {
+            "Review speakers before planning speech for this chapter. Existing planned segments must be cleared first."
+        }
+        val member = dao.castMember(castMemberId) ?: error("Unknown character.")
+        require(member.projectId == projectId) { "Character belongs to another project." }
+        require(member.castRole != "narrator") { "Choose a character identity for dialogue, not the narrator entry." }
+        val analysis = chapter.analysisJson?.let(::JSONObject) ?: error("Chapter has no saved analysis.")
+        val dialogue = analysis.optJSONArray("dialogue") ?: error("Chapter has no dialogue entries.")
+        val entry = dialogue.optJSONObject(dialogueIndex) ?: error("Dialogue entry no longer exists.")
+        require(entry.optString("quote").isNotBlank()) { "Dialogue entry has no quote to assign." }
+        entry.put("resolved_speaker_id", member.id)
+        entry.put("manual_reviewed", true)
+        check(dao.saveChapterAnalysis(chapterId, analysis.toString(), chapter.status) == 1) {
+            "Could not save the reviewed speaker assignment."
+        }
+        event(projectId, "dialogue_speaker_reviewed", "Assigned dialogue to ${member.displayName}.", chapterId)
+    }
+
     suspend fun saveCastMember(member: GeneratorCastEntity) = database.withTransaction {
         require(dao.project(member.projectId) != null) { "Unknown project" }
         dao.putCastMember(member)
