@@ -1265,6 +1265,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 .toString()
                                             com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-submit", "Submitting cloud job operation=${job.operation}; job=${job.id}")
                                             val submitted = app.generatorJobSubmission.submit(job, payload)
+                                            com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                             message = if (submitted.alreadySubmitted) {
                                                 "This validation job was already submitted."
