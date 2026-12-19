@@ -79,6 +79,7 @@ class GeneratorM4BExportCoordinator(
                 .toString()
             onProgress("Dispatching M4B assembly to GitHub Actions…")
             jobSubmission.submit(job, payload)
+            GeneratorJobSyncScheduler.enqueueNow(appContext)
             job
         } catch (failure: Throwable) {
             val latest = withContext(NonCancellable) { runCatching { repository.getJob(jobId) }.getOrNull() }
