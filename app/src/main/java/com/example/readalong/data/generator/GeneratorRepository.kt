@@ -49,24 +49,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(incoming.optString("chapter_id") == chapterId) { "Gemini result chapter ID does not match the local chapter." }
         val chunk = incoming.optJSONObject("chunk") ?: error("Gemini result is missing its resumable chunk cursor.")
         val now = System.currentTimeMillis()
-        val entityArray = incoming.optJSONArray("entities") ?: JSONArray()
-        for (index in 0 until entityArray.length()) {
-            val entity = entityArray.optJSONObject(index) ?: continue
-            if (!entity.optBoolean("is_character") && !entity.optBoolean("is_possible_speaker")) continue
-            val canonicalName = entity.optString("canonical_name").trim()
-            if (canonicalName.isBlank()) continue
-            val evidence = listOf(entity.optString("description_evidence"), entity.optString("voice_notes"))
-                .filter { it.isNotBlank() }.joinToString(" | ").take(2_000)
-            val member = ensureProvisionalCastMemberInternal(projectId, canonicalName, evidence)
-            val rawGender = entity.optString("gender_presentation").lowercase()
-            val gender = rawGender.takeIf { it in setOf("feminine", "masculine", "androgynous", "neutral") } ?: "neutral"
-            entity.put("speaker_id", member.id)
-            entity.put("gender_presentation", gender)
-            dao.updateCastAnalysis(
-                member.id, gender, evidence,
-                entity.optDouble("confidence", 0.0).coerceIn(0.0, 1.0), now,
-            )
-        }
+        // Build one project-scoped index before processing entities so renamed characters
+        // are found through their reviewed aliases instead of becoming duplicate cast records.
         val aliasCandidates = mutableMapOf<String, MutableList<GeneratorCastEntity>>()
         dao.castMembers(projectId).forEach { member ->
             val names = mutableListOf(member.displayName)
@@ -82,8 +66,35 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val ambiguousCastNames = aliasCandidates
             .filterValues { candidates -> candidates.distinctBy { it.id }.size > 1 }
             .keys
-        val castByName = aliasCandidates.filterValues { it.distinctBy { member -> member.id }.size == 1 }
+        val castByName = aliasCandidates
+            .filterValues { it.distinctBy { member -> member.id }.size == 1 }
             .mapValues { (_, candidates) -> candidates.first() }
+            .toMutableMap()
+        val entityArray = incoming.optJSONArray("entities") ?: JSONArray()
+        for (index in 0 until entityArray.length()) {
+            val entity = entityArray.optJSONObject(index) ?: continue
+            if (!entity.optBoolean("is_character") && !entity.optBoolean("is_possible_speaker")) continue
+            val canonicalName = entity.optString("canonical_name").trim()
+            if (canonicalName.isBlank()) continue
+            val normalizedName = normalizeCastName(canonicalName)
+            if (normalizedName in ambiguousCastNames) {
+                entity.remove("speaker_id")
+                continue
+            }
+            val evidence = listOf(entity.optString("description_evidence"), entity.optString("voice_notes"))
+                .filter { it.isNotBlank() }.joinToString(" | ").take(2_000)
+            val member = castByName[normalizedName]
+                ?: ensureProvisionalCastMemberInternal(projectId, canonicalName, evidence)
+            castByName[normalizedName] = member
+            val rawGender = entity.optString("gender_presentation").lowercase()
+            val gender = rawGender.takeIf { it in setOf("feminine", "masculine", "androgynous", "neutral") } ?: "neutral"
+            entity.put("speaker_id", member.id)
+            entity.put("gender_presentation", gender)
+            dao.updateCastAnalysis(
+                member.id, gender, evidence,
+                entity.optDouble("confidence", 0.0).coerceIn(0.0, 1.0), now,
+            )
+        }
         val dialogueArray = incoming.optJSONArray("dialogue") ?: JSONArray()
         for (index in 0 until dialogueArray.length()) {
             val dialogue = dialogueArray.optJSONObject(index) ?: continue
