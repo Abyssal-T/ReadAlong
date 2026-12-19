@@ -324,12 +324,16 @@ object FullBackupRestoreManager {
                         require(isSharedPreferences || isDatabasePath || isFilesPath) {
                             "Legacy backup contains an unsupported location: $path"
                         }
-                        if (isDatabasePath) require(path in databaseEntries) {
-                            "Legacy backup contains an unexpected database sidecar: $path"
+                        if (isDatabasePath) require(path.split('/').none { it.isBlank() || it == "." || it == ".." }) {
+                            "Legacy backup contains an unsafe database path."
                         }
                         if (isFilesPath) validateArchivePath(path)
 
-                        val excluded = isSharedPreferences || (isFilesPath && isExcludedLegacyFile(path))
+                        // WorkManager and platform SDKs keep their own databases in databases/.
+                        // They are disposable and must not prevent restoring ReadAlong's two Room stores.
+                        val excluded = isSharedPreferences ||
+                            (isDatabasePath && path !in databaseEntries) ||
+                            (isFilesPath && isExcludedLegacyFile(path))
                         if (excluded) {
                             skipExactly(input, size)
                         } else {
