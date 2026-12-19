@@ -591,7 +591,7 @@ class GeneratorPersistenceTest {
         repository.updateCastIdentity(cast.id, "Mira", listOf("The Wanderer"), "User-authored identity notes.", true, "character")
         val entity = JSONObject().put("canonical_name", "Mira").put("is_character", true)
             .put("is_possible_speaker", true).put("gender_presentation", "feminine")
-            .put("description_evidence", "Automated conflicting note.").put("voice_notes", "")
+            .put("description_evidence", "Automated conflicting note.").put("voice_notes", "").put("confidence", 0.99)
         val dialogue = JSONObject().put("quote", "I am here.").put("speaker_name", "The Wanderer")
             .put("matched_speaker_id", "").put("attribution_evidence", "Reviewed alias.").put("confidence", 0.98)
         val chunk = JSONObject().put("chunk_index", 0).put("block_offset", 0).put("char_offset", 0)
