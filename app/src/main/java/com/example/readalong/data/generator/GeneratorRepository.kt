@@ -100,12 +100,17 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             val dialogue = dialogueArray.optJSONObject(index) ?: continue
             val matchedId = dialogue.optString("matched_speaker_id")
             val matchedMember = matchedId.takeIf { it.isNotBlank() }?.let { dao.castMember(it) }
-            if (matchedMember != null && matchedMember.projectId == projectId) {
+            val confidence = dialogue.optDouble("confidence", 0.0)
+            val manuallyReviewed = dialogue.optBoolean("manual_reviewed")
+            if (matchedMember != null && matchedMember.projectId == projectId &&
+                (confidence >= 0.75 || manuallyReviewed)
+            ) {
                 dialogue.put("resolved_speaker_id", matchedMember.id)
                 continue
             }
+            // A low-confidence model suggestion is reviewable, not an accepted assignment.
+            dialogue.remove("resolved_speaker_id")
             val speakerName = dialogue.optString("speaker_name").trim()
-            val confidence = dialogue.optDouble("confidence", 0.0)
             if (speakerName.isBlank() || confidence < 0.75) continue
             val normalized = normalizeCastName(speakerName)
             // Shared aliases must remain unresolved for manual review; never invent a third identity.
