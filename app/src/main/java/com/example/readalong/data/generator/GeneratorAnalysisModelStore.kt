@@ -163,8 +163,8 @@ class GeneratorAnalysisModelStore(context: Context) {
 
     companion object {
         const val MODEL_FILE = "qwen3-0.6b-q4_k_m.gguf"
-        const val MODEL_URL = "https://huggingface.co/QuantFactory/Qwen3-0.6B-GGUF/resolve/4b9fb1416e9cb96d63913c70cfa93482a714a39d/Qwen3-0.6B.Q4_K_M.gguf"
-        const val MODEL_SHA256 = "7af3fdf842f87b24672f8a7f1dd50404043f0bfb71093ff91c31d2b49df4631d"
+        const val MODEL_URL = "https://huggingface.co/lm-kit/qwen-3-0.6b-instruct-gguf/resolve/main/Qwen3-0.6B-Q4_K_M.gguf"
+        const val MODEL_SHA256 = "2b1a7ed56061ad1275847412f61e8e009ada37ef865dccc25747dcc76eea9811"
         const val MIN_MODEL_BYTES = 450L * 1024 * 1024
         const val MAX_MODEL_BYTES = 550L * 1024 * 1024
         const val REQUIRED_FREE_BYTES = 1536L * 1024 * 1024
