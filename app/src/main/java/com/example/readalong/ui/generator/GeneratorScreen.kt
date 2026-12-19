@@ -695,6 +695,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                                         chaptersByProject = chaptersByProject + (
                                                                             project.id to app.generatorRepository.getChapters(project.id)
                                                                         )
+                                                                        castByProject = castByProject + (
+                                                                            project.id to app.generatorRepository.getCastMembers(project.id)
+                                                                        )
                                                                         message = "Assigned this dialogue to ${member.displayName}. Re-plan the chapter before generating speech."
                                                                     } catch (failure: Exception) {
                                                                         message = failure.message ?: "Could not save speaker review."
