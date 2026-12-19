@@ -41,7 +41,7 @@ abstract class GeneratorDatabase : RoomDatabase() {
 
         internal val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(database: SupportSQLiteDatabase) {
-                database.execSQL("CREATE TABLE IF NOT EXISTS generator_source_blocks (projectId TEXT NOT NULL, ordinal INTEGER NOT NULL, spine INTEGER NOT NULL, href TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(projectId, ordinal))")
+                database.execSQL("CREATE TABLE IF NOT EXISTS generator_source_blocks (projectId TEXT NOT NULL, ordinal INTEGER NOT NULL, spine INTEGER NOT NULL, href TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL, stylesJson TEXT NOT NULL DEFAULT '[]', centered INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(projectId, ordinal))")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_generator_source_blocks_projectId_spine ON generator_source_blocks(projectId, spine)")
             }
         }
