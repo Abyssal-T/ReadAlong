@@ -47,6 +47,8 @@ class GeneratorProjectArchive(
 
     suspend fun export(projectId: String, destination: File): GeneratorArchiveResult =
         withContext(Dispatchers.IO) {
+            com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-export-start", "Project archive export started; projectId=${projectId}")
+            try {
             val dao = database.generatorDao()
             val project = dao.project(projectId) ?: error("Audiobook project not found.")
             val chapters = dao.chapters(projectId)
@@ -152,10 +154,18 @@ class GeneratorProjectArchive(
             } finally {
                 if (temporary.exists()) temporary.delete()
             }
-            GeneratorArchiveResult(project.id, project.title, assets.size, destination.length())
+            GeneratorArchiveResult(project.id, project.title, assets.size, destination.length()).also {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-export-complete", "Project archive exported; projectId=${project.id}; assets=${assets.size}; bytes=${destination.length()}")
+            }
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-export-error", "Project archive export failed; projectId=${projectId}", failure)
+                throw failure
+            }
         }
 
     suspend fun import(archive: File): GeneratorArchiveResult = withContext(Dispatchers.IO) {
+        com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-import-start", "Project archive import started; bytes=${archive.length()}")
+        try {
         require(archive.isFile && archive.length() in 1..MAX_TOTAL_BYTES) { "Project archive is missing or exceeds the size limit." }
         val staging = File(app.cacheDir, "project-import-${System.nanoTime()}").apply {
             check(mkdirs()) { "Could not create a private import staging folder." }
@@ -378,8 +388,11 @@ class GeneratorProjectArchive(
                 if (events.isNotEmpty()) dao.importEvents(events)
                 if (importedExports.isNotEmpty()) dao.importExports(importedExports)
             }
-            GeneratorArchiveResult(project.id, project.title, verifiedAssets.size, archive.length())
+            GeneratorArchiveResult(project.id, project.title, verifiedAssets.size, archive.length()).also {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-import-complete", "Project archive imported; projectId=${project.id}; assets=${verifiedAssets.size}; bytes=${archive.length()}")
+            }
         } catch (failure: Exception) {
+            com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-import-error", "Project archive import failed", failure)
             sourceBlocksProjectId?.let { projectId ->
                 runCatching { database.generatorDao().clearSourceBlocks(projectId) }
             }
