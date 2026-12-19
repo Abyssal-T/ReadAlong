@@ -244,6 +244,9 @@ class GeneratorProjectArchive(
                 sourceEpubPath = projectFile.absolutePath,
                 updatedAt = System.currentTimeMillis(),
             )
+            require(android.os.StatFs(app.filesDir.absolutePath).availableBytes >= sourceAsset.length() + SOURCE_REINDEX_RESERVE_BYTES) {
+                "Not enough free storage to rebuild the EPUB text index safely. Free more space and retry."
+            }
             sourceBlocksProjectId = project.id
             val sourceDao = database.generatorDao()
             sourceDao.clearSourceBlocks(project.id)
@@ -518,5 +521,6 @@ class GeneratorProjectArchive(
         private const val MAX_METADATA_BYTES = 128 * 1024 * 1024
         private const val DISK_CHECK_INTERVAL = 8L * 1024 * 1024
         private const val MIN_IMPORT_RESERVE_BYTES = 256L * 1024 * 1024
+        private const val SOURCE_REINDEX_RESERVE_BYTES = 512L * 1024 * 1024
     }
 }
