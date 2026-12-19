@@ -11,6 +11,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
+import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -81,6 +82,7 @@ object FullBackupRestoreManager {
                 }.getOrDefault("unknown")
 
                 ZipOutputStream(output.buffered()).use { zip ->
+                    zip.setLevel(Deflater.BEST_SPEED)
                     val buffer = ByteArray(256 * 1024)
                     files.forEach { (archivePath, file) ->
                         val beforeLength = file.length()
