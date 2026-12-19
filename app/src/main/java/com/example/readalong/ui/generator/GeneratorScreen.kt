@@ -224,6 +224,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         }
                                     }
                                     qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
+                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "model", "Qwen speech model download and checksum verification completed")
                                     message = "Qwen Speech model downloaded and SHA-256 verified on this phone."
                                 } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
@@ -246,6 +247,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         }
                                     }
                                     qwenVoiceDesignReady = app.generatorQwenSpeechGenerator.isVoiceDesignModelReady()
+                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "model", "Qwen VoiceDesign model download and checksum verification completed")
                                     message = "Qwen VoiceDesign model downloaded and SHA-256 verified on this phone."
                                 } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
@@ -989,7 +991,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 .put("job_id", job.id)
                                                 .put("operation", job.operation)
                                                 .toString()
-                                            val submitted = app.generatorJobSubmission.submit(job, payload)
+                                            val submitted = com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-submit", "Submitting cloud job operation=${job.operation}; job=${job.id}")
+                                            app.generatorJobSubmission.submit(job, payload)
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                             message = if (submitted.alreadySubmitted) {
                                                 "This validation job was already submitted."
@@ -1067,6 +1070,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     .put("next_char_offset", textChunk.nextCharOffset)
                                                     .put("end_reached", textChunk.endReached))
                                                 .toString()
+                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-submit", "Submitting cloud job operation=${job.operation}; job=${job.id}")
                                             app.generatorJobSubmission.submit(job, payload)
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                             message = "Submitted chapter chunk ${chunkIndex + 1} (${textChunk.text.length} characters) of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
@@ -1095,6 +1099,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         loading = true
                                         scope.launch {
                                             try {
+                                                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-download", "Downloading completed M4B export job=${job.id}")
                                                 val saved = app.generatorJobMonitor.downloadM4BExport(
                                                     job.id,
                                                     File(context.cacheDir, job.id + ".artifact.zip"),
@@ -1120,6 +1125,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         loading = true
                                         scope.launch {
                                             try {
+                                                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-download", "Downloading completed chapter analysis job=${job.id}")
                                                 val result = app.generatorJobMonitor.downloadChapterAnalysis(job.id)
                                                 message = "Saved chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
                                                 localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
