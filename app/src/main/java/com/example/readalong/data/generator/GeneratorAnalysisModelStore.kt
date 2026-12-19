@@ -30,11 +30,13 @@ class GeneratorAnalysisModelStore(context: Context) {
     private val app = context.applicationContext
     private val root = File(app.filesDir, "generator-analysis-models")
     private val model = File(root, MODEL_FILE)
+    @Volatile private var verifiedLength = -1L
+    @Volatile private var verifiedModified = -1L
+    @Volatile private var verifiedValue = false
 
     fun status(): GeneratorAnalysisModelStatus {
         val available = runCatching { StatFs(app.filesDir.absolutePath).availableBytes }.getOrDefault(0L)
-        val valid = model.isFile && model.length() in MIN_MODEL_BYTES..MAX_MODEL_BYTES &&
-            runCatching { sha256(model) == MODEL_SHA256 }.getOrDefault(false)
+        val valid = verifyCached()
         return GeneratorAnalysisModelStatus(
             installed = model.isFile,
             verified = valid,
@@ -95,6 +97,11 @@ class GeneratorAnalysisModelStore(context: Context) {
                 }
                 if (model.exists()) check(model.delete()) { "Could not replace the old model file." }
                 check(partial.renameTo(model)) { "Could not publish the verified local analysis model." }
+                synchronized(this) {
+                    verifiedLength = model.length()
+                    verifiedModified = model.lastModified()
+                    verifiedValue = true
+                }
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "model", "Qwen3 0.6B analysis model downloaded and SHA-256 verified; bytes=$downloaded")
                 model
             } catch (failure: Exception) {
@@ -109,6 +116,11 @@ class GeneratorAnalysisModelStore(context: Context) {
     suspend fun delete(): Boolean = withContext(Dispatchers.IO) {
         if (!model.exists()) return@withContext true
         check(model.delete()) { "Could not delete the local analysis model." }
+        synchronized(this) {
+            verifiedLength = -1L
+            verifiedModified = -1L
+            verifiedValue = false
+        }
         com.example.readalong.data.diagnostics.DebugLog.record(app, "model", "Deleted local Qwen3 analysis model")
         true
     }
@@ -116,6 +128,24 @@ class GeneratorAnalysisModelStore(context: Context) {
     fun modelFile(): File {
         require(status().verified) { "Local analysis model is not installed and verified." }
         return model
+    }
+
+    @Synchronized
+    private fun verifyCached(): Boolean {
+        if (!model.isFile) {
+            verifiedLength = -1L
+            verifiedModified = -1L
+            verifiedValue = false
+            return false
+        }
+        val length = model.length()
+        val modified = model.lastModified()
+        if (length == verifiedLength && modified == verifiedModified) return verifiedValue
+        verifiedValue = length in MIN_MODEL_BYTES..MAX_MODEL_BYTES &&
+            runCatching { sha256(model) == MODEL_SHA256 }.getOrDefault(false)
+        verifiedLength = length
+        verifiedModified = modified
+        return verifiedValue
     }
 
     private fun sha256(file: File): String {
