@@ -72,6 +72,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
@@ -473,6 +474,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     val usedSegments = segmentsByChapter.values.flatten().count { it.speakerId == castMember.id }
                                     Text("Assigned dialogue/narration segments: $usedSegments", style = MaterialTheme.typography.bodySmall)
                                     OutlinedTextField(
+                                        value = nameDraftByCast[castMember.id] ?: castMember.displayName,
+                                        onValueChange = { nameDraftByCast = nameDraftByCast + (castMember.id to it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Character name") },
+                                        singleLine = true,
+                                    )
+                                    OutlinedTextField(
                                         value = aliasesDraftByCast[castMember.id] ?: runCatching {
                                             val a = JSONArray(castMember.aliasesJson)
                                             (0 until a.length()).map { a.optString(it) }.joinToString(", ")
@@ -497,7 +505,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         (0 until a.length()).map { a.optString(it) }.joinToString(", ")
                                                     }.getOrDefault("")
                                                     app.generatorRepository.updateCastIdentity(
-                                                        castMember.id, castMember.displayName, aliasText.split(","),
+                                                        castMember.id, nameDraftByCast[castMember.id] ?: castMember.displayName, aliasText.split(","),
                                                         notesDraftByCast[castMember.id] ?: castMember.notes,
                                                         castMember.identityLocked, castMember.castRole,
                                                     )
@@ -517,7 +525,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     }.getOrDefault("")
                                                     val nextLock = !castMember.identityLocked
                                                     app.generatorRepository.updateCastIdentity(
-                                                        castMember.id, castMember.displayName, aliasText.split(","),
+                                                        castMember.id, nameDraftByCast[castMember.id] ?: castMember.displayName, aliasText.split(","),
                                                         notesDraftByCast[castMember.id] ?: castMember.notes,
                                                         nextLock, castMember.castRole,
                                                     )
