@@ -12,8 +12,9 @@ data class GeneratorChapterPlanResult(
 
 /**
  * Converts a bounded imported-EPUB page at a time into durable speech segments. Dialogue is
- * assigned only when Gemini's saved speaker attribution is confident and the quote is found
- * in the original block; everything else remains narrator text rather than guessed casting.
+ * assigned only when Gemini's saved speaker attribution is confident or manually reviewed and
+ * the quote is found in the original block. Unresolved dialogue blocks planning; it is never
+ * silently folded into narrator narration.
  */
 class GeneratorChapterSegmentPlanner(
     private val repository: GeneratorRepository,
@@ -63,7 +64,8 @@ class GeneratorChapterSegmentPlanner(
                     val confidence = item.optDouble("confidence", 0.0)
                     val manuallyReviewed = item.optBoolean("manual_reviewed")
                     val acceptedSpeakerId = speakerId.takeIf {
-                        it in castById && (confidence >= 0.75 || manuallyReviewed)
+                        it in castById && castById[it]?.castRole != "narrator" &&
+                            (confidence >= 0.75 || manuallyReviewed)
                     }
                     // Keep uncertain dialogue as its own unassigned span; never hide it in narration.
                     DialogueQuote(quote, acceptedSpeakerId)
