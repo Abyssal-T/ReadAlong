@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "ReadAlong"
 include(":app")
 include(":wear")
+include(":backup-extractor")
