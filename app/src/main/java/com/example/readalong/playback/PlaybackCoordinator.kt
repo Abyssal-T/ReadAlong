@@ -29,6 +29,19 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
 
     init {
         scope.launch {
+            var previous: PlaybackState? = null
+            state.collect { current ->
+                val old = previous
+                if (old == null || old.isPlaying != current.isPlaying || old.bookId != current.bookId || old.error != current.error) {
+                    debug(
+                        "playback-state",
+                        "State changed; playing=${current.isPlaying}; hasBook=${current.bookId != null}; error=${current.error ?: "none"}",
+                    )
+                    previous = current
+                }
+            }
+        }
+        scope.launch {
             store.state.collect { if (it.isPlaying && selectedDemo.value) { demo.pause(); selectedDemo.value = false } }
         }
         scope.launch {
