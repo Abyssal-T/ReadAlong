@@ -51,6 +51,43 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
     var resumeDialog by remember { mutableStateOf(false) }
     var resetSoundSheet by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    var fullBackupBusy by remember { mutableStateOf(false) }
+    var fullBackupMessage by remember { mutableStateOf<String?>(null) }
+    var pendingFullRestore by remember { mutableStateOf<com.example.readalong.data.backup.FullBackupRestoreSummary?>(null) }
+    val fullBackupExport = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            fullBackupBusy = true
+            try {
+                val output = context.contentResolver.openOutputStream(uri) ?: error("Could not create the selected backup file.")
+                val summary = com.example.readalong.data.backup.FullBackupRestoreManager.export(app, output)
+                fullBackupMessage = "Full backup exported: ${summary.fileCount} files, ${summary.bytes / (1024 * 1024)} MB."
+                android.widget.Toast.makeText(context, fullBackupMessage, android.widget.Toast.LENGTH_LONG).show()
+            } catch (failure: Exception) {
+                fullBackupMessage = failure.message ?: "Full backup export failed."
+                android.widget.Toast.makeText(context, fullBackupMessage, android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                fullBackupBusy = false
+            }
+        }
+    }
+    val fullBackupImport = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            fullBackupBusy = true
+            try {
+                val input = context.contentResolver.openInputStream(uri) ?: error("Could not read the selected backup file.")
+                pendingFullRestore = com.example.readalong.data.backup.FullBackupRestoreManager.prepareRestore(context, input)
+            } catch (failure: Exception) {
+                fullBackupMessage = failure.message ?: "Full backup validation failed."
+                android.widget.Toast.makeText(context, fullBackupMessage, android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                fullBackupBusy = false
+            }
+        }
+    }
     val soundFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri: android.net.Uri? ->
         if (uri != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -170,6 +207,19 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
         SettingsSection("About") {
             SettingsGroup {
                 UpdateSettings()
+                SettingsRow(
+                    "Export full backup",
+                    summary = "Library, imported EPUBs, generator projects, audio, and app settings",
+                    enabled = !fullBackupBusy,
+                    onClick = { fullBackupExport.launch("readalong-full-backup.zip") },
+                )
+                SettingsRow(
+                    "Restore full backup",
+                    summary = "Validate a backup, then restart and restore it safely",
+                    enabled = !fullBackupBusy,
+                    onClick = { fullBackupImport.launch(arrayOf("application/zip", "application/octet-stream")) },
+                )
+                fullBackupMessage?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 SettingsRow("Debug log", Modifier.testTag("settings_debug_log"), summary = "View, copy, or export app diagnostics", onClick = { debugLogPage = true })
                 SettingsRow("About ReadAlong", onClick = onAbout)
                 SettingsRow(if (copied) "Crash details copied" else "Copy crash details for support", onClick = { scope.launch {
@@ -235,6 +285,43 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
             }
         }, confirmButton = { TextButton(onClick = { save { it.copy(resumeRewind = choice) }; resumeDialog = false }) { Text(tr("OK")) } },
             dismissButton = { TextButton(onClick = { resumeDialog = false }) { Text(tr("Cancel")) } })
+    }
+    pendingFullRestore?.let { summary ->
+        AlertDialog(
+            onDismissRequest = {
+                com.example.readalong.data.backup.FullBackupRestoreManager.cancelPreparedRestore(context)
+                pendingFullRestore = null
+            },
+            title = { Text("Restore full backup?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This replaces the current ReadAlong library and audiobook-generator databases and restores the backed-up app files.")
+                    Text("Validated contents: ${summary.fileCount} files · ${summary.bytes / (1024 * 1024)} MB · backup app version ${summary.sourceAppVersion}.")
+                    Text("Cloud credentials and Android Keystore keys are not included. Re-enter provider credentials after restoring on a new device.")
+                    Text("Audio stored outside ReadAlong's private app storage may need to be selected again. Downloaded AI model weights are not included.")
+                    Text("The app will restart to complete the restore. Keep the original backup file until the restored library opens successfully.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !fullBackupBusy, onClick = {
+                    fullBackupBusy = true
+                    runCatching {
+                        com.example.readalong.data.backup.FullBackupRestoreManager.scheduleRestore(context)
+                        android.widget.Toast.makeText(context, "Restore scheduled. ReadAlong will restart now.", android.widget.Toast.LENGTH_LONG).show()
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                    }.onFailure { failure ->
+                        fullBackupBusy = false
+                        fullBackupMessage = failure.message ?: "Could not schedule restore."
+                    }
+                }) { Text("Restore and restart") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    com.example.readalong.data.backup.FullBackupRestoreManager.cancelPreparedRestore(context)
+                    pendingFullRestore = null
+                }) { Text("Cancel") }
+            },
+        )
     }
     if (resetSoundSheet) com.example.readalong.ui.components.ActionSheet({ resetSoundSheet = false }, "Reset sound", "Plays when a shake resets the timer") {
         items(com.example.readalong.data.preferences.ResetSounds) { sound ->

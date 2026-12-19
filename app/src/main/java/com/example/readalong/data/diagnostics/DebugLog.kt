@@ -56,17 +56,6 @@ object DebugLog {
         record(context, "debug-log", "Log cleared by user")
     }
 
-    private fun sanitize(input: String): String {
-        var value = input.replace(Regex("[\\r\\n\\t]+"), " ")
-        value = Regex("(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+")
-            .replace(value) { "${it.groupValues[1]}[REDACTED]" }
-        value = Regex("(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,})")
-            .replace(value, "[REDACTED_CREDENTIAL]")
-        value = Regex("(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)(\\s*[:=]\\s*)[^\\s,;]+")
-            .replace(value) { "${it.groupValues[1]}${it.groupValues[2]}[REDACTED]" }
-        value = Regex("(?i)([?&](?:token|key|password|access_token)=)[^&\\s]+")
-            .replace(value) { "${it.groupValues[1]}[REDACTED]" }
-        value = Regex("/(?:data/user/0|data/data)/[^\\s)]+").replace(value, "[APP_PRIVATE_PATH]")
-        return value
-    }
+    private fun sanitize(input: String): String =
+        CrashDiagnostics.redactPortable(input).replace(Regex("[\\r\\n\\t]+"), " ")
 }
