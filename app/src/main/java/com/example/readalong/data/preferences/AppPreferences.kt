@@ -64,6 +64,10 @@ data class AppPreferences(
     val resetVolume: Int = 40,
     /** The language Whistle transcribes in: a [com.example.readalong.domain.transcription.TranscriptionLanguages] code, or "auto" to detect it. */
     val transcriptionLanguage: String = com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO,
+    /** Text-analysis provider policy; speech synthesis remains independently local. */
+    val generatorAnalysisMode: String = "CLOUD_FIRST",
+    val generatorCloudAllowed: Boolean = true,
+    val generatorCloudFallbackAllowed: Boolean = false,
 )
 
 val ResumeRewinds = listOf("OFF", "SHORT", "LONG", "SMART", "SENTENCE")
@@ -115,6 +119,9 @@ class AppPreferencesStore(private val context: Context) {
         (p[intPreferencesKey("reset_volume")] ?: 40).coerceIn(0, 100),
         p[stringPreferencesKey("transcription_language")]?.takeIf { com.example.readalong.domain.transcription.TranscriptionLanguages.valid(it) }
             ?: com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO,
+        p[stringPreferencesKey("generator_analysis_mode")]?.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "CLOUD_FIRST",
+        p[booleanPreferencesKey("generator_cloud_allowed")] ?: true,
+        p[booleanPreferencesKey("generator_cloud_fallback_allowed")] ?: false,
     )
     val preferences = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map(::decode)
     suspend fun update(change: (AppPreferences) -> AppPreferences) {
@@ -162,6 +169,9 @@ class AppPreferencesStore(private val context: Context) {
         p[intPreferencesKey("reset_volume")] = value.resetVolume.coerceIn(0, 100)
         p[stringPreferencesKey("transcription_language")] = value.transcriptionLanguage
             .takeIf { com.example.readalong.domain.transcription.TranscriptionLanguages.valid(it) } ?: com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO
+        p[stringPreferencesKey("generator_analysis_mode")] = value.generatorAnalysisMode.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "CLOUD_FIRST"
+        p[booleanPreferencesKey("generator_cloud_allowed")] = value.generatorCloudAllowed
+        p[booleanPreferencesKey("generator_cloud_fallback_allowed")] = value.generatorCloudFallbackAllowed
         }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.readalong.ui.launch.LaunchAppearance.request(context, decode(saved)) }
     }
