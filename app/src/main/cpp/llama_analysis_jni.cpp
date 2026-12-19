@@ -249,7 +249,10 @@ Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeGenerate(
             throwState(env, "Could not initialize local text sampling.");
             return nullptr;
         }
-        llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
+        llama_sampler_chain_add(sampler, llama_sampler_init_top_k(20));
+        llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.8f, 1));
+        llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.7f));
+        llama_sampler_chain_add(sampler, llama_sampler_init_dist(1234));
         llama_batch batch = llama_batch_init(1, 0, 1);
         if (!batch.token || !batch.pos || !batch.seq_id || !batch.logits) {
             llama_batch_free(batch);
