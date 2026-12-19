@@ -1117,9 +1117,25 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                 },
                             ) { Text("Align all word timings") }
-                            val hasAnyGeneratedAudio = allProjectSegments.any { it.audioPath != null && it.audioSha256 != null }
+                            val orderedExportChapters = projectChapters.sortedBy { it.ordinal }
+                            val exportSegmentsByChapter = allProjectSegments.groupBy { it.chapterId }
+                                .mapValues { (_, items) -> items.sortedBy { it.ordinal } }
+                            val completedChaptersAvailable = orderedExportChapters.takeWhile { chapter ->
+                                val items = exportSegmentsByChapter[chapter.id].orEmpty()
+                                items.isNotEmpty() && items.all { it.audioPath != null && it.audioSha256 != null }
+                            }.isNotEmpty()
+                            var currentProgressAvailable = false
+                            for (chapter in orderedExportChapters) {
+                                val items = exportSegmentsByChapter[chapter.id].orEmpty()
+                                if (items.isEmpty()) break
+                                val readyPrefix = items.takeWhile { it.audioPath != null && it.audioSha256 != null }
+                                if (readyPrefix.isEmpty()) break
+                                currentProgressAvailable = true
+                                if (readyPrefix.size < items.size) break
+                            }
+                            val hasAnyExportableAudio = completedChaptersAvailable || currentProgressAvailable
                             OutlinedButton(
-                                enabled = hasAnyGeneratedAudio && tokenSaved && payloadKeySaved && !loading,
+                                enabled = hasAnyExportableAudio && tokenSaved && payloadKeySaved && !loading,
                                 onClick = { m4bExportScopePickerProjectId = project.id },
                             ) { Text("Export M4B…") }
                             if (m4bExportScopePickerProjectId == project.id) {
@@ -1130,7 +1146,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Text("Each export is a new snapshot built from existing verified audio. Rebuilding never regenerates or replaces saved segments.")
                                             TextButton(
-                                                enabled = hasAnyGeneratedAudio,
+                                                enabled = completedChaptersAvailable,
                                                 onClick = {
                                                     submitM4BExport(project.id, com.example.readalong.data.generator.GeneratorM4BExportScope.COMPLETED_CHAPTERS)
                                                 },
@@ -1138,7 +1154,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 Text("Completed chapters only")
                                             }
                                             TextButton(
-                                                enabled = hasAnyGeneratedAudio,
+                                                enabled = currentProgressAvailable,
                                                 onClick = {
                                                     submitM4BExport(project.id, com.example.readalong.data.generator.GeneratorM4BExportScope.CURRENT_PROGRESS)
                                                 },
