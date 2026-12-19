@@ -93,11 +93,25 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                 }
                 val unverifiable = comparison?.optJSONArray("unverifiable_chunks") ?: JSONArray()
                 val currentBuild = GeneratorLocalAnalysisBuildFingerprint.current()
+                val currentUnverifiable = linkedSetOf<Int>()
                 for (index in 0 until unverifiable.length()) {
                     val entry = unverifiable.optJSONObject(index) ?: continue
                     if (entry.optString("app_build") == currentBuild) {
-                        entry.optInt("chunk_index", -1).takeIf { it >= 0 }?.let(compared::add)
+                        entry.optInt("chunk_index", -1).takeIf { it >= 0 }?.let {
+                            compared.add(it)
+                            currentUnverifiable.add(it)
+                        }
                     }
+                }
+                val storedProviderResults = comparison?.optJSONObject("provider_results_by_chunk")
+                compared.toList().forEach { chunkIndex ->
+                    if (chunkIndex in currentUnverifiable) return@forEach
+                    val localBuild = storedProviderResults
+                        ?.optJSONObject(chunkIndex.toString())
+                        ?.optJSONObject("local")
+                        ?.optJSONObject("provenance")
+                        ?.optString("app_build")
+                    if (localBuild != currentBuild) compared.remove(chunkIndex)
                 }
                 val candidates = (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }
                     .filter { record ->
