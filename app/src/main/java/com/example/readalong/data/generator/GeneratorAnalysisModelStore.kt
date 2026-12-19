@@ -1,6 +1,7 @@
 package com.example.readalong.data.generator
 
 import android.content.Context
+import android.app.ActivityManager
 import android.os.StatFs
 import java.io.File
 import java.io.FileOutputStream
@@ -13,6 +14,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 
 data class GeneratorAnalysisModelProgress(val downloadedBytes: Long, val totalBytes: Long?)
+
+data class GeneratorAnalysisMemoryStatus(
+    val ready: Boolean,
+    val totalBytes: Long,
+    val availableBytes: Long,
+    val message: String,
+)
 
 data class GeneratorAnalysisModelStatus(
     val installed: Boolean,
@@ -33,6 +41,24 @@ class GeneratorAnalysisModelStore(context: Context) {
     @Volatile private var verifiedLength = -1L
     @Volatile private var verifiedModified = -1L
     @Volatile private var verifiedValue = false
+
+    fun memoryStatus(): GeneratorAnalysisMemoryStatus {
+        val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        if (manager == null) {
+            return GeneratorAnalysisMemoryStatus(false, 0L, 0L, "Android could not report available memory.")
+        }
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        val ready = info.totalMem >= MIN_TOTAL_MEMORY_BYTES &&
+            info.availMem >= MIN_AVAILABLE_MEMORY_BYTES &&
+            !info.lowMemory
+        val message = when {
+            info.totalMem < MIN_TOTAL_MEMORY_BYTES -> "Local inference requires a device with at least 4 GB of RAM."
+            info.lowMemory || info.availMem < MIN_AVAILABLE_MEMORY_BYTES -> "Close other apps and free at least 1.25 GB of available memory before local inference."
+            else -> "Memory headroom is sufficient for the small local model."
+        }
+        return GeneratorAnalysisMemoryStatus(ready, info.totalMem, info.availMem, message)
+    }
 
     fun status(): GeneratorAnalysisModelStatus {
         val available = runCatching { StatFs(app.filesDir.absolutePath).availableBytes }.getOrDefault(0L)
