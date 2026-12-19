@@ -345,6 +345,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     .put("next_char_offset", 0)
                                     .put("end_reached", true)
                                 try {
+                                    val runtimeInfo = app.generatorLocalAnalysisEngine.runtimeInfo()
                                     val raw = app.generatorLocalAnalysisEngine.generate(
                                         com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
                                         com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(
@@ -360,7 +361,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         it.copy(generatorLocalAnalysisValidatedVersion = (com.example.readalong.BuildConfig.VERSION_NAME + ":" + com.example.readalong.BuildConfig.VERSION_CODE))
                                     }
                                     localAnalysisTestMessage = "Local model passed schema and quote checks in ${elapsed} ms."
-                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-self-test", "Local model passed on-device self-test; durationMs=${elapsed}")
+                                    com.example.readalong.data.diagnostics.DebugLog.record(
+                                        app,
+                                        "local-analysis-self-test",
+                                        "Local model passed on-device self-test; durationMs=${elapsed}; runtime=${runtimeInfo.take(800)}",
+                                    )
                                 } catch (failure: Exception) {
                                     app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
                                     localAnalysisTestMessage = failure.message ?: "Local model self-test failed."
