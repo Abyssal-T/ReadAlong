@@ -309,7 +309,12 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         }
         require(!canonicalCollision) { "Another character already uses that canonical name." }
         require(role in setOf("character", "narrator", "incidental")) { "Invalid cast role." }
-        val cleanAliases = aliases.map { it.trim().take(200) }
+        // Preserve the previous canonical name as an alias when a user renames a character.
+        // It can be removed in a later alias-only edit once old references are no longer needed.
+        val aliasInputs = if (normalizeCastName(member.displayName) != normalizedCleanName) {
+            listOf(member.displayName) + aliases
+        } else aliases
+        val cleanAliases = aliasInputs.map { it.trim().take(200) }
             .filter { it.isNotBlank() && !it.equals(cleanName, ignoreCase = true) }
             .distinctBy { normalizeCastName(it) }
             .take(100)
