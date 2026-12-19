@@ -69,9 +69,11 @@ class GeneratorM4BExportStore(
                 destination.delete()
                 throw failure
             }
+            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export", "M4B export committed and SHA-256 verified; bytes=$copied; chapters=$chapterCount")
             export
         } catch (failure: Exception) {
             temporary.delete()
+            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export-error", "M4B export commit failed", failure)
             throw failure
         }
     }
@@ -97,7 +99,9 @@ class GeneratorM4BExportStore(
         val export = repository.getExport(exportId) ?: return@withContext false
         val file = resolve(export)
         if (file.exists() && !file.delete()) error("Could not delete the M4B export file.")
-        repository.deleteExport(exportId)
+        val deleted = repository.deleteExport(exportId)
+        com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export", "Deleted M4B export; success=$deleted")
+        deleted
     }
 
     fun resolve(export: GeneratorExportEntity): File {
