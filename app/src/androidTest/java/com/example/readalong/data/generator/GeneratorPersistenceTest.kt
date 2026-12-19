@@ -29,6 +29,7 @@ import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,13 +53,35 @@ class GeneratorPersistenceTest {
         val repository = GeneratorRepository(db)
         val projectId = "export-${UUID.randomUUID()}"
         repository.createProject(projectId, "Export test", "7".repeat(64), "/private/export.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter 1", 0, 100)
+        val segment = repository.ensureSegment(
+            projectId = projectId,
+            chapterId = chapter.id,
+            stableKey = "chapter-1:block-1",
+            ordinal = 0,
+            sourceText = "A short generated sentence.",
+            speakerId = null,
+            voiceProfileId = null,
+        )
         val source = File(context.cacheDir, "test-${UUID.randomUUID()}.m4b")
         val bytes = "fake-m4b-container".toByteArray()
         source.writeBytes(bytes)
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         val store = GeneratorM4BExportStore(context, repository)
-        val export = store.commitExport(projectId, source, sha, durationMs = 1_000, chapterCount = 1)
+        val export = store.commitExport(
+            projectId,
+            source,
+            sha,
+            durationMs = 1_000,
+            chapterCount = 1,
+            exportScope = GeneratorM4BExportScope.CURRENT_PROGRESS.wireValue,
+            segmentIds = listOf(segment.id),
+        )
+        assertEquals(GeneratorM4BExportScope.CURRENT_PROGRESS.wireValue, export.exportScope)
+        assertEquals(listOf(segment.id), (0 until org.json.JSONArray(export.segmentIdsJson).length()).map {
+            org.json.JSONArray(export.segmentIdsJson).getString(it)
+        })
         assertTrue(store.verifyExport(export.id))
         assertTrue(store.resolve(export).isFile)
         store.resolve(export).writeBytes("tampered".toByteArray())
