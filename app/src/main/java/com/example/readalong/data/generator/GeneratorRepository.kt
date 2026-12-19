@@ -62,7 +62,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             val gender = rawGender.takeIf { it in setOf("feminine", "masculine", "androgynous", "neutral") } ?: "neutral"
             entity.put("speaker_id", member.id)
             entity.put("gender_presentation", gender)
-            if (!member.identityLocked) dao.updateProvisionalCastDetails(member.id, gender, evidence, now)
+            dao.updateCastAnalysis(
+                member.id, gender, evidence,
+                entity.optDouble("confidence", 0.0).coerceIn(0.0, 1.0), now,
+            )
         }
         val aliasCandidates = mutableMapOf<String, MutableList<GeneratorCastEntity>>()
         dao.castMembers(projectId).forEach { member ->
@@ -325,7 +328,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             identityKind = "provisional",
             genderPresentation = "neutral",
             voiceProfileId = null,
-            notes = evidence.take(2_000),
+            notes = "",
+            analysisEvidence = evidence.take(2_000),
             createdAt = now,
             updatedAt = now,
         )
