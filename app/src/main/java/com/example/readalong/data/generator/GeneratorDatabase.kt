@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GeneratorEventEntity::class,
         GeneratorExportEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class GeneratorDatabase : RoomDatabase() {
@@ -34,8 +34,15 @@ abstract class GeneratorDatabase : RoomDatabase() {
                 GeneratorDatabase::class.java,
                 "audiobook-generator.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build().also { instance = it }
+        }
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN analysisEvidence TEXT NOT NULL DEFAULT ''")
+                database.execSQL("ALTER TABLE generator_cast ADD COLUMN analysisConfidence REAL NOT NULL DEFAULT 0.0")
+            }
         }
 
         private val MIGRATION_2_3 = object : Migration(2, 3) {
