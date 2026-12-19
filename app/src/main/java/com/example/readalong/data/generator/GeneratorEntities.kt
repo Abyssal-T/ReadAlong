@@ -1,5 +1,6 @@
 package com.example.readalong.data.generator
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -41,14 +42,14 @@ data class GeneratorCastEntity(
     val voiceProfileId: String? = null,
     val notes: String = "",
     /** AI-observed evidence is separate from user-authored identity notes. */
-    val analysisEvidence: String = "",
-    val analysisConfidence: Double = 0.0,
+    @ColumnInfo(defaultValue = "''") val analysisEvidence: String = "",
+    @ColumnInfo(defaultValue = "0.0") val analysisConfidence: Double = 0.0,
     /** User-maintained alternate names stay attached to the canonical cast ID. */
-    val aliasesJson: String = "[]",
+    @ColumnInfo(defaultValue = "'[]'") val aliasesJson: String = "[]",
     /** Locked identities are not silently altered by later chapter analysis. */
-    val identityLocked: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val identityLocked: Boolean = false,
     /** character, narrator, or incidental */
-    val castRole: String = "character",
+    @ColumnInfo(defaultValue = "'character'") val castRole: String = "character",
     val createdAt: Long,
     val updatedAt: Long,
 )
