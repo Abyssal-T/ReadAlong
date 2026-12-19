@@ -85,8 +85,9 @@ class GeneratorProjectArchive(
             }
             exports.forEach { export ->
                 val file = File(export.filePath).canonicalFile
-                require(file.parentFile == exportRoot.canonicalFile && file.isFile) {
-                    "M4B export is missing or outside private export storage: ${export.id}."
+                require(file.parentFile == exportRoot.canonicalFile && file.isFile && file.length() == export.bytes &&
+                    sha256(file).equals(export.sha256, ignoreCase = true)) {
+                    "M4B export is missing, corrupt, or outside private export storage: ${export.id}."
                 }
                 assets["assets/exports/${safeId(export.id)}.m4b"] = file
             }
