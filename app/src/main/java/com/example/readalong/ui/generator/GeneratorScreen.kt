@@ -445,7 +445,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         }
                     }) { Text(if (generatorPreferences.generatorCloudFallbackAllowed) "Disable cloud fallback" else "Allow cloud fallback") }
                     Text(
-                        "Cloud use: ${if (generatorPreferences.generatorCloudAllowed) "permitted" else "blocked"} · fallback: ${if (generatorPreferences.generatorCloudFallbackAllowed) "permitted" else "blocked"}",
+                        "Cloud text analysis: ${if (generatorPreferences.generatorCloudAllowed) "permitted" else "blocked"} · fallback: ${if (generatorPreferences.generatorCloudFallbackAllowed) "permitted" else "blocked"}",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
