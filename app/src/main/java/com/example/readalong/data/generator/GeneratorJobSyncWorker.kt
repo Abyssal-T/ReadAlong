@@ -68,6 +68,19 @@ class GeneratorJobSyncWorker(
             }
             val projects = app.generatorRepository.observeProjects().first()
             for (project in projects) {
+                val staleLocalJobs = app.generatorRepository.getJobs(project.id).filter { job ->
+                    job.operation == "analyze-chapter-local" &&
+                        job.status in setOf("queued", "running") &&
+                        System.currentTimeMillis() - job.updatedAt > LOCAL_JOB_STALE_AFTER_MS
+                }
+                staleLocalJobs.forEach { job ->
+                    app.generatorRepository.recordJobResult(
+                        job.id,
+                        "failed",
+                        error = "Local analysis was interrupted before its result was saved. Retry the next chapter chunk.",
+                    )
+                    DebugLog.record(app, "local-analysis-recovery", "Marked interrupted local analysis checkpoint for retry; job=${job.id}")
+                }
                 if (canSyncCloudJobs) {
                     val jobs = try {
                         app.generatorJobMonitor.sync(project.id)
@@ -149,6 +162,7 @@ class GeneratorJobSyncWorker(
 object GeneratorJobSyncScheduler {
     private const val PERIODIC_NAME = "readalong-generator-job-recovery"
     private const val IMMEDIATE_NAME = "readalong-generator-job-recovery-now"
+    private const val LOCAL_JOB_STALE_AFTER_MS = 30L * 60 * 1000
 
     private fun constraints() = Constraints.Builder().build()
 
