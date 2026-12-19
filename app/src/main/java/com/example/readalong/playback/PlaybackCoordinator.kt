@@ -118,8 +118,10 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
         remember(com.example.readalong.domain.model.JumpKind.SEEK, positionMs)
         seekTo(positionMs)
     }
-    private fun seekTo(positionMs: Long) = if (selectedDemo.value) demo.seek(positionMs) else run {
-        connection.command(SEEK_BOOK, Bundle().apply { putLong("positionMs", positionMs.coerceAtLeast(0)) })
+    private fun seekTo(positionMs: Long) {
+        if (selectedDemo.value) demo.seek(positionMs) else scope.launch {
+            connection.command(SEEK_BOOK, Bundle().apply { putLong("positionMs", positionMs.coerceAtLeast(0)) })
+        }
     }
     override fun skip(deltaMs: Long) {
         debug("playback-skip", "Skip requested; deltaMs=${deltaMs}; positionMs=${state.value.positionMs}")
@@ -131,14 +133,23 @@ class PlaybackCoordinator(context: Context, repository: BookRepository, private 
         debug("playback-speed", "Playback speed changed; speed=${rounded}")
         if (selectedDemo.value) demo.speed(rounded) else scope.launch { connection.controller().setPlaybackSpeed(rounded) }
     }
-    override fun sleep(minutes: Int?) = if (selectedDemo.value) demo.sleep(minutes) else run {
-        connection.command(SLEEP_TIMER, Bundle().apply { putInt("minutes", minutes ?: 0) })
+    override fun sleep(minutes: Int?) {
+        debug("playback-sleep-timer", "Sleep timer changed; minutes=${minutes ?: 0}")
+        if (selectedDemo.value) demo.sleep(minutes) else scope.launch {
+            connection.command(SLEEP_TIMER, Bundle().apply { putInt("minutes", minutes ?: 0) })
+        }
     }
-    override fun sleepMore(minutes: Int) = if (selectedDemo.value) demo.sleepMore(minutes) else run {
-        connection.command(SLEEP_TIMER, Bundle().apply { putInt("addMinutes", minutes) })
+    override fun sleepMore(minutes: Int) {
+        debug("playback-sleep-timer", "Sleep timer extended; minutes=${minutes}")
+        if (selectedDemo.value) demo.sleepMore(minutes) else scope.launch {
+            connection.command(SLEEP_TIMER, Bundle().apply { putInt("addMinutes", minutes) })
+        }
     }
-    override fun sleepAtChapterEnd() = if (selectedDemo.value) demo.sleepAtChapterEnd() else run {
-        connection.command(SLEEP_TIMER, Bundle().apply { putBoolean("chapterEnd", true) })
+    override fun sleepAtChapterEnd() {
+        debug("playback-sleep-timer", "Sleep at chapter end requested")
+        if (selectedDemo.value) demo.sleepAtChapterEnd() else scope.launch {
+            connection.command(SLEEP_TIMER, Bundle().apply { putBoolean("chapterEnd", true) })
+        }
     }
     override fun chapter(index: Int) {
         debug("playback-chapter", "Chapter navigation requested; index=${index}; demo=${selectedDemo.value}")
