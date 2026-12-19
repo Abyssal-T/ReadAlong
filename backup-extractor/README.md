@@ -31,7 +31,7 @@ The helper tests run-as com.example.readalong first. If this check fails, it wil
 4. Tap **Create backup** and save ReadAlong-data-backup.tar.gz somewhere safe.
 5. Reopen ReadAlong after the backup finishes.
 
-A successful archive is not yet an import into a newer ReadAlong build. Keep the archive unchanged until the matching restore/import path is implemented and tested.
+A successful archive can be imported by newer ReadAlong builds that include legacy TAR.GZ restore support: open Settings → Restore full backup and select the saved archive. The importer validates the TAR headers and SQLite databases, merges WAL data safely, restores app-private files and DataStore settings, and intentionally skips shared_prefs and downloaded model weights. Cloud credentials must be entered again because their Android Keystore keys cannot be transferred.
 
 ## Build
 
