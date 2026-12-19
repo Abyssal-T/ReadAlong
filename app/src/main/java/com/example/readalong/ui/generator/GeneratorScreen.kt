@@ -549,7 +549,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 OutlinedButton(enabled = !loading, onClick = {
                                     scope.launch {
                                         try {
-                                            app.generatorRepository.ensureProvisionalCastMember(project.id, "Narrator", "Narration voice for the audiobook.")
+                                            val narrator = app.generatorRepository.ensureProvisionalCastMember(project.id, "Narrator", "Narration voice for the audiobook.")
+                                            app.generatorRepository.updateCastIdentity(
+                                                narrator.id, narrator.displayName, emptyList(),
+                                                narrator.notes, narrator.identityLocked, "narrator",
+                                            )
                                             castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                             message = "Added a narrator voice slot."
                                         } catch (failure: Exception) {
