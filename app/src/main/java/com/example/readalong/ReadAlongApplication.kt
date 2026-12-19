@@ -10,6 +10,10 @@ import com.example.readalong.domain.repository.BookRepository
 import com.example.readalong.playback.DemoPlaybackController
 
 class ReadAlongApplication : Application() {
+    @Volatile var isForeground: Boolean = false
+        private set
+    private var startedActivityCount: Int = 0
+
     // One database/repository for the application; no global mutable state or DI framework.
     val database by lazy { ReadAlongDatabase.create(this) }
     val audioImporter by lazy { com.example.readalong.data.importing.AudioImporter(this, database, onEpubFound = { id, uri -> importedEpub.import(id, uri) }, onImported = { processing.imported(it) }, onTranscriptFound = { id, uri ->
@@ -86,10 +90,15 @@ class ReadAlongApplication : Application() {
         // The launcher icon and launch colors switch once no ReadAlong screen is showing (see LaunchAppearance).
         registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: android.app.Activity) {
+                startedActivityCount++
+                isForeground = true
                 com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "lifecycle", "Activity started: ${activity.javaClass.simpleName}")
                 com.example.readalong.ui.launch.LaunchAppearance.activityStarted()
             }
             override fun onActivityStopped(activity: android.app.Activity) {
+                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                isForeground = startedActivityCount > 0
+                if (!isForeground) com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(this@ReadAlongApplication)
                 com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "lifecycle", "Activity stopped: ${activity.javaClass.simpleName}")
                 if (com.example.readalong.ui.launch.LaunchAppearance.activityStopped()) applicationScope.launch {
                     try { com.example.readalong.ui.launch.LaunchAppearance.flush(this@ReadAlongApplication) }
