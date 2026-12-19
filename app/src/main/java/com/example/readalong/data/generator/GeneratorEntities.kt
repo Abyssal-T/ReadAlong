@@ -117,3 +117,15 @@ data class GeneratorEventEntity(
     val detailsJson: String? = null,
     val createdAt: Long,
 )
+
+
+/** Source EPUB text blocks retained for portable projects restored without a library book entry. */
+@Entity(tableName = "generator_source_blocks", primaryKeys = ["projectId", "ordinal"], indices = [Index(value = ["projectId", "spine"])])
+data class GeneratorSourceBlockEntity(
+    val projectId: String,
+    val ordinal: Int,
+    val spine: Int,
+    val href: String,
+    val text: String,
+    val kind: String,
+)
