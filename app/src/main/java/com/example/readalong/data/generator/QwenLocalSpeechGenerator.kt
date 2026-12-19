@@ -32,11 +32,27 @@ class QwenLocalSpeechGenerator(
     fun isSpeechModelReady(): Boolean = modelStore.isSpeechModelReady()
     fun isVoiceDesignModelReady(): Boolean = modelStore.isVoiceDesignReady()
 
-    suspend fun downloadSpeechModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
-        modelStore.downloadSpeechModel(onProgress)
+    suspend fun downloadSpeechModel(onProgress: (QwenDownloadProgress) -> Unit = {}) {
+        com.example.readalong.data.diagnostics.DebugLog.record(appContext, "model-download", "Qwen CustomVoice model download requested")
+        try {
+            modelStore.downloadSpeechModel(onProgress)
+            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "model-download", "Qwen CustomVoice model and tokenizer verified")
+        } catch (failure: Exception) {
+            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "model-download-error", "Qwen CustomVoice model download failed", failure)
+            throw failure
+        }
+    }
 
-    suspend fun downloadVoiceDesignModel(onProgress: (QwenDownloadProgress) -> Unit = {}) =
-        modelStore.downloadVoiceDesign(onProgress)
+    suspend fun downloadVoiceDesignModel(onProgress: (QwenDownloadProgress) -> Unit = {}) {
+        com.example.readalong.data.diagnostics.DebugLog.record(appContext, "model-download", "Qwen VoiceDesign model download requested")
+        try {
+            modelStore.downloadVoiceDesign(onProgress)
+            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "model-download", "Qwen VoiceDesign model and tokenizer verified")
+        } catch (failure: Exception) {
+            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "model-download-error", "Qwen VoiceDesign model download failed", failure)
+            throw failure
+        }
+    }
 
     suspend fun createDesignedVoice(
         projectId: String,
@@ -139,6 +155,7 @@ class QwenLocalSpeechGenerator(
         onProgress: QwenEngine.ProgressCallback? = null,
     ): GeneratorSegmentEntity = operationMutex.withLock {
         withContext(Dispatchers.IO) {
+            com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Starting local speech generation; segment=$segmentId")
             val segment = repository.getSegment(segmentId) ?: error("Unknown audiobook segment.")
             if (segment.audioPath != null && segment.audioSha256 != null && audioStore.verifySegment(segmentId)) {
                 return@withContext segment
@@ -176,7 +193,9 @@ class QwenLocalSpeechGenerator(
                     result.errorMsg ?: "Qwen CustomVoice did not return speech audio."
                 }
                 val wav = PcmWav.encode(samples, result.sampleRate)
-                audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
+                val saved = audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
+                com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Local speech generation saved and verified; segment=$segmentId; bytes=${wav.size}")
+                saved
             } finally {
                 native.setProgressCallback(null)
             }
@@ -269,6 +288,7 @@ class QwenLocalSpeechGenerator(
     }
 
     override fun close() {
+        com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Closing local Qwen inference engine")
         engine?.close()
         engine = null
         loadedTalker = null
