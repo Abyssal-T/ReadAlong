@@ -147,7 +147,7 @@ class GeneratorJobMonitor(
             val durationMs = export.optLong("duration_ms")
             val chapterCount = export.optInt("chapter_count")
             val exportScope = export.optString("export_scope", GeneratorM4BExportScope.FULL.wireValue)
-            val expectedChapters = repository.getChapters(job.projectId)
+            val expectedChapters = repository.getChapters(job.projectId).sortedBy { it.ordinal }
             val sourceChapterCount = export.optInt("source_chapter_count", expectedChapters.size)
             val chapterOrder = expectedChapters.associate { it.id to it.ordinal }
             val currentSegments = repository.getSegments(job.projectId).sortedWith(
@@ -208,6 +208,16 @@ class GeneratorJobMonitor(
             val projectChapterIds = expectedChapters.map { it.id }.toSet()
             require(selectedChapters.all { it in projectChapterIds }) {
                 "M4B export contains a chapter that is not part of the indexed EPUB."
+            }
+            val selectedChapterOrdinals = expectedChapters.filter { it.id in selectedChapters }.map { it.ordinal }
+            require(selectedChapterOrdinals == selectedChapterOrdinals.indices.toList()) {
+                "M4B export skips a chapter before its last included chapter."
+            }
+            selectedIds.mapNotNull(currentById::get).groupBy { it.chapterId }.values.forEach { chapterSegments ->
+                val ordinals = chapterSegments.map { it.ordinal }.sorted()
+                require(ordinals == ordinals.indices.toList()) {
+                    "M4B export skips a speech segment within an included chapter."
+                }
             }
             val selectedIdSet = selectedIds.toSet()
             val projectOrder = currentSegments.map { it.id }.filter { it in selectedIdSet }
