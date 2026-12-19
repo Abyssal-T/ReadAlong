@@ -17,6 +17,7 @@ internal object NativeLlamaRuntime {
         }
     }
 
+    external fun nativeRuntimeInfo(): String
     external fun nativeLoad(modelPath: String, contextTokens: Int, threads: Int): Long
     external fun nativeGenerate(handle: Long, systemPrompt: String, userPrompt: String, maxTokens: Int): String
     external fun nativeRelease(handle: Long)
@@ -37,6 +38,11 @@ class GeneratorLocalAnalysisEngine(
             NativeLlamaRuntime.ensureLoaded()
             modelStore.status().verified
         }.getOrDefault(false)
+    }
+
+    suspend fun runtimeInfo(): String = withContext(Dispatchers.IO) {
+        NativeLlamaRuntime.ensureLoaded()
+        NativeLlamaRuntime.nativeRuntimeInfo()
     }
 
     suspend fun load(): Boolean = withContext(Dispatchers.IO) {

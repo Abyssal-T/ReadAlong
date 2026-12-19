@@ -61,6 +61,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
     val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
     val generatorPreferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
+    val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == (com.example.readalong.BuildConfig.VERSION_NAME + ":" + com.example.readalong.BuildConfig.VERSION_CODE)
     var aiModePicker by remember { mutableStateOf(false) }
     var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
     var token by remember { mutableStateOf("") }
@@ -76,6 +77,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var qwenVoiceDesignReady by remember { mutableStateOf(false) }
     var localAnalysisModelReady by remember { mutableStateOf(false) }
     var localAnalysisEngineReady by remember { mutableStateOf(false) }
+    var localAnalysisTestBusy by remember { mutableStateOf(false) }
+    var localAnalysisTestMessage by remember { mutableStateOf<String?>(null) }
     var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -276,12 +279,14 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     Text("Text-analysis provider", style = MaterialTheme.typography.titleMedium)
                     Text("Mode: " + generatorPreferences.generatorAnalysisMode.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Local inference is separate from Qwen speech. The Qwen3 0.6B Instruct Q4_K_M model package can be downloaded and checksum-verified now, but local-only and hybrid generation remain blocked until the native inference engine passes validation.",
+                        "Local inference is separate from Qwen speech. Download the Qwen3 0.6B Instruct Q4_K_M model, then run the on-device self-test before enabling local-only, local-first, or hybrid analysis.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        "Local model: " + (if (localAnalysisModelReady) "downloaded and SHA-256 verified" else "not downloaded") + " · engine: " + (if (localAnalysisEngineReady) "ready" else "not ready") + " · 484 MB",
+                        "Local model: " + (if (localAnalysisModelReady) "downloaded and SHA-256 verified" else "not downloaded") +
+                            " · engine: " + (if (localAnalysisEngineReady) "ready" else "not ready") +
+                            " · self-test: " + (if (localAnalysisSelfTestPassed) "passed for this app build" else "required") + " · 484 MB",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -294,6 +299,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                     localAnalysisModelReady = app.generatorAnalysisModelStore.status().verified
                                     localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
+                                    app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
                                     message = if (localAnalysisEngineReady) "Local Qwen3 model downloaded, verified, and ready for on-device analysis." else "Model downloaded and verified, but the native inference library is unavailable on this build."
                                 } catch (failure: Exception) {
                                     message = failure.message ?: "Could not download the local analysis model."
@@ -306,7 +312,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         TextButton(enabled = !loading && localAnalysisModelReady, onClick = {
                             scope.launch {
                                 runCatching { app.generatorAnalysisModelStore.delete() }
-                                    .onSuccess { localAnalysisModelReady = false; message = "Local analysis model deleted." }
+                                    .onSuccess {
+                                        localAnalysisModelReady = false
+                                        localAnalysisEngineReady = false
+                                        app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
+                                        message = "Local analysis model deleted."
+                                    }
                                     .onFailure { message = it.message ?: "Could not delete the model." }
                             }
                         }) { Text("Delete") }
@@ -317,6 +328,59 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 (progress.totalBytes?.let { " / " + (it / (1024 * 1024)) + " MB" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                    OutlinedButton(
+                        enabled = localAnalysisEngineReady && !localAnalysisTestBusy && !loading,
+                        onClick = {
+                            scope.launch {
+                                localAnalysisTestBusy = true
+                                val startedAt = android.os.SystemClock.elapsedRealtime()
+                                val testChapterId = "local-model-self-test"
+                                val excerpt = "Mira stepped into the room. \"Stop right there,\" she said."
+                                val chunk = JSONObject()
+                                    .put("chunk_index", 0)
+                                    .put("block_offset", 0)
+                                    .put("char_offset", 0)
+                                    .put("next_block_offset", 1)
+                                    .put("next_char_offset", 0)
+                                    .put("end_reached", true)
+                                try {
+                                    val runtimeInfo = app.generatorLocalAnalysisEngine.runtimeInfo()
+                                    val raw = app.generatorLocalAnalysisEngine.generate(
+                                        com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
+                                        com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(
+                                            testChapterId, "Local model self-test", excerpt, JSONArray(),
+                                        ),
+                                        maxTokens = 500,
+                                    )
+                                    com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
+                                        raw, testChapterId, excerpt, emptySet(), chunk,
+                                    )
+                                    val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+                                    app.appPreferences.update {
+                                        it.copy(generatorLocalAnalysisValidatedVersion = (com.example.readalong.BuildConfig.VERSION_NAME + ":" + com.example.readalong.BuildConfig.VERSION_CODE))
+                                    }
+                                    localAnalysisTestMessage = "Local model passed schema and quote checks in ${elapsed} ms."
+                                    com.example.readalong.data.diagnostics.DebugLog.record(
+                                        app,
+                                        "local-analysis-self-test",
+                                        "Local model passed on-device self-test; durationMs=${elapsed}; runtime=${runtimeInfo.take(800)}",
+                                    )
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
+                                    localAnalysisTestMessage = failure.message ?: "Local model self-test failed."
+                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-self-test-error", "Local model failed on-device self-test", failure)
+                                } finally {
+                                    runCatching { app.generatorLocalAnalysisEngine.unload() }
+                                    localAnalysisTestBusy = false
+                                }
+                            }
+                        },
+                    ) { Text(if (localAnalysisTestBusy) "Testing local model…" else "Test local model") }
+                    localAnalysisTestMessage?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     OutlinedButton(onClick = { aiModePicker = true }) { Text("Choose analysis mode") }
                     TextButton(onClick = {
@@ -1217,7 +1281,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             val providerPlan = com.example.readalong.data.generator.GeneratorAnalysisProviderPolicy.plan(
                                                 analysisMode,
                                                 com.example.readalong.data.generator.GeneratorAnalysisAvailability(
-                                                    localReady = localAnalysisEngineReady,
+                                                    localReady = localAnalysisEngineReady && localAnalysisSelfTestPassed,
                                                     cloudReady = tokenSaved && payloadKeySaved,
                                                     cloudPermitted = generatorPreferences.generatorCloudAllowed,
                                                 ),
@@ -1315,6 +1379,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                                     chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
                                                     message = "Local Qwen3 analysis saved for chunk ${chunkIndex + 1} of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
                                                 } catch (localFailure: Exception) {
                                                     app.generatorRepository.recordJobResult(localJob.id, "failed", error = localFailure.message ?: "Local analysis failed.")
                                                     if (com.example.readalong.data.generator.GeneratorAnalysisProvider.CLOUD in providerPlan.fallback) {
@@ -1453,6 +1519,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         )
                                                         message = "Saved cloud analysis and ran local verification. ${comparison.optInt("discrepancy_count")} total differences; ${comparison.optInt("unresolved_count")} need review."
                                                         com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify", "Compared cloud and local chapter results; chapter=${result.chapterId}; chunk=${result.chunkIndex}")
+                                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                        throw cancelled
                                                     } catch (verificationFailure: Exception) {
                                                         message = "Cloud analysis was saved. Local verification could not complete: " + (verificationFailure.message ?: "unknown local verification error")
                                                         com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify-error", "Cloud result saved but local verification failed", verificationFailure)

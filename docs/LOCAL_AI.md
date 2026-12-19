@@ -8,6 +8,7 @@
 - SHA-256: `2b1a7ed56061ad1275847412f61e8e009ada37ef865dccc25747dcc76eea9811`.
 - Model weights are downloaded only after the user taps Download. They remain in app-private storage and are excluded from Android backup and project archives.
 - The local engine uses a 4,096-token context, bounded chapter excerpts, one inference at a time, and unloads the model after each analysis to release memory.
+- Before local providers can be selected for generation, the app runs an on-device smoke test that validates generated JSON and quote provenance. The pass is recorded against the app version and must be repeated after an app update or model replacement.
 - The JNI boundary converts UTF-16/UTF-8 explicitly so non-ASCII book text is preserved.
 
 ## Provider modes
