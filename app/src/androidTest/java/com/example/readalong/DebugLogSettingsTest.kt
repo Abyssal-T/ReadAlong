@@ -1,6 +1,6 @@
 package com.example.readalong
 
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,9 +29,9 @@ class DebugLogSettingsTest {
 
             compose.setContent { ReadAlongTheme { SettingsScreen(app, {}, {}, {}) } }
             compose.onNodeWithTag("settings_debug_log").performScrollTo().performClick()
-            compose.onNodeWithText("Copy all").assertExists()
-            compose.onNodeWithText("Download .txt").assertExists()
-            compose.onNodeWithText("Log contents").assertExists()
+            compose.onNodeWithText("Copy all").assertIsDisplayed()
+            compose.onNodeWithText("Download .txt").assertIsDisplayed()
+            compose.onNodeWithText("Log contents").assertIsDisplayed()
         } finally {
             DebugLog.clear(app)
         }
