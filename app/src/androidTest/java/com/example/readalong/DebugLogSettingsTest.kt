@@ -1,7 +1,6 @@
 package com.example.readalong
 
 import androidx.compose.ui.test.assertExists
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,7 +31,7 @@ class DebugLogSettingsTest {
             compose.onNodeWithTag("settings_debug_log").performScrollTo().performClick()
             compose.onNodeWithText("Copy all").assertExists()
             compose.onNodeWithText("Download .txt").assertExists()
-            compose.onNode(hasSetTextAction(), useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("Log contents").assertExists()
         } finally {
             DebugLog.clear(app)
         }
