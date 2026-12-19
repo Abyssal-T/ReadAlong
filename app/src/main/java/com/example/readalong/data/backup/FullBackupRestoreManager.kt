@@ -728,7 +728,7 @@ object FullBackupRestoreManager {
     }
 
     private fun validateArchivePath(path: String) {
-        require(path.isNotBlank() && !path.startsWith('/') && '\\' !in path && path.split('/').none { it == ".." || it.isBlank() }) {
+        require(path.isNotBlank() && !path.startsWith('/') && '\\' !in path && path.split('/').none { it == ".." || it == "." || it.isBlank() }) {
             "Backup contains an unsafe file path."
         }
         require(path.startsWith("files/") || path == "databases/$READALONG_DB" || path == "databases/$GENERATOR_DB") {
