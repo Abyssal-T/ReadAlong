@@ -59,6 +59,8 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
     private val books = database.bookDao()
     private val folderLock = kotlinx.coroutines.sync.Mutex()
     private val importLock = kotlinx.coroutines.sync.Mutex()
+    private fun debug(event: String, detail: String, failure: Throwable? = null) =
+        com.example.readalong.data.diagnostics.DebugLog.record(context, event, detail, failure)
     /** Saved folders, less any being removed (see [FolderRemovals]). */
     val folders = kotlinx.coroutines.flow.combine(media.observeFolders(), FolderRemovals.folders) { saved, removing -> if (removing.isEmpty()) saved else saved.filter { it.uri !in removing } }
     private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
@@ -90,13 +92,20 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
     }
 
     suspend fun importFiles(uris: List<Uri>, persistAccess: Boolean = true): ImportResult = withContext(Dispatchers.IO) {
-        require(uris.isNotEmpty()) { "No audio files selected." }
-        if (persistAccess) uris.forEach(::persist)
-        val selected = uris.distinct().map { Source(it, displayName(it)) }.filter { supported(it.name) }
-        require(selected.isNotEmpty()) { "Choose MP3, M4A, M4B, AAC, OGG, FLAC or WAV audio files." }
-        val key = selected.map { it.uri.toString() }.sorted().joinToString("\n")
-        val (id, added) = requireNotNull(importGroup(selected, "files:$key", null, null, explicit = true))
-        ImportResult(listOf(id), "Audiobook added. Open it to listen.", if (added) listOf(id) else emptyList())
+        debug("audio-import-start", "Selected audio import; uriCount=${uris.size}")
+        try {
+            require(uris.isNotEmpty()) { "No audio files selected." }
+            if (persistAccess) uris.forEach(::persist)
+            val selected = uris.distinct().map { Source(it, displayName(it)) }.filter { supported(it.name) }
+            require(selected.isNotEmpty()) { "Choose MP3, M4A, M4B, AAC, OGG, FLAC or WAV audio files." }
+            val key = selected.map { it.uri.toString() }.sorted().joinToString("\n")
+            val (id, added) = requireNotNull(importGroup(selected, "files:$key", null, null, explicit = true))
+            debug("audio-import-complete", "Audio import finished; selectedFiles=${selected.size}; newBook=${added}")
+            ImportResult(listOf(id), "Audiobook added. Open it to listen.", if (added) listOf(id) else emptyList())
+        } catch (failure: Exception) {
+            debug("audio-import-error", "Audio file import failed", failure)
+            throw failure
+        }
     }
 
     /**
@@ -105,13 +114,21 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
      * a whole library that was added by mistake as one book is split into its books.
      */
     suspend fun addFolder(uri: Uri, mode: FolderMode, persistAccess: Boolean = true, restoreDeleted: Boolean = mode == FolderMode.ONE_BOOK, restore: Set<String> = emptySet()): ImportResult = withContext(Dispatchers.IO) {
-        if (persistAccess) persist(uri)
-        val root = requireNotNull(DocumentFile.fromTreeUri(context, uri)) { "Couldn't open this folder." }
-        folderLock.withLock {
-            media.folder(uri.toString())?.takeIf { it.mode != mode.name }?.let { dropFolderBooks(it.uri) }
-            media.putFolder(FolderEntity(uri.toString(), root.name ?: "Audiobooks", mode.name, null, SCAN_INCOMPLETE))
-            FolderRemovals.finish(uri.toString())
-            scanLocked(uri, explicit = restoreDeleted, restore = restore)
+        debug("audio-folder-import-start", "Folder import requested; mode=${mode.name}; restoreDeleted=${restoreDeleted}")
+        try {
+            if (persistAccess) persist(uri)
+            val root = requireNotNull(DocumentFile.fromTreeUri(context, uri)) { "Couldn't open this folder." }
+            folderLock.withLock {
+                media.folder(uri.toString())?.takeIf { it.mode != mode.name }?.let { dropFolderBooks(it.uri) }
+                media.putFolder(FolderEntity(uri.toString(), root.name ?: "Audiobooks", mode.name, null, SCAN_INCOMPLETE))
+                FolderRemovals.finish(uri.toString())
+                scanLocked(uri, explicit = restoreDeleted, restore = restore).also {
+                    debug("audio-folder-import-complete", "Folder scan completed; mode=${mode.name}; importedBooks=${it.bookIds.size}")
+                }
+            }
+        } catch (failure: Exception) {
+            debug("audio-folder-import-error", "Folder import failed; mode=${mode.name}", failure)
+            throw failure
         }
     }
 
@@ -186,7 +203,17 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
     }
 
     /** [restore]: names of book folders the person asked for again (an Audible download), which come back even if deleted earlier. */
-    suspend fun scan(uri: Uri, restore: Set<String> = emptySet()): ImportResult = folderLock.withLock { scanLocked(uri, restore = restore) }
+    suspend fun scan(uri: Uri, restore: Set<String> = emptySet()): ImportResult = withContext(Dispatchers.IO) {
+        debug("audio-folder-rescan-start", "Saved audio folder rescan requested")
+        try {
+            folderLock.withLock { scanLocked(uri, restore = restore) }.also {
+                debug("audio-folder-rescan-complete", "Saved audio folder rescan completed; importedBooks=${it.bookIds.size}")
+            }
+        } catch (failure: Exception) {
+            debug("audio-folder-rescan-error", "Saved audio folder rescan failed", failure)
+            throw failure
+        }
+    }
 
     suspend fun bookCount(folderUri: String): Int = withContext(Dispatchers.IO) { media.folderBooks(folderUri).size }
 
