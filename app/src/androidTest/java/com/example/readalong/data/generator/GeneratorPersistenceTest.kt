@@ -575,4 +575,37 @@ class GeneratorPersistenceTest {
         assertTrue(plannedAgain.sourceText == "Original text")
         assertTrue(plannedAgain.status == "pending")
     }
+
+
+    @Test fun reviewedAliasesResolveDialogueAndLockedNotesStayUserOwned() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "alias-cast-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Alias cast", "6".repeat(64), "/private/alias.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+        val cast = repository.ensureProvisionalCastMember(projectId, "Mira", "Initial evidence.")
+        repository.updateCastIdentity(cast.id, "Mira", listOf("The Wanderer"), "User-authored identity notes.", true, "character")
+        val entity = JSONObject().put("canonical_name", "Mira").put("is_character", true)
+            .put("is_possible_speaker", true).put("gender_presentation", "feminine")
+            .put("description_evidence", "Automated conflicting note.").put("voice_notes", "")
+        val dialogue = JSONObject().put("quote", "I am here.").put("speaker_name", "The Wanderer")
+            .put("matched_speaker_id", "").put("attribution_evidence", "Reviewed alias.").put("confidence", 0.98)
+        val chunk = JSONObject().put("chunk_index", 0).put("block_offset", 0).put("char_offset", 0)
+            .put("next_block_offset", 10).put("next_char_offset", 0).put("end_reached", true)
+        val analysis = JSONObject().put("chapter_id", chapter.id)
+            .put("entities", JSONArray().put(entity)).put("dialogue", JSONArray().put(dialogue))
+            .put("unresolved_references", JSONArray()).put("chunk", chunk).toString()
+        repository.saveChapterAnalysis(projectId, chapter.id, analysis)
+        val saved = repository.getCastMember(cast.id)!!
+        val savedAnalysis = JSONObject(repository.getChapter(chapter.id)!!.analysisJson!!)
+        val savedDialogue = savedAnalysis.getJSONArray("dialogue").getJSONObject(0)
+        assertTrue(saved.identityLocked)
+        assertTrue(saved.notes == "User-authored identity notes.")
+        assertTrue(saved.aliasesJson.contains("The Wanderer"))
+        assertTrue(savedDialogue.optString("resolved_speaker_id") == cast.id)
+        assertTrue(repository.getCastMembers(projectId).size == 1)
+    }
 }
