@@ -309,7 +309,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             castMemberId, cleanName, aliasesJson, notes.take(4_000), locked, role,
             System.currentTimeMillis(),
         ) == 1) { "Could not update character identity." }
-        event(member.projectId, "cast_identity_updated", "Updated the saved identity for $cleanName.", castMemberId)
+        event(member.projectId, "cast_identity_updated", "Updated the saved identity for $cleanName.")
     }
 
     suspend fun reviewDialogueSpeaker(
@@ -338,7 +338,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         check(dao.saveChapterAnalysis(chapterId, analysis.toString(), chapter.status) == 1) {
             "Could not save the reviewed speaker assignment."
         }
-        event(projectId, "dialogue_speaker_reviewed", "Assigned dialogue to ${member.displayName}.", chapterId)
+        event(projectId, "dialogue_speaker_reviewed", "Assigned dialogue to ${member.displayName}.")
     }
 
     suspend fun saveCastMember(member: GeneratorCastEntity) = database.withTransaction {
