@@ -276,7 +276,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     Text("Text-analysis provider", style = MaterialTheme.typography.titleMedium)
                     Text("Mode: " + generatorPreferences.generatorAnalysisMode.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Local inference is separate from Qwen speech. The Qwen3 0.6B Q4 model package can be downloaded and checksum-verified now, but local-only and hybrid generation remain blocked until the native inference engine passes validation.",
+                        "Local inference is separate from Qwen speech. The Qwen3 0.6B Instruct Q4_K_M model package can be downloaded and checksum-verified now, but local-only and hybrid generation remain blocked until the native inference engine passes validation.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
