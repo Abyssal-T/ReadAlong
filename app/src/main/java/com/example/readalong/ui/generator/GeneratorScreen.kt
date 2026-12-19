@@ -99,6 +99,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     }
                     message = "Saved " + (selected.bytes / (1024L * 1024L)) + " MB M4B to the selected folder."
                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                     message = failure.message ?: "Could not save the M4B file."
                 } finally {
                     pendingExport = null
@@ -179,6 +180,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 chaptersByProject = chaptersByProject + (project.id to chapters)
                 message = "Project ready: ${project.title}. Indexed ${chapters.size} chapter sections in bounded pages. Your EPUB remains on this phone."
             } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                 message = failure.message ?: "Could not create the project."
             } finally {
                 loading = false
@@ -224,6 +226,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
                                     message = "Qwen Speech model downloaded and SHA-256 verified on this phone."
                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                     message = failure.message ?: "Could not download Qwen CustomVoice."
                                 } finally {
                                     loading = false
@@ -245,6 +248,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     qwenVoiceDesignReady = app.generatorQwenSpeechGenerator.isVoiceDesignModelReady()
                                     message = "Qwen VoiceDesign model downloaded and SHA-256 verified on this phone."
                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                     message = failure.message ?: "Could not download Qwen VoiceDesign."
                                 } finally {
                                     loading = false
@@ -311,6 +315,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     localJobs = projects.flatMap { project -> app.generatorRepository.getJobs(project.id) }
                                     message = "GitHub connection and local job checkpoints refreshed."
                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                     message = failure.message ?: "GitHub connection failed."
                                 } finally { loading = false }
                             }
@@ -378,6 +383,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", generated))
                                         message = "Random AES-256 key saved and copied. Add it to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
                                     } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                         message = failure.message ?: "Could not create the payload key."
                                     }
                                 }
@@ -523,6 +529,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                                     message = "Saved identity details for ${castMember.displayName}."
                                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                     message = failure.message ?: "Could not save character details."
                                                 }
                                             }
@@ -543,6 +550,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                                     message = if (nextLock) "Locked ${castMember.displayName}; chapter analysis will preserve this identity." else "Unlocked ${castMember.displayName}."
                                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                     message = failure.message ?: "Could not change identity lock."
                                                 }
                                             }
@@ -580,6 +588,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
                                                     message = "Created an original synthetic voice and reusable Qwen prompt for ${castMember.displayName}."
                                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                     message = failure.message ?: "Could not create the character voice."
                                                 } finally {
                                                     loading = false
@@ -602,6 +611,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                             message = "Added a narrator voice slot."
                                         } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not add narrator."
                                         }
                                     }
@@ -628,6 +638,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             newCharacterNameByProject = newCharacterNameByProject + (project.id to "")
                                             message = "Added or confirmed ${character.displayName} in this book's character list."
                                         } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not add this character."
                                         }
                                     }
@@ -700,6 +711,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                                         )
                                                                         message = "Assigned this dialogue to ${member.displayName}. Re-plan the chapter before generating speech."
                                                                     } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                                         message = failure.message ?: "Could not save speaker review."
                                                                     }
                                                                 }
@@ -752,6 +764,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 segmentsByChapter = segmentsByChapter + refreshed
                                                 message = "Planned ${results.sumOf { it.createdOrReusedSegments }} segments across ${results.size} analyzed chapters."
                                             } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not plan project speech."
                                             } finally {
                                                 loading = false
@@ -774,6 +787,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 segmentsByChapter = segmentsByChapter + refreshed
                                                 message = "Generated or verified $count speech segments across the analyzed chapters."
                                             } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not generate project speech."
                                             } finally {
                                                 loading = false
@@ -798,6 +812,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audio))
                                                     aligned++
                                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                     failed++
                                                 }
                                                 qwenProgress = "Aligned $aligned of ${index + 1} · ${projectUnalignedSegments.size} pending"
@@ -806,6 +821,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             segmentsByChapter = segmentsByChapter + refreshed
                                             message = "Saved word-level timing for $aligned segments. ${if (failed > 0) "$failed segments need retry." else ""}"
                                         } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not align project speech."
                                         } finally {
                                             loading = false
@@ -827,6 +843,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                             message = "Submitted full-book M4B assembly. GitHub will return the finished audiobook as a temporary artifact."
                                         } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not submit the M4B export."
                                         } finally {
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
@@ -858,6 +875,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     exportsByProject = exportsByProject + (project.id to app.generatorRepository.getExports(project.id))
                                                     message = "Deleted the phone-local M4B export."
                                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                     message = failure.message ?: "Could not delete M4B export."
                                                 }
                                             }
@@ -884,6 +902,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
                                                     message = "Planned ${result.createdOrReusedSegments} segments: ${result.narratorSegments} narrator, ${result.dialogueSegments} character dialogue, and ${result.unresolvedDialogueQuotes} unassigned dialogue passages to review."
                                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                     message = failure.message ?: "Could not plan chapter speech."
                                                 } finally { loading = false }
                                             }
@@ -902,6 +921,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
                                                     message = "Generated or verified $count chapter speech segments on this phone."
                                                 } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                     message = failure.message ?: "Could not generate chapter speech."
                                                 } finally {
                                                     loading = false
@@ -929,6 +949,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         app.generatorSegmentAligner.alignAndSave(segment.id, durationMs)
                                                         aligned++
                                                     } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                         failed++
                                                     }
                                                     qwenProgress = "Aligned $aligned of ${index + 1} · ${unalignedSegments.size} pending"
@@ -936,6 +957,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
                                                 message = "Saved real word-level timestamps for $aligned segments. ${if (failed > 0) "$failed segments need an alignment retry." else ""}"
                                             } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not align generated speech."
                                             } finally {
                                                 loading = false
@@ -975,6 +997,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 "Encrypted validation job uploaded and dispatched to GitHub Actions."
                                             }
                                         } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not submit the validation job."
                                         } finally { loading = false }
                                     }
@@ -1048,6 +1071,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                             message = "Submitted chapter chunk ${chunkIndex + 1} (${textChunk.text.length} characters) of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
                                         } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not submit chapter analysis."
                                         } finally { loading = false }
                                     }
@@ -1080,6 +1104,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                                 message = "Saved verified M4B to phone storage: " + saved.chapterCount + " chapters, " + (saved.bytes / (1024L * 1024L)) + " MB."
                                             } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not save the M4B artifact."
                                             } finally {
                                                 loading = false
@@ -1101,6 +1126,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 castByProject = castByProject + (job.projectId to app.generatorRepository.getCastMembers(job.projectId))
                                                 chaptersByProject = chaptersByProject + (job.projectId to app.generatorRepository.getChapters(job.projectId))
                                             } catch (failure: Exception) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not download chapter analysis."
                                             } finally {
                                                 loading = false
