@@ -37,7 +37,7 @@ on:
         type: string
       job_id:
         description: Idempotent job identifier
-        required: true
+        required: false
         type: string
       operation:
         description: Bounded production operation
@@ -50,11 +50,11 @@ on:
           - assemble-m4b
       payload_url:
         description: Short-lived HTTPS URL for encrypted job JSON (never a permanent project URL)
-        required: true
+        required: false
         type: string
       payload_sha256:
         description: SHA-256 of the downloaded payload
-        required: true
+        required: false
         type: string
 
 permissions:
@@ -97,31 +97,31 @@ jobs:
       # PR validation and Android packaging share this runner and checkout.
       # Workflow-dispatch jobs skip Android setup entirely.
       - name: Set up Java
-        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk') || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Android SDK
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
       - name: Install Android build dependencies
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         run: |
           sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           test -d "$ANDROID_HOME/platforms/android-37.0"
           ln -sfn android-37.0 "$ANDROID_HOME/platforms/android-37"
 
       - name: Set up Gradle
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare persistent APK signing identity (when configured)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         env:
           READALONG_KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 }}
           READALONG_KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD }}
@@ -140,7 +140,7 @@ jobs:
           fi
 
       - name: Build ARM64 APKs and run focused JVM tests
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         run: |
           mkdir -p "$RUNNER_TEMP/readalong-ci-apks"
           gradle_args=(--no-configuration-cache assembleGithubDebug assembleGithubDebugAndroidTest testGithubDebugUnitTest
@@ -158,7 +158,7 @@ jobs:
           cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
 
       - name: Upload ARM64 APKs
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: actions/upload-artifact@v4
         with:
           name: readalong-ci-apks
@@ -179,7 +179,7 @@ jobs:
           retention-days: 7
 
       - name: Validate dispatch metadata
-        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk' && inputs.operation != 'build-apk'
         env:
           PROJECT_ID: ${{ inputs.project_id }}
           JOB_ID: ${{ inputs.job_id }}
@@ -204,7 +204,7 @@ jobs:
           PY
 
       - name: Download, decrypt, and validate encrypted job payload
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
         env:
           PAYLOAD_URL: ${{ inputs.payload_url }}
           PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
