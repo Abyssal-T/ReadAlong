@@ -609,4 +609,34 @@ class GeneratorPersistenceTest {
         assertTrue(savedDialogue.optString("resolved_speaker_id") == cast.id)
         assertTrue(repository.getCastMembers(projectId).size == 1)
     }
+
+
+    @Test fun sharedAliasRemainsUnresolvedInsteadOfCreatingOrGuessingIdentity() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "ambiguous-alias-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Ambiguous alias", "5".repeat(64), "/private/ambiguous.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+        val mira = repository.ensureProvisionalCastMember(projectId, "Mira")
+        val jon = repository.ensureProvisionalCastMember(projectId, "Jon")
+        repository.updateCastIdentity(mira.id, "Mira", listOf("The Wanderer"), "", true, "character")
+        repository.updateCastIdentity(jon.id, "Jon", listOf("The Wanderer"), "", true, "character")
+        val entity = JSONObject().put("canonical_name", "Mira").put("is_character", true)
+            .put("is_possible_speaker", true).put("gender_presentation", "neutral")
+        val dialogue = JSONObject().put("quote", "Who is there?").put("speaker_name", "The Wanderer")
+            .put("matched_speaker_id", "").put("confidence", 0.99)
+        val chunk = JSONObject().put("chunk_index", 0).put("block_offset", 0).put("char_offset", 0)
+            .put("next_block_offset", 10).put("next_char_offset", 0).put("end_reached", true)
+        val analysis = JSONObject().put("chapter_id", chapter.id)
+            .put("entities", JSONArray().put(entity)).put("dialogue", JSONArray().put(dialogue))
+            .put("unresolved_references", JSONArray()).put("chunk", chunk).toString()
+        repository.saveChapterAnalysis(projectId, chapter.id, analysis)
+        val saved = JSONObject(repository.getChapter(chapter.id)!!.analysisJson!!)
+            .getJSONArray("dialogue").getJSONObject(0)
+        assertTrue(saved.optString("resolved_speaker_id").isBlank())
+        assertTrue(repository.getCastMembers(projectId).size == 2)
+    }
 }
