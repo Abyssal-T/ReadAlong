@@ -73,8 +73,12 @@ class ReadAlongApplication : Application() {
         Thread({ runCatching { com.example.readalong.data.importing.OwnFolderProvider.migrate(this) } }, "own-folder-migration").start()
         // The launcher icon and launch colors switch once no ReadAlong screen is showing (see LaunchAppearance).
         registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: android.app.Activity) = com.example.readalong.ui.launch.LaunchAppearance.activityStarted()
+            override fun onActivityStarted(activity: android.app.Activity) {
+                com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "lifecycle", "Activity started: ${activity.javaClass.simpleName}")
+                com.example.readalong.ui.launch.LaunchAppearance.activityStarted()
+            }
             override fun onActivityStopped(activity: android.app.Activity) {
+                com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "lifecycle", "Activity stopped: ${activity.javaClass.simpleName}")
                 if (com.example.readalong.ui.launch.LaunchAppearance.activityStopped()) applicationScope.launch {
                     try { com.example.readalong.ui.launch.LaunchAppearance.flush(this@ReadAlongApplication) }
                     catch (cancelled: CancellationException) { throw cancelled }
@@ -126,7 +130,13 @@ class ReadAlongApplication : Application() {
         applicationScope.launch {
             // Each pause writes the book's progress beside it, for ReadAlong for Windows to pick up.
             var wasPlaying: String? = null
+            var previousPlaybackState: String? = null
             playbackStore.state.collect { state ->
+                val playbackSignature = "${state.bookId != null}:${state.isPlaying}"
+                if (playbackSignature != previousPlaybackState) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "playback", "Playback state changed; hasBook=${state.bookId != null}; playing=${state.isPlaying}")
+                    previousPlaybackState = playbackSignature
+                }
                 val stopped = wasPlaying?.takeIf { state.bookId != it || !state.isPlaying }
                 wasPlaying = state.bookId?.takeIf { state.isPlaying }
                 if (stopped != null) launch {
