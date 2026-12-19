@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import com.example.readalong.domain.epub.EpubParser
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -155,6 +158,7 @@ class GeneratorProjectArchive(
             check(mkdirs()) { "Could not create a private import staging folder." }
         }
         val installed = mutableListOf<File>()
+        var sourceBlocksProjectId: String? = null
         try {
             val extracted = linkedMapOf<String, File>()
             var total = 0L
@@ -234,7 +238,30 @@ class GeneratorProjectArchive(
             }
             val projectFile = File(sourceRoot, safeId(originalProject.id) + ".epub")
             installAsset(sourceAsset, projectFile, installed)
-            val project = originalProject.copy(sourceEpubPath = projectFile.absolutePath, updatedAt = System.currentTimeMillis())
+            val project = originalProject.copy(
+                sourceBookId = null,
+                sourceEditionId = null,
+                sourceEpubPath = projectFile.absolutePath,
+                updatedAt = System.currentTimeMillis(),
+            )
+            sourceBlocksProjectId = project.id
+            val sourceDao = database.generatorDao()
+            EpubParser().parseStreaming(projectFile, { currentCoroutineContext().ensureActive() }) { batch ->
+                sourceDao.putSourceBlocks(batch.map { block ->
+                    GeneratorSourceBlockEntity(
+                        projectId = project.id,
+                        ordinal = block.ordinal,
+                        spine = block.spine,
+                        href = block.href,
+                        text = block.text,
+                        kind = block.kind,
+                    )
+                })
+            }
+            val sourceBlockCount = sourceDao.sourceBlockCount(project.id)
+            require(sourceBlockCount > 0 && chaptersSafeEnd(document) <= sourceBlockCount) {
+                "The source EPUB did not reproduce the chapter ranges stored in this project archive."
+            }
 
             val chapters = decodeEntities(document.optJSONArray("chapters"), GeneratorChapterEntity::class.java)
             val cast = decodeEntities(document.optJSONArray("cast"), GeneratorCastEntity::class.java)
@@ -343,11 +370,24 @@ class GeneratorProjectArchive(
             }
             GeneratorArchiveResult(project.id, project.title, verifiedAssets.size, archive.length())
         } catch (failure: Exception) {
+            sourceBlocksProjectId?.let { projectId ->
+                runCatching { database.generatorDao().clearSourceBlocks(projectId) }
+            }
             installed.asReversed().forEach { runCatching { it.delete() } }
             throw failure
         } finally {
             staging.deleteRecursively()
         }
+    }
+
+    private fun chaptersSafeEnd(document: JSONObject): Int {
+        val chapters = document.optJSONArray("chapters") ?: return 0
+        var maximum = 0
+        for (index in 0 until chapters.length()) {
+            val chapter = chapters.optJSONObject(index) ?: continue
+            maximum = maxOf(maximum, chapter.optInt("sourceEnd", 0))
+        }
+        return maximum
     }
 
     private fun installAsset(source: File, destination: File, installed: MutableList<File>) {
