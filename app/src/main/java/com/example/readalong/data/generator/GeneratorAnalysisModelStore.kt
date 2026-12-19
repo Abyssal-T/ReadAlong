@@ -194,5 +194,7 @@ class GeneratorAnalysisModelStore(context: Context) {
         const val MIN_MODEL_BYTES = 450L * 1024 * 1024
         const val MAX_MODEL_BYTES = 550L * 1024 * 1024
         const val REQUIRED_FREE_BYTES = 1536L * 1024 * 1024
+        const val MIN_TOTAL_MEMORY_BYTES = 4L * 1024 * 1024 * 1024
+        const val MIN_AVAILABLE_MEMORY_BYTES = 1280L * 1024 * 1024
     }
 }
