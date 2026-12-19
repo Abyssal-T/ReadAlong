@@ -511,6 +511,7 @@ object FullBackupRestoreManager {
     fun scheduleRestore(context: Context) {
         check(stageRoot(context).isDirectory) { "No validated full backup is staged for restore." }
         committedMarker(context).delete()
+        File(context.noBackupFilesDir, "full-restore-error.txt").delete()
         pendingMarker(context).writeText(System.currentTimeMillis().toString())
         FileOutputStream(pendingMarker(context), true).use { it.fd.sync() }
     }
@@ -537,6 +538,7 @@ object FullBackupRestoreManager {
                 staged.deleteRecursively()
                 marker.delete()
                 committed.delete()
+                File(context.noBackupFilesDir, "full-restore-error.txt").delete()
                 return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
             }
             if (inProgress.isFile) {
