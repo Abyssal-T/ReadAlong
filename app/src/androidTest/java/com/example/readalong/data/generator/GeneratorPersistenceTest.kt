@@ -817,7 +817,10 @@ class GeneratorPersistenceTest {
         assertTrue(evidence.getJSONObject("0").getString("source_fingerprint") == fingerprint)
         assertTrue(evidence.getJSONObject("0").getJSONObject("cloud").getJSONObject("provenance").getString("provider") == "Gemini")
         assertTrue(evidence.getJSONObject("0").getJSONObject("local").getJSONObject("provenance").getString("provider") == "Local Qwen3")
-        val preserved = comparison.getJSONArray("discrepancies").getJSONObject(0)
+        val discrepancyRows = comparison.getJSONArray("discrepancies")
+        val preserved = (0 until discrepancyRows.length())
+            .map { discrepancyRows.getJSONObject(it) }
+            .single { it.getString("id") == firstIssue }
         assertTrue(preserved.getString("resolution") == "accepted")
         assertTrue(preserved.getString("user_note") == "Reviewed against the source.")
         assertTrue(comparison.getInt("chunks_compared") == 2)
