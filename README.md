@@ -40,7 +40,9 @@ Turn any DRM-free audiobook into readable text on your phone or computer, or syn
 
 - **Reads along with the narrator.** Tap the cover and it turns over into the text, with the current sentence highlighted. Expand it to a full-screen reader and tap any sentence to listen from there.
 - **Makes the text on your device.** A 17 MB offline speech model transcribes the audiobook. Nothing is uploaded, and there is no per-book charge.
-- **Uses your own EPUB.** Pair a recording with the matching EPUB to follow the published text, with its paragraphs, emphasis and fonts.
+- **Uses your own EPUB.** Pair a recording with the matching EPUB to follow the published text, with its paragraphs, emphasis and fonts. Large EPUB imports are streamed in bounded batches and the reader loads pages on demand.
+- **Creates full-cast audiobooks (experimental).** Turn an EPUB into a cast-aware narrated audiobook: review character identities, design consistent synthetic voices, generate chapter speech on-device, align real word timestamps, and export a chaptered M4B. See [the generator implementation and setup notes](docs/full-cast-generator/IMPLEMENTATION.md); this workflow is still undergoing device validation.
+- **Switches directly between reading and listening.** The reader and audio player have dedicated top-bar buttons, while Read-only and ReadAlong remain separate reading modes.
 - **Is a full audiobook player.** Chapters, speed, bookmarks, sleep timer, background playback, and colors that follow the cover.
 - **Runs on your computer too.** The Windows, Linux and macOS app transcribes on the graphics card and keeps your phone in step over home Wi-Fi.
 
