@@ -45,6 +45,28 @@ class GeneratorAnalysisReconcilerTest {
         assertTrue(types.contains("entity_only_local"))
     }
 
+    @Test fun duplicateCharactersAndDialogueAreReportedInsteadOfDiscarded() {
+        val cloud = """{"chapter_id":"chapter-1","entities":[{"canonical_name":"Kai"},{"canonical_name":"kai"}],"dialogue":[{"quote":"Stop!"},{"quote":" stop! "}] }"""
+        val local = """{"chapter_id":"chapter-1","entities":[{"canonical_name":"Mira"}],"dialogue":[]}"""
+        val result = GeneratorAnalysisReconciler.compare(cloud, local)
+        val types = (0 until result.getJSONArray("discrepancies").length()).map {
+            result.getJSONArray("discrepancies").getJSONObject(it).getString("type")
+        }
+        assertTrue(types.contains("duplicate_entity_cloud"))
+        assertTrue(types.contains("duplicate_dialogue_cloud"))
+    }
+
+    @Test fun largeProviderConfidenceDifferencesAreFlagged() {
+        val cloud = """{"chapter_id":"chapter-1","entities":[{"canonical_name":"Kai","confidence":0.95}],"dialogue":[{"quote":"Wait","speaker_name":"Kai","confidence":0.92}]}"""
+        val local = """{"chapter_id":"chapter-1","entities":[{"canonical_name":"Kai","confidence":0.40}],"dialogue":[{"quote":"Wait","speaker_name":"Kai","confidence":0.45}]}"""
+        val result = GeneratorAnalysisReconciler.compare(cloud, local)
+        val types = (0 until result.getJSONArray("discrepancies").length()).map {
+            result.getJSONArray("discrepancies").getJSONObject(it).getString("type")
+        }.toSet()
+        assertTrue(types.contains("entity_confidence_conflict"))
+        assertTrue(types.contains("dialogue_confidence_conflict"))
+    }
+
     @Test fun resultsForDifferentChaptersAreRejected() {
         assertThrows(IllegalArgumentException::class.java) {
             GeneratorAnalysisReconciler.compare(
