@@ -147,6 +147,33 @@ class GeneratorProjectArchive(
                     .put("bytes", size)
                     .put("sha256", hash))
             }
+            require(assetSnapshots.getValue("assets/source.epub").second.equals(project.sourceFingerprint, ignoreCase = true)) {
+                "The source EPUB changed while the project archive was being prepared."
+            }
+            segments.forEach { segment ->
+                segment.audioPath?.let { relative ->
+                    require(assetSnapshots.getValue("assets/audio/${safeRelative(relative)}").second.equals(segment.audioSha256, ignoreCase = true)) {
+                        "Generated audio changed while the project archive was being prepared: ${segment.id}."
+                    }
+                }
+            }
+            voices.forEach { voice ->
+                voice.referenceAudioPath?.let { relative ->
+                    require(assetSnapshots.getValue("assets/voices/${safeRelative(relative)}").second.equals(voice.referenceAudioSha256, ignoreCase = true)) {
+                        "Voice reference changed while the project archive was being prepared: ${voice.id}."
+                    }
+                }
+                voice.reusablePromptPath?.let { relative ->
+                    require(assetSnapshots.getValue("assets/voices/${safeRelative(relative)}").second.equals(voice.reusablePromptSha256, ignoreCase = true)) {
+                        "Reusable voice prompt changed while the project archive was being prepared: ${voice.id}."
+                    }
+                }
+            }
+            exports.forEach { export ->
+                require(assetSnapshots.getValue("assets/exports/${safeId(export.id)}.m4b").second.equals(export.sha256, ignoreCase = true)) {
+                    "M4B export changed while the project archive was being prepared: ${export.id}."
+                }
+            }
 
             val projectJson = encodeEntity(project).put("sourceEpubPath", "@asset/source.epub")
             val exportJson = JSONArray()
