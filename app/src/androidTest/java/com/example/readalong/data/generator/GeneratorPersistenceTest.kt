@@ -1071,4 +1071,26 @@ class GeneratorPersistenceTest {
     }
 
 
+
+    @Test fun sourceStableSegmentKeysUpgradeLegacySpeakerScopedCheckpointsInPlace() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java).allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "stable-source-key-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Stable source key", "7".repeat(64), "/private/stable-key.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+        val oldCast = repository.createConfirmedCastMember(projectId, "Old identity")
+        val newCast = repository.createConfirmedCastMember(projectId, "Canonical identity")
+        val legacy = repository.ensureSegment(projectId, chapter.id, "${chapter.id}:0:0:10:${oldCast.id}", 0, "Hello there.", oldCast.id, null)
+
+        val replanned = repository.ensureSegment(projectId, chapter.id, "${chapter.id}:0:0:10", 0, "Hello there.", newCast.id, null)
+
+        assertEquals(legacy.id, replanned.id)
+        assertEquals("${chapter.id}:0:0:10", replanned.stableKey)
+        assertEquals(newCast.id, replanned.speakerId)
+        assertEquals(1, repository.getSegments(projectId).size)
+    }
+
+
 }
