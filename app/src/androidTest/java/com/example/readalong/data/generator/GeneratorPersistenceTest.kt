@@ -1046,4 +1046,29 @@ class GeneratorPersistenceTest {
     }
 
 
+
+    @Test fun missingOrCorruptAudioCheckpointIsClearedForRegeneration() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java).allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "invalid-audio-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Invalid audio", "9".repeat(64), "/private/invalid-audio.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+        val segment = repository.ensureSegment(projectId, chapter.id, "audio-checkpoint", 0, "Hello there.", null, null)
+        val now = System.currentTimeMillis()
+        db.generatorDao().markSegmentAudioReady(segment.id, "segments/missing.audio", "a".repeat(64), now)
+        db.generatorDao().saveSegmentAlignment(segment.id, """{"words":[{"word":"Hello","start_ms":0,"end_ms":100}]}""", now)
+        val store = GeneratorAudioStore(context, db)
+
+        assertTrue(store.clearInvalidSegmentAudio(segment.id))
+        val repaired = repository.getSegment(segment.id)!!
+        assertEquals(null, repaired.audioPath)
+        assertEquals(null, repaired.audioSha256)
+        assertEquals(null, repaired.alignmentJson)
+        assertEquals("planned", repaired.status)
+        assertFalse(store.clearInvalidSegmentAudio(segment.id))
+    }
+
+
 }
