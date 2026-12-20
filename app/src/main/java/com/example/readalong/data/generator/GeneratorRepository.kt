@@ -408,7 +408,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     /** Keeps user-reviewed speaker choices when a provider retries the same source chunk. */
     private fun preserveManualSpeakerReviews(incoming: JSONArray, existing: JSONArray?, chunkIndex: Int) {
         if (existing == null) return
-        fun key(item: JSONObject): String = normalizeCastName(item.optString("speaker_name")) + "|" +
+        // Quote plus occurrence order is stable even when a retry changes the model's speaker label.
+        fun key(item: JSONObject): String =
             item.optString("quote").trim().replace(Regex("\\s+"), " ").lowercase()
         val prior = mutableMapOf<String, JSONObject>()
         val priorOccurrences = mutableMapOf<String, Int>()
