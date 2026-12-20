@@ -530,6 +530,7 @@ object FullBackupRestoreManager {
         val marker = pendingMarker(context)
         val committed = committedMarker(context)
         val committedIsValid = committed.isFile &&
+            committed.length() in 40L..64L &&
             runCatching { RestoreCommitMarker.isValid(committed.readText()) }.getOrDefault(false)
         if (!marker.isFile) {
             committed.delete()
