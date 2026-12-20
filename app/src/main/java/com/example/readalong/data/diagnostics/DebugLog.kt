@@ -69,7 +69,7 @@ object DebugLog {
 
     /** Includes crash and background failures as well as the operational event journal. */
     fun readAll(context: Context): String {
-        val events = CrashDiagnostics.redact(read(context))
+        val events = CrashDiagnostics.redactPortable(read(context))
         val crashAndBackground = CrashDiagnostics.read(context)
         return buildString {
             append(events)
