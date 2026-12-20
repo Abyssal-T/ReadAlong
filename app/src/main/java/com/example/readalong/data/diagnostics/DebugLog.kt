@@ -74,7 +74,7 @@ object DebugLog {
         return buildString {
             append(events)
             if (crashAndBackground != "No captured crash.") {
-                append("\\n\\n--- Crash and background details ---\\n")
+                append("\n\n--- Crash and background details ---\n")
                 append(crashAndBackground)
             }
         }.take(MAX_BYTES + 24_000)
