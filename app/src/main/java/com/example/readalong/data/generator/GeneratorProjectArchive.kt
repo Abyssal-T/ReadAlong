@@ -28,6 +28,17 @@ data class GeneratorArchiveResult(
     val bytes: Long,
 )
 
+private data class GeneratorProjectArchiveSnapshot(
+    val project: GeneratorProjectEntity,
+    val chapters: List<GeneratorChapterEntity>,
+    val cast: List<GeneratorCastEntity>,
+    val voices: List<GeneratorVoiceProfileEntity>,
+    val segments: List<GeneratorSegmentEntity>,
+    val jobs: List<GeneratorJobEntity>,
+    val events: List<GeneratorEventEntity>,
+    val exports: List<GeneratorExportEntity>,
+)
+
 /**
  * Portable, checksummed archive for one audiobook project. The archive contains its source EPUB,
  * cast/voice/analysis/checkpoint records, generated audio, voice assets, and M4B exports.
@@ -52,15 +63,30 @@ class GeneratorProjectArchive(
         withContext(Dispatchers.IO) {
             com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-export-start", "Project archive export started; projectId=${projectId}")
             try {
-            val dao = database.generatorDao()
-            val project = dao.project(projectId) ?: error("Audiobook project not found.")
-            val chapters = dao.chapters(projectId)
-            val cast = dao.castMembers(projectId)
-            val voices = dao.voiceProfiles(projectId)
-            val segments = dao.segments(projectId)
-            val jobs = dao.jobs(projectId)
-            val events = dao.events(projectId)
-            val exports = dao.exports(projectId)
+            // Read all related records from one Room snapshot so an active generation job
+            // cannot produce an archive whose project, segments, and job state come from
+            // different database moments.
+            val snapshot = database.withTransaction {
+                val dao = database.generatorDao()
+                GeneratorProjectArchiveSnapshot(
+                    project = dao.project(projectId) ?: error("Audiobook project not found."),
+                    chapters = dao.chapters(projectId),
+                    cast = dao.castMembers(projectId),
+                    voices = dao.voiceProfiles(projectId),
+                    segments = dao.segments(projectId),
+                    jobs = dao.jobs(projectId),
+                    events = dao.events(projectId),
+                    exports = dao.exports(projectId),
+                )
+            }
+            val project = snapshot.project
+            val chapters = snapshot.chapters
+            val cast = snapshot.cast
+            val voices = snapshot.voices
+            val segments = snapshot.segments
+            val jobs = snapshot.jobs
+            val events = snapshot.events
+            val exports = snapshot.exports
 
             val assets = linkedMapOf<String, File>()
             val source = File(project.sourceEpubPath).canonicalFile
@@ -107,16 +133,19 @@ class GeneratorProjectArchive(
             require(assets.size <= MAX_ASSETS) { "Project contains too many files to archive safely." }
 
             val assetManifest = JSONArray()
+            val assetSnapshots = linkedMapOf<String, Triple<Long, String, Long>>()
             var totalBytes = 0L
             assets.forEach { (entry, file) ->
                 val size = file.length()
                 require(size in 1..MAX_ASSET_BYTES) { "Archive asset exceeds the per-file size limit: $entry" }
                 totalBytes = Math.addExact(totalBytes, size)
                 require(totalBytes <= MAX_TOTAL_BYTES) { "Project exceeds the portable archive size limit." }
+                val hash = sha256(file)
+                assetSnapshots[entry] = Triple(size, hash, file.lastModified())
                 assetManifest.put(JSONObject()
                     .put("path", entry)
                     .put("bytes", size)
-                    .put("sha256", sha256(file)))
+                    .put("sha256", hash))
             }
 
             val projectJson = encodeEntity(project).put("sourceEpubPath", "@asset/source.epub")
@@ -142,18 +171,44 @@ class GeneratorProjectArchive(
             destination.parentFile?.let { require(it.exists() || it.mkdirs()) }
             val temporary = File(destination.parentFile ?: app.cacheDir, destination.name + ".partial")
             try {
-                ZipOutputStream(FileOutputStream(temporary)).use { zip ->
-                    zip.setLevel(Deflater.BEST_SPEED)
-                    zip.putNextEntry(ZipEntry("project.json"))
-                    zip.write(document.toString().toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
-                    assets.forEach { (entry, file) ->
-                        zip.putNextEntry(ZipEntry(entry))
-                        FileInputStream(file).use { input -> input.copyTo(zip, 128 * 1024) }
+                FileOutputStream(temporary).use { rawOutput ->
+                    ZipOutputStream(rawOutput).use { zip ->
+                        zip.setLevel(Deflater.BEST_SPEED)
+                        zip.putNextEntry(ZipEntry("project.json"))
+                        zip.write(document.toString().toByteArray(Charsets.UTF_8))
                         zip.closeEntry()
+                        assets.forEach { (entry, file) ->
+                            val expected = assetSnapshots.getValue(entry)
+                            val digest = MessageDigest.getInstance("SHA-256")
+                            var copied = 0L
+                            zip.putNextEntry(ZipEntry(entry))
+                            FileInputStream(file).use { input ->
+                                val buffer = ByteArray(128 * 1024)
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    copied = Math.addExact(copied, count.toLong())
+                                    require(copied <= expected.first) { "Project asset changed while exporting: $entry" }
+                                    digest.update(buffer, 0, count)
+                                    zip.write(buffer, 0, count)
+                                }
+                            }
+                            zip.closeEntry()
+                            val actualHash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                            require(copied == expected.first && file.length() == expected.first &&
+                                file.lastModified() == expected.third && actualHash == expected.second) {
+                                "Project asset changed while exporting; retry when generation is idle: $entry"
+                            }
+                        }
+                        zip.finish()
+                        zip.flush()
+                        // Publish only after the complete central directory is on durable storage.
+                        rawOutput.fd.sync()
                     }
                 }
-                check(temporary.renameTo(destination)) { "Could not atomically publish the project archive." }
+                check(temporary.isFile && temporary.length() > 0 && temporary.renameTo(destination)) {
+                    "Could not atomically publish the project archive."
+                }
             } finally {
                 if (temporary.exists()) temporary.delete()
             }
