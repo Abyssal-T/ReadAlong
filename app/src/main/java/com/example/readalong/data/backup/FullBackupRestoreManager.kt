@@ -583,7 +583,7 @@ object FullBackupRestoreManager {
                 "Restored at ${System.currentTimeMillis()} from ReadAlong full backup.",
             )
             FileOutputStream(committed).use { output ->
-                output.write(System.currentTimeMillis().toString().toByteArray(Charsets.UTF_8))
+                output.write("readalong-restore-committed-v1:${System.currentTimeMillis()}".toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
             rollback.deleteRecursively()
