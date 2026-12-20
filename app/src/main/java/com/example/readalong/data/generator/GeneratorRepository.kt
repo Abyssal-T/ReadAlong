@@ -154,6 +154,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val chunks = existing?.optJSONArray("chunks") ?: JSONArray()
         val chunkIndex = chunk.optInt("chunk_index", -1)
         require(chunkIndex >= 0) { "Invalid analysis chunk index." }
+        preserveManualSpeakerReviews(dialogueArray, existing?.optJSONArray("dialogue"), chunkIndex)
         val chunkRecord = JSONObject()
             .put("chunk", chunk)
             .put("provider", incoming.optString("provider", "cloud"))
@@ -402,6 +403,36 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             }
         }
         return changed
+    }
+
+    /** Keeps user-reviewed speaker choices when a provider retries the same source chunk. */
+    private fun preserveManualSpeakerReviews(incoming: JSONArray, existing: JSONArray?, chunkIndex: Int) {
+        if (existing == null) return
+        fun key(item: JSONObject): String = normalizeCastName(item.optString("speaker_name")) + "|" +
+            item.optString("quote").trim().replace(Regex("\\s+"), " ").lowercase()
+        val prior = mutableMapOf<String, JSONObject>()
+        val priorOccurrences = mutableMapOf<String, Int>()
+        for (index in 0 until existing.length()) {
+            val item = existing.optJSONObject(index) ?: continue
+            val sourceChunk = item.optInt("source_chunk_index", -1)
+            if (sourceChunk != -1 && sourceChunk != chunkIndex) continue
+            val base = key(item)
+            val occurrence = (priorOccurrences[base] ?: 0) + 1
+            priorOccurrences[base] = occurrence
+            if (item.optBoolean("manual_reviewed") && item.optString("resolved_speaker_id").isNotBlank()) {
+                prior["$sourceChunk|$base|$occurrence"] = item
+            }
+        }
+        val incomingOccurrences = mutableMapOf<String, Int>()
+        for (index in 0 until incoming.length()) {
+            val item = incoming.optJSONObject(index) ?: continue
+            val base = key(item)
+            val occurrence = (incomingOccurrences[base] ?: 0) + 1
+            incomingOccurrences[base] = occurrence
+            val reviewed = prior["$chunkIndex|$base|$occurrence"] ?: prior["-1|$base|$occurrence"] ?: continue
+            item.put("resolved_speaker_id", reviewed.optString("resolved_speaker_id"))
+            item.put("manual_reviewed", true)
+        }
     }
 
     private fun dialogueFromChunks(chunks: List<JSONObject>): JSONArray {
