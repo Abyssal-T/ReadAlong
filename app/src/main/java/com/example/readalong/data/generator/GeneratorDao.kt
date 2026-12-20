@@ -66,6 +66,15 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_cast WHERE id = :id LIMIT 1")
     suspend fun castMember(id: String): GeneratorCastEntity?
 
+    @Query("UPDATE generator_segments SET speakerId = :targetCastId, voiceProfileId = :targetVoiceProfileId, audioPath = CASE WHEN voiceProfileId = :targetVoiceProfileId THEN audioPath ELSE NULL END, audioSha256 = CASE WHEN voiceProfileId = :targetVoiceProfileId THEN audioSha256 ELSE NULL END, alignmentJson = CASE WHEN voiceProfileId = :targetVoiceProfileId THEN alignmentJson ELSE NULL END, status = CASE WHEN voiceProfileId = :targetVoiceProfileId THEN status ELSE 'planned' END, updatedAt = :updatedAt WHERE speakerId = :sourceCastId")
+    suspend fun reassignSegmentsForCastMerge(sourceCastId: String, targetCastId: String, targetVoiceProfileId: String?, updatedAt: Long): Int
+
+    @Query("UPDATE generator_voice_profiles SET castMemberId = :castMemberId, updatedAt = :updatedAt WHERE id = :profileId")
+    suspend fun reassignVoiceProfileOwner(profileId: String, castMemberId: String, updatedAt: Long): Int
+
+    @Query("DELETE FROM generator_cast WHERE id = :castMemberId")
+    suspend fun deleteCastMember(castMemberId: String): Int
+
     @Query("UPDATE generator_cast SET voiceProfileId = :profileId, updatedAt = :updatedAt WHERE id = :castId")
     suspend fun assignVoiceProfile(castId: String, profileId: String, updatedAt: Long): Int
 
