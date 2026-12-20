@@ -91,6 +91,42 @@ class GeneratorPersistenceTest {
         source.delete()
     }
 
+    @Test fun voiceProfileWithoutReusablePromptCannotBeAssignedToCharacter() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "voice-readiness-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Voice readiness", "b".repeat(64), "/private/voice.epub")
+        val cast = repository.createConfirmedCastMember(projectId, "Mira")
+        val now = System.currentTimeMillis()
+        val incomplete = GeneratorVoiceProfileEntity(
+            id = "voice-${UUID.randomUUID()}",
+            projectId = projectId,
+            castMemberId = cast.id,
+            designPrompt = "A calm, measured voice.",
+            referenceAudioPath = "voices/reference.wav",
+            referenceAudioSha256 = "a".repeat(64),
+            reusablePromptPath = null,
+            reusablePromptSha256 = null,
+            fingerprint = "voice-fingerprint",
+            status = "ready",
+            createdAt = now,
+            updatedAt = now,
+        )
+        repository.saveVoiceProfile(incomplete)
+        var rejected = false
+        try {
+            repository.assignVoiceProfile(cast.id, incomplete.id)
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue("A reference-only voice must not be presented as generation-ready.", rejected)
+        assertEquals(null, repository.getCastMember(cast.id)?.voiceProfileId)
+    }
+
     @Test fun verifiedAudioIsSavedBeforeCheckpointAndCanBeRecovered() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
