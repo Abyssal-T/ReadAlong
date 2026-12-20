@@ -56,7 +56,7 @@ internal fun DebugLogScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         }
     }
     fun refresh() {
-        scope.launch { logText = withContext(Dispatchers.IO) { DebugLog.read(app) } }
+        scope.launch { logText = withContext(Dispatchers.IO) { DebugLog.readAll(app) } }
     }
     LaunchedEffect(Unit) {
         DebugLog.record(app, "settings", "Debug log screen opened")
