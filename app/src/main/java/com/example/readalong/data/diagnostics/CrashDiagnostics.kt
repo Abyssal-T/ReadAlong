@@ -2,6 +2,7 @@ package com.example.readalong.data.diagnostics
 
 import android.content.Context
 import java.io.File
+import java.io.FileOutputStream
 
 /** Save bounded stack locations locally, then let Android handle the crash normally. No book text. */
 object CrashDiagnostics {
@@ -16,7 +17,10 @@ object CrashDiagnostics {
                         cause.stackTrace.take(32).forEach { append(it.toString()).append('\n') }
                     }
                 }.take(16000)
-                File(context.filesDir, "last-crash.txt").writeText(report)
+                FileOutputStream(File(context.filesDir, "last-crash.txt")).use { output ->
+                    output.write(report.toByteArray(Charsets.UTF_8))
+                    output.fd.sync()
+                }
             } catch (_: Throwable) { }
             previous?.uncaughtException(thread, failure)
         }
@@ -39,13 +43,13 @@ object CrashDiagnostics {
     private fun redactInternal(input: String, maxChars: Int): String {
         var value = input
         value = Regex("(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+").replace(value) { "${it.groupValues[1]}[REDACTED]" }
-        value = Regex("(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,})").replace(value, "[REDACTED_CREDENTIAL]")
-        value = Regex("(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)(\\s*[:=]\\s*)[^\\s,;]+").replace(value) {
+        value = Regex("(?i)(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{20,})").replace(value, "[REDACTED_CREDENTIAL]")
+        value = Regex("(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret)(\\s*[:=]\\s*)[^\\s,;]+").replace(value) {
             "${it.groupValues[1]}${it.groupValues[2]}[REDACTED]"
         }
-        value = Regex("(?i)([?&](?:token|key|password|access_token)=)[^&\\s]+").replace(value) { "${it.groupValues[1]}[REDACTED]" }
+        value = Regex("(?i)([?&](?:token|key|password|access_token|api_key|client_secret|secret)=)[^&\\s]+").replace(value) { "${it.groupValues[1]}[REDACTED]" }
         value = Regex("/(?:data/user/0|data/data)/[^\\s)]+").replace(value, "[APP_PRIVATE_PATH]")
-        value = Regex("/storage/emulated/\\d+/[^\\s)]+").replace(value, "[DEVICE_STORAGE_PATH]")
+        value = Regex("/(?:storage/emulated/\\d+|sdcard)/[^\\s)]+").replace(value, "[DEVICE_STORAGE_PATH]")
         return value.take(maxChars)
     }
 
