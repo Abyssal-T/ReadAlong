@@ -144,9 +144,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val mergedEntities = mergeAnalysisArray(existing?.optJSONArray("entities"), incoming.optJSONArray("entities")) {
             it.optString("canonical_name", it.optString("name")).trim().lowercase()
         }
-        val mergedDialogue = mergeAnalysisArray(existing?.optJSONArray("dialogue"), incoming.optJSONArray("dialogue")) {
-            it.optString("speaker_name").trim().lowercase() + "|" + it.optString("quote").trim().lowercase()
-        }
+        // Dialogue is occurrence data, not a set: identical words may be spoken repeatedly.
+        // Rebuild from de-duplicated chunk checkpoints so retries replace a chunk without
+        // collapsing distinct utterances.
+        val mergedDialogue = dialogueFromChunks(mergedChunks)
         val mergedReferences = mergeAnalysisStrings(
             existing?.optJSONArray("unresolved_references"),
             incoming.optJSONArray("unresolved_references"),
@@ -354,6 +355,19 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             "Could not save the discrepancy review."
         }
         event(projectId, "provider_discrepancy_$resolution", "User marked a cloud/local analysis discrepancy as $resolution.")
+    }
+
+    private fun dialogueFromChunks(chunks: List<JSONObject>): JSONArray {
+        val result = JSONArray()
+        chunks.forEach { record ->
+            val chunkIndex = record.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1
+            val dialogue = record.optJSONArray("dialogue") ?: return@forEach
+            for (index in 0 until dialogue.length()) {
+                val item = dialogue.optJSONObject(index) ?: continue
+                result.put(JSONObject(item.toString()).put("source_chunk_index", chunkIndex))
+            }
+        }
+        return result
     }
 
     private fun mergeAnalysisStrings(existing: JSONArray?, incoming: JSONArray?): JSONArray {
