@@ -125,12 +125,17 @@ object GeneratorAnalysisReconciler {
         }
     }
 
+    /** Indexes identical utterances by their occurrence order instead of collapsing them by quote. */
     private fun dialogueIndex(array: JSONArray?): Map<String, JSONObject> = buildMap {
         if (array == null) return@buildMap
+        val occurrences = mutableMapOf<String, Int>()
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
             val quote = normalize(item.optString("quote"))
-            if (quote.isNotBlank()) putIfAbsent(quote, item)
+            if (quote.isBlank()) continue
+            val occurrence = occurrences.getOrDefault(quote, 0) + 1
+            occurrences[quote] = occurrence
+            put("$quote#occurrence:$occurrence", item)
         }
     }
 
