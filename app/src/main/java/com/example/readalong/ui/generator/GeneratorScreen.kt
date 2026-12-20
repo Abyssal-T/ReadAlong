@@ -86,6 +86,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var localVerificationBusy by remember { mutableStateOf(false) }
     var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
+    var speechGenerationRunning by remember { mutableStateOf(false) }
+    var speechGenerationPaused by remember { mutableStateOf(false) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -1094,6 +1096,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     enabled = qwenSpeechReady && allPlannedSegments.isNotEmpty() && !loading,
                                     onClick = {
                                         loading = true
+                                        speechGenerationRunning = true
+                                        speechGenerationPaused = false
                                         qwenProgress = "Generating all audiobook speech…"
                                         scope.launch {
                                             try {
@@ -1103,16 +1107,42 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
                                                 segmentsByChapter = segmentsByChapter + refreshed
                                                 message = "Generated or verified $count speech segments across the analyzed chapters."
+                                            } catch (stopped: com.example.readalong.data.generator.GeneratorGenerationStoppedException) {
+                                                val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
+                                                segmentsByChapter = segmentsByChapter + refreshed
+                                                message = stopped.message
+                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                throw cancelled
                                             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not generate project speech."
                                             } finally {
                                                 loading = false
+                                                speechGenerationRunning = false
+                                                speechGenerationPaused = false
                                                 qwenProgress = null
                                             }
                                         }
                                     },
                                 ) { Text("Generate all speech") }
+                            }
+                            if (speechGenerationRunning) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(enabled = !speechGenerationPaused, onClick = {
+                                        app.generatorQwenSpeechGenerator.pauseProjectGeneration()
+                                        speechGenerationPaused = true
+                                        qwenProgress = "Pausing after the current segment…"
+                                    }) { Text("Pause after segment") }
+                                    OutlinedButton(enabled = speechGenerationPaused, onClick = {
+                                        app.generatorQwenSpeechGenerator.resumeProjectGeneration()
+                                        speechGenerationPaused = false
+                                        qwenProgress = "Resuming speech generation…"
+                                    }) { Text("Resume") }
+                                    TextButton(onClick = {
+                                        app.generatorQwenSpeechGenerator.stopProjectGeneration()
+                                        qwenProgress = "Stopping after the current segment…"
+                                    }) { Text("Stop") }
+                                }
                             }
                             OutlinedButton(
                                 enabled = projectUnalignedSegments.isNotEmpty() && !loading,
