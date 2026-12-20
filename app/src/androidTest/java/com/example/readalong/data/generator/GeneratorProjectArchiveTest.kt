@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import java.util.zip.ZipInputStream
 import java.security.MessageDigest
 import java.util.zip.CRC32
 import kotlinx.coroutines.runBlocking
@@ -162,6 +163,38 @@ class GeneratorProjectArchiveTest {
         assertTrue(exported.bytes > 0)
         assertTrue(archive.isFile)
 
+        // A damaged audio asset must be rejected before any project row or asset is installed.
+        val corruptedArchive = File(context.cacheDir, "corrupt-archive-test-${System.nanoTime()}.zip")
+        createdFiles += corruptedArchive
+        var corruptedAsset = false
+        ZipInputStream(archive.inputStream()).use { input ->
+            ZipOutputStream(FileOutputStream(corruptedArchive)).use { output ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    val bytes = input.readBytes()
+                    output.putNextEntry(ZipEntry(entry.name))
+                    if (entry.name == "assets/audio/$audioRelative" && bytes.isNotEmpty()) {
+                        bytes[0] = (bytes[0].toInt() xor 0x01).toByte()
+                        corruptedAsset = true
+                    }
+                    output.write(bytes)
+                    output.closeEntry()
+                }
+            }
+        }
+        assertTrue("Test archive must contain the target audio asset", corruptedAsset)
+        val rejectedDb = newDatabase()
+        val rejectedService = GeneratorProjectArchive(
+            context,
+            rejectedDb,
+            GeneratorAudioStore(context, rejectedDb),
+            GeneratorVoiceAssetStore(context),
+        )
+        assertTrue("Corrupt asset checksum must reject the import", runCatching {
+            rejectedService.import(corruptedArchive)
+        }.isFailure)
+        assertEquals(null, rejectedDb.generatorDao().project(projectId))
+
         val destinationDb = newDatabase()
         val destinationArchiveService = GeneratorProjectArchive(
             context,
@@ -202,6 +235,27 @@ class GeneratorProjectArchiveTest {
         val duplicateImport = runCatching { destinationArchiveService.import(archive) }
         assertTrue("Duplicate import must be refused", duplicateImport.isFailure)
         assertEquals("Archive test", destinationDb.generatorDao().project(projectId)?.title)
+    }
+
+    @Test fun rejectsZipPathTraversalBeforeWritingOutsidePrivateStorage() = runBlocking {
+        val database = newDatabase()
+        val archive = File(context.cacheDir, "path-traversal-${System.nanoTime()}.zip")
+        createdFiles += archive
+        ZipOutputStream(FileOutputStream(archive)).use { zip ->
+            zip.putNextEntry(ZipEntry("../outside-readalong-project.txt"))
+            zip.write("must not be extracted".toByteArray())
+            zip.closeEntry()
+        }
+        val service = GeneratorProjectArchive(
+            context,
+            database,
+            GeneratorAudioStore(context, database),
+            GeneratorVoiceAssetStore(context),
+        )
+
+        assertTrue("Traversal entry must be rejected", runCatching { service.import(archive) }.isFailure)
+        assertTrue(!File(context.cacheDir.parentFile, "outside-readalong-project.txt").exists())
+        assertTrue(database.generatorDao().allProjects().isEmpty())
     }
 
     private fun writeMinimalEpub(file: File) {
