@@ -1082,6 +1082,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 }
                                                 segmentsByChapter = segmentsByChapter + refreshed
                                                 message = "Planned ${results.sumOf { it.createdOrReusedSegments }} segments across ${results.size} analyzed chapters."
+                                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                throw cancelled
                                             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not plan project speech."
@@ -1158,6 +1160,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     val audio = app.generatorAudioStore.resolve(segment.audioPath!!)
                                                     app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audio))
                                                     aligned++
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
                                                 } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                     failed++
@@ -1167,6 +1171,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
                                             segmentsByChapter = segmentsByChapter + refreshed
                                             message = "Saved word-level timing for $aligned segments. ${if (failed > 0) "$failed segments need retry." else ""}"
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                            throw cancelled
                                         } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not align project speech."
