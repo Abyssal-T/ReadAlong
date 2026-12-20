@@ -90,6 +90,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
+    var castMergeMenuKey by remember { mutableStateOf<String?>(null) }
     var newCharacterNameByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
@@ -843,6 +844,34 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 }
                                             }
                                         }) { Text(if (castMember.identityLocked) "Unlock identity" else "Lock identity") }
+                                    }
+                                    if (castByProject[project.id].orEmpty().size > 1) {
+                                        Box {
+                                            OutlinedButton(enabled = !loading, onClick = {
+                                                castMergeMenuKey = if (castMergeMenuKey == castMember.id) null else castMember.id
+                                            }) { Text("Merge identity into…") }
+                                            DropdownMenu(expanded = castMergeMenuKey == castMember.id, onDismissRequest = { castMergeMenuKey = null }) {
+                                                castByProject[project.id].orEmpty().filter { it.id != castMember.id }.forEach { target ->
+                                                    DropdownMenuItem(text = { Text(target.displayName) }, onClick = {
+                                                        castMergeMenuKey = null
+                                                        loading = true
+                                                        scope.launch {
+                                                            try {
+                                                                app.generatorRepository.mergeCastMembers(project.id, castMember.id, target.id)
+                                                                castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                                val freshSegments = app.generatorRepository.getSegments(project.id)
+                                                                segmentsByChapter = segmentsByChapter + freshSegments.groupBy { it.chapterId }
+                                                                chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                                message = "Merged ${castMember.displayName} into ${target.displayName}. Audio made with a different voice was invalidated for regeneration."
+                                                            } catch (failure: Exception) {
+                                                                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "Cast merge failed.", failure)
+                                                                message = failure.message ?: "Could not merge these identities."
+                                                            } finally { loading = false }
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                        }
                                     }
                                     val defaultVoicePrompt = when (castMember.genderPresentation) {
                                         "feminine" -> "A natural adult feminine voice, expressive but restrained, clear diction, warm mid-range tone."
