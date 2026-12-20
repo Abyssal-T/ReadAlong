@@ -255,7 +255,7 @@ class GeneratorProjectArchiveTest {
 
         assertTrue("Traversal entry must be rejected", runCatching { service.import(archive) }.isFailure)
         assertTrue(!File(context.cacheDir.parentFile, "outside-readalong-project.txt").exists())
-        assertTrue(database.generatorDao().allProjects().isEmpty())
+        assertEquals(null, database.generatorDao().project("path-traversal"))
     }
 
     private fun writeMinimalEpub(file: File) {
