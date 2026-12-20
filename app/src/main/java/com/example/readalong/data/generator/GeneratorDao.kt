@@ -141,6 +141,9 @@ interface GeneratorDao {
     @Query("UPDATE generator_segments SET alignmentJson = :alignmentJson, status = 'aligned', updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NOT NULL AND audioSha256 IS NOT NULL")
     suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String, updatedAt: Long): Int
 
+    @Query("UPDATE generator_segments SET audioPath = NULL, audioSha256 = NULL, alignmentJson = NULL, status = 'planned', updatedAt = :updatedAt WHERE id = :segmentId")
+    suspend fun clearInvalidSegmentAudio(segmentId: String, updatedAt: Long): Int
+
     @Query("UPDATE generator_segments SET status = 'generating', attemptCount = attemptCount + 1, updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
     suspend fun beginSegmentGeneration(segmentId: String, updatedAt: Long): Int
 
