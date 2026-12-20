@@ -123,7 +123,7 @@ class GeminiChapterAnalyzer:
             "matched_speaker_id empty and explain the uncertainty. Match known cast only when "
             "the evidence supports the same character. Do not infer gender from voice stereotypes; "
             "use unknown when the text does not establish gender presentation. Voice notes must "
-            "describe textual characterization, not imitate a real person. Return concise evidence.\n\n"
+            "describe textual characterization, not imitate a real person. Return concise evidence. Return one dialogue record for every individual utterance occurrence, including repeated identical wording; preserve source order and never collapse separate utterances into one record. Do not reuse one attribution to label multiple occurrences unless each occurrence is independently supported.\n\n"
             f"CHAPTER_ID: {chapter_id}\n"
             f"CHAPTER_TITLE: {chapter_title[:500]}\n"
             "KNOWN_CAST_JSON:\n"
