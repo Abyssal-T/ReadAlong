@@ -918,7 +918,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     ) { Text(if (castMember.voiceProfileId == null) "Create synthetic voice" else "Regenerate synthetic voice") }
                                 }
                             }
-                            if (castByProject[project.id].orEmpty().none { it.displayName.equals("Narrator", ignoreCase = true) }) {
+                            if (castByProject[project.id].orEmpty().none { it.castRole == "narrator" }) {
                                 OutlinedButton(enabled = !loading, onClick = {
                                     scope.launch {
                                         try {
