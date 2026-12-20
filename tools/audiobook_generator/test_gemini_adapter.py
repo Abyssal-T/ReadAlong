@@ -75,6 +75,8 @@ class GeminiAdapterTests(unittest.TestCase):
         self.assertEqual(body["model"], "gemini-3.8-flash")
         self.assertEqual(body["response_format"]["mime_type"], "application/json")
         self.assertIn("Mira said", body["input"])
+        self.assertIn("one dialogue record for every individual utterance occurrence", body["input"])
+        self.assertIn("preserve source order", body["input"])
         self.assertEqual(request.get_header("X-goog-api-key"), "test-key")
 
     @patch("gemini_adapter.urlopen")
