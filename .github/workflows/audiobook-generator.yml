@@ -173,7 +173,7 @@ jobs:
             set -o pipefail
             ./gradlew "${gradle_args[@]}" 2>&1 | tee "$RUNNER_TEMP/gradle-attempt-$attempt.log"
             status=${PIPESTATUS[0]}
-            set +e
+            set -e
             if [ "$status" -eq 0 ]; then
               break
             fi
