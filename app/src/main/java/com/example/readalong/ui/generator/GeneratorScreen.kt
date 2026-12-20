@@ -93,6 +93,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
     var castMergeMenuKey by remember { mutableStateOf<String?>(null) }
+    var castRoleMenuKey by remember { mutableStateOf<String?>(null) }
     var newCharacterNameByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
@@ -767,6 +768,37 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         "Role: ${castMember.castRole} · ${if (castMember.identityLocked) "identity locked" else "editable identity"}",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
+                                    Box {
+                                        OutlinedButton(enabled = !loading, onClick = {
+                                            castRoleMenuKey = if (castRoleMenuKey == castMember.id) null else castMember.id
+                                        }) { Text("Change role · ${castMember.castRole}") }
+                                        DropdownMenu(expanded = castRoleMenuKey == castMember.id, onDismissRequest = { castRoleMenuKey = null }) {
+                                            listOf("character", "incidental", "narrator").forEach { nextRole ->
+                                                DropdownMenuItem(text = { Text(nextRole.replaceFirstChar { it.uppercase() }) }, onClick = {
+                                                    castRoleMenuKey = null
+                                                    scope.launch {
+                                                        try {
+                                                            val aliasText = aliasesDraftByCast[castMember.id] ?: runCatching {
+                                                                val aliases = JSONArray(castMember.aliasesJson)
+                                                                (0 until aliases.length()).map { aliases.optString(it) }.joinToString(", ")
+                                                            }.getOrDefault("")
+                                                            app.generatorRepository.updateCastIdentity(
+                                                                castMember.id, nameDraftByCast[castMember.id] ?: castMember.displayName,
+                                                                aliasText.split(","), notesDraftByCast[castMember.id] ?: castMember.notes,
+                                                                castMember.identityLocked, nextRole,
+                                                            )
+                                                            castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                            message = "Changed ${castMember.displayName} to the $nextRole role."
+                                                        } catch (failure: Exception) {
+                                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "Could not change cast role.", failure)
+                                                            message = failure.message ?: "Could not change cast role."
+                                                        }
+                                                    }
+                                                })
+                                            }
+                                        }
+                                    }
+
                                     if (castMember.analysisEvidence.isNotBlank()) {
                                         Text("Analysis evidence: ${castMember.analysisEvidence}", style = MaterialTheme.typography.bodySmall)
                                         Text(
