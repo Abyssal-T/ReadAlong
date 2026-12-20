@@ -202,6 +202,9 @@ class QwenLocalSpeechGenerator(
             if (segment.audioPath != null && segment.audioSha256 != null && audioStore.verifySegment(segmentId)) {
                 return@withContext segment
             }
+            if (segment.audioPath != null || segment.audioSha256 != null) {
+                audioStore.clearInvalidSegmentAudio(segmentId)
+            }
             require(segment.sourceText.isNotBlank()) { "Cannot synthesize an empty segment." }
             require(segment.sourceText.length <= MAX_SEGMENT_CHARACTERS) {
                 "This segment is too long for one synthesis request. Split it into smaller resumable segments first."
