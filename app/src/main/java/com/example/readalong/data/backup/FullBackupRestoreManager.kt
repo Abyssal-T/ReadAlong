@@ -555,8 +555,22 @@ object FullBackupRestoreManager {
             } else {
                 rollback.deleteRecursively()
             }
-            require(File(staged, "databases/$READALONG_DB").isFile && File(staged, "databases/$GENERATOR_DB").isFile) {
+            val stagedReadalongDatabase = File(staged, "databases/$READALONG_DB")
+            val stagedGeneratorDatabase = File(staged, "databases/$GENERATOR_DB")
+            require(stagedReadalongDatabase.isFile && stagedGeneratorDatabase.isFile) {
                 "The staged full backup is incomplete."
+            }
+            // Recheck the staged databases immediately before replacing live data. This protects
+            // against corruption or modification between preparation and the scheduled restore.
+            validateDatabase(stagedReadalongDatabase, MAX_READALONG_DB_VERSION)
+            validateDatabase(stagedGeneratorDatabase, MAX_GENERATOR_DB_VERSION)
+
+            // Rollback must be fully writable before the first destructive operation. Preparation
+            // reserves space for the incoming archive, but the current installation may be larger.
+            val rollbackBytes = requiredRollbackBytes(context)
+            val requiredFreeBytes = Math.addExact(rollbackBytes, MIN_FREE_RESERVE)
+            require(StatFs(context.noBackupFilesDir.absolutePath).availableBytes >= requiredFreeBytes) {
+                "Not enough free storage to create a safe rollback snapshot. Free more space and retry."
             }
             backupCurrentState(context, rollback)
             writeSynced(inProgress, "restore-started")
@@ -606,6 +620,21 @@ object FullBackupRestoreManager {
             runCatching { writeSynced(File(context.noBackupFilesDir, "full-restore-error.txt"), message) }
             return FullBackupRestoreOutcome(false, message)
         }
+    }
+
+    private fun requiredRollbackBytes(context: Context): Long {
+        val files = mutableListOf<Pair<String, File>>()
+        collectFiles(context.filesDir, context.filesDir, files)
+        var total = 0L
+        files.forEach { (_, file) -> total = Math.addExact(total, file.length()) }
+        listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
+            val database = context.getDatabasePath(name)
+            listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
+                val file = File(database.absolutePath + suffix)
+                if (file.isFile) total = Math.addExact(total, file.length())
+            }
+        }
+        return total
     }
 
     private fun backupCurrentState(context: Context, rollback: File) {
