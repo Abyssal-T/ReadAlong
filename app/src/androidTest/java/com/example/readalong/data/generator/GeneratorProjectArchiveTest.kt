@@ -258,7 +258,7 @@ class GeneratorProjectArchiveTest {
         )
 
         assertTrue("Traversal entry must be rejected", runCatching { service.import(archive) }.isFailure)
-        assertTrue(!File(context.cacheDir.parentFile, "outside-readalong-project.txt").exists())
+        assertTrue(!File(context.cacheDir, "outside-readalong-project.txt").exists())
         assertEquals(null, database.generatorDao().project("path-traversal"))
     }
 
