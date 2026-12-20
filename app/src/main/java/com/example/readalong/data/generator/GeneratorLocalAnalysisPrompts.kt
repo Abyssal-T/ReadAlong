@@ -39,7 +39,10 @@ object GeneratorLocalAnalysisPrompts {
           "unresolved_references": ["brief unresolved reference"]
         }
         Use confidence from 0.0 to 1.0. Do not return a dialogue quote unless it appears verbatim
-        in the supplied excerpt. Keep evidence concise. Output empty arrays when there are no findings.
+        in the supplied excerpt. Return one dialogue record for each individual utterance
+        occurrence, including repeated identical wording, and preserve the order in which those
+        utterances appear in the excerpt. Never combine separate occurrences into one record.
+        Keep evidence concise. Output empty arrays when there are no findings.
     """.trimIndent()
 
     fun boundedKnownCast(knownCast: JSONArray, excerpt: String, maxEntries: Int = 12): JSONArray {
