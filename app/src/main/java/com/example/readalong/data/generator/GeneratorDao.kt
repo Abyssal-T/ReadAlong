@@ -141,6 +141,15 @@ interface GeneratorDao {
     @Query("UPDATE generator_segments SET alignmentJson = :alignmentJson, status = 'aligned', updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NOT NULL AND audioSha256 IS NOT NULL")
     suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String, updatedAt: Long): Int
 
+    @Query("UPDATE generator_segments SET status = 'generating', attemptCount = attemptCount + 1, updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
+    suspend fun beginSegmentGeneration(segmentId: String, updatedAt: Long): Int
+
+    @Query("UPDATE generator_segments SET status = 'failed', updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
+    suspend fun failSegmentGeneration(segmentId: String, updatedAt: Long): Int
+
+    @Query("UPDATE generator_segments SET status = 'planned', updatedAt = :updatedAt WHERE projectId = :projectId AND status = 'generating' AND audioPath IS NULL")
+    suspend fun recoverInterruptedSegmentGeneration(projectId: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM generator_exports WHERE projectId = :projectId ORDER BY createdAt DESC")
     fun observeExports(projectId: String): Flow<List<GeneratorExportEntity>>
 
