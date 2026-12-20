@@ -309,7 +309,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                     Text("Cloud credentials and Android Keystore keys are not included. Re-enter provider credentials after restoring on a new device.")
                     Text("Pending GitHub jobs may need to be resubmitted if their device-bound encryption key was lost during uninstall or device migration.")
                     Text("Audio stored outside ReadAlong's private app storage may need to be selected again. Downloaded AI model weights are not included.")
-                    Text("The app will restart to complete the restore. Keep the original backup file until the restored library opens successfully.")
+                    Text("ReadAlong will close after scheduling. Open it again to complete the restore. Keep the original backup file until the restored library opens successfully.")
                 }
             },
             confirmButton = {
@@ -317,13 +317,13 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                     fullBackupBusy = true
                     runCatching {
                         com.example.readalong.data.backup.FullBackupRestoreManager.scheduleRestore(context)
-                        android.widget.Toast.makeText(context, "Restore scheduled. ReadAlong will restart now.", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(context, "Restore scheduled. Reopen ReadAlong to finish restoring.", android.widget.Toast.LENGTH_LONG).show()
                         android.os.Process.killProcess(android.os.Process.myPid())
                     }.onFailure { failure ->
                         fullBackupBusy = false
                         fullBackupMessage = failure.message ?: "Could not schedule restore."
                     }
-                }) { Text("Restore and restart") }
+                }) { Text("Restore and close") }
             },
             dismissButton = {
                 TextButton(onClick = {
