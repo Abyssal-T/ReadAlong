@@ -232,6 +232,45 @@ class FullBackupRestoreManagerTest {
     }
 
     @Test
+    fun corruptedStagedDatabaseIsRejectedBeforeLiveFilesAreTouched() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
+        val token = UUID.randomUUID().toString()
+        val sentinel = File(app.filesDir, "restore-preflight-$token.txt")
+        try {
+            sentinel.writeText("keep existing user data")
+            val output = ByteArrayOutputStream()
+            FullBackupRestoreManager.export(app, output)
+            FullBackupRestoreManager.prepareRestore(app, ByteArrayInputStream(output.toByteArray()))
+
+            app.database.close()
+            app.generatorDatabase.close()
+            val stagedDatabase = File(
+                app.noBackupFilesDir,
+                "full-restore-staged/databases/readalong.db",
+            )
+            java.io.RandomAccessFile(stagedDatabase, "rw").use { file ->
+                file.seek(0)
+                file.writeByte(0)
+                file.fd.sync()
+            }
+
+            FullBackupRestoreManager.scheduleRestore(app)
+            val outcome = FullBackupRestoreManager.restorePending(app)
+
+            assertTrue("Corrupted staged database must be rejected", outcome != null && !outcome.restored)
+            assertEquals("keep existing user data", sentinel.readText())
+            assertTrue("No destructive restore phase should have started", !File(
+                app.noBackupFilesDir,
+                "full-restore-rollback/restore-in-progress",
+            ).exists())
+            assertTrue(!File(app.noBackupFilesDir, "full-restore.pending").exists())
+        } finally {
+            FullBackupRestoreManager.cancelPreparedRestore(app)
+            sentinel.delete()
+        }
+    }
+
+    @Test
     fun exportedBackupCanBeFullyValidatedAndStaged() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
         val output = ByteArrayOutputStream()
