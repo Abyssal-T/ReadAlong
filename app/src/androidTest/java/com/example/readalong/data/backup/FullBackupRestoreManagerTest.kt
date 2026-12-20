@@ -197,6 +197,41 @@ class FullBackupRestoreManagerTest {
     }
 
     @Test
+    fun scheduledRestoreReplacesFilesFromBackupAndCleansMarkers() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
+        val token = UUID.randomUUID().toString()
+        val backedUpFile = File(app.filesDir, "restore-integration-$token.txt")
+        val postBackupFile = File(app.filesDir, "restore-post-backup-$token.txt")
+        try {
+            backedUpFile.writeText("content captured by backup")
+            val output = ByteArrayOutputStream()
+            FullBackupRestoreManager.export(app, output)
+
+            backedUpFile.writeText("content changed after backup")
+            postBackupFile.writeText("must disappear when backup is restored")
+
+            // Restore runs during Application startup, before Room opens either database.
+            app.database.close()
+            app.generatorDatabase.close()
+
+            FullBackupRestoreManager.prepareRestore(app, ByteArrayInputStream(output.toByteArray()))
+            FullBackupRestoreManager.scheduleRestore(app)
+            val outcome = FullBackupRestoreManager.restorePending(app)
+
+            assertTrue("Restore should complete: ${outcome?.message}", outcome?.restored == true)
+            assertEquals("content captured by backup", backedUpFile.readText())
+            assertTrue("Files created after the backup must not survive restore", !postBackupFile.exists())
+            assertTrue(!File(app.noBackupFilesDir, "full-restore.pending").exists())
+            assertTrue(!File(app.noBackupFilesDir, "full-restore-staged").exists())
+            assertTrue(!File(app.noBackupFilesDir, "full-restore-rollback").exists())
+        } finally {
+            FullBackupRestoreManager.cancelPreparedRestore(app)
+            backedUpFile.delete()
+            postBackupFile.delete()
+        }
+    }
+
+    @Test
     fun exportedBackupCanBeFullyValidatedAndStaged() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
         val output = ByteArrayOutputStream()
