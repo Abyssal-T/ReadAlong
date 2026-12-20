@@ -587,6 +587,11 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         }
         require(!canonicalCollision) { "Another character already uses that canonical name." }
         require(role in setOf("character", "narrator", "incidental")) { "Invalid cast role." }
+        if (role == "narrator") {
+            require(dao.castMembers(member.projectId).none { it.id != member.id && it.castRole == "narrator" }) {
+                "This project already has a narrator. Merge or change that narrator before adding another."
+            }
+        }
         // Preserve the previous canonical name as an alias when a user renames a character.
         // It can be removed in a later alias-only edit once old references are no longer needed.
         val aliasInputs = if (normalizeCastName(member.displayName) != normalizedCleanName) {
