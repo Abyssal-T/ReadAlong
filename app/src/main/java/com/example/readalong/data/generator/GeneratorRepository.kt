@@ -47,13 +47,13 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         check(dao.beginSegmentGeneration(segmentId, System.currentTimeMillis()) == 1) {
             "Segment audio is already committed or the generation checkpoint could not be started."
         }
-        event(segment.projectId, "segment_generation_started", "Started speech generation attempt ${segment.attemptCount + 1}.", segmentId)
+        event(segment.projectId, "segment_generation_started", "Started speech generation attempt ${segment.attemptCount + 1}.", segmentId = segmentId)
     }
 
     suspend fun failSegmentGeneration(segmentId: String) = database.withTransaction {
         val segment = dao.segment(segmentId) ?: return@withTransaction
         dao.failSegmentGeneration(segmentId, System.currentTimeMillis())
-        event(segment.projectId, "segment_generation_failed", "Speech generation attempt failed; the segment remains eligible for retry.", segmentId)
+        event(segment.projectId, "segment_generation_failed", "Speech generation attempt failed; the segment remains eligible for retry.", segmentId = segmentId)
     }
 
     suspend fun recoverInterruptedSegmentGeneration(projectId: String): Int = database.withTransaction {
