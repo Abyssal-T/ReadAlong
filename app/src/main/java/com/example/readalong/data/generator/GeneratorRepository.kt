@@ -539,6 +539,11 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             if (targetProfile == null && sourceProfile != null) {
                 check(dao.reassignVoiceProfileOwner(sourceProfile.id, targetCastMemberId, now) == 1) { "Could not transfer the source voice profile." }
             }
+            if (targetProfile != null && sourceProfile != null && sourceProfile.id != targetProfile.id) {
+                check(dao.releaseVoiceProfileOwner(sourceProfile.id, sourceCastMemberId, now) == 1) {
+                    "Could not detach the unused source voice profile."
+                }
+            }
             val combinedNotes = listOf(target.notes, source.notes).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n\n").take(4_000)
             dao.putCastMember(target.copy(
                 voiceProfileId = resultingProfileId,
