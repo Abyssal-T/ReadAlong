@@ -649,8 +649,14 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         require(profile.castMemberId == null || profile.castMemberId == castMemberId) {
             "Voice profile is already assigned to a different cast member."
         }
-        require(profile.status == "ready" && profile.referenceAudioPath != null && profile.referenceAudioSha256 != null) {
-            "Voice profile reference audio must be fully stored before assignment."
+        require(
+            profile.status == "ready" &&
+                !profile.referenceAudioPath.isNullOrBlank() &&
+                !profile.referenceAudioSha256.isNullOrBlank() &&
+                !profile.reusablePromptPath.isNullOrBlank() &&
+                !profile.reusablePromptSha256.isNullOrBlank()
+        ) {
+            "Voice profile must have verified reference audio and a reusable voice prompt before assignment."
         }
         val now = System.currentTimeMillis()
         if (castMember.voiceProfileId != profileId) {
