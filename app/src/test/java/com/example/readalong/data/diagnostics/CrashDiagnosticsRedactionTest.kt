@@ -25,6 +25,17 @@ class CrashDiagnosticsRedactionTest {
         assertTrue(safe.contains("[REDACTED]"))
     }
 
+    @Test fun redactsUnlabelledProviderKeysAndPrivateMediaPaths() {
+        val safe = CrashDiagnostics.redactPortable(
+            "sk-123456789012345678901234567890 https://example.invalid/?api_key=query-secret /sdcard/Books/private.epub"
+        )
+        assertFalse(safe.contains("sk-123456789012345678901234567890"))
+        assertFalse(safe.contains("query-secret"))
+        assertFalse(safe.contains("/sdcard/Books"))
+        assertTrue(safe.contains("[REDACTED_CREDENTIAL]"))
+        assertTrue(safe.contains("[DEVICE_STORAGE_PATH]"))
+    }
+
     @Test fun normalDiagnosticRedactionRemainsBounded() {
         assertEquals(24_000, CrashDiagnostics.redact("x".repeat(30_000)).length)
     }
