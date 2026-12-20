@@ -1022,4 +1022,28 @@ class GeneratorPersistenceTest {
     }
 
 
+
+    @Test fun speechGenerationAttemptsPersistFailuresAndRecoverAfterProcessInterruption() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java).allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "generation-recovery-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Generation recovery", "f".repeat(64), "/private/recovery.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+        val segment = repository.ensureSegment(projectId, chapter.id, "recovery-segment", 0, "A test sentence.", null, null)
+
+        repository.beginSegmentGeneration(segment.id)
+        assertEquals(1, repository.getSegment(segment.id)!!.attemptCount)
+        assertEquals("generating", repository.getSegment(segment.id)!!.status)
+        repository.failSegmentGeneration(segment.id)
+        assertEquals("failed", repository.getSegment(segment.id)!!.status)
+        repository.beginSegmentGeneration(segment.id)
+        assertEquals(2, repository.getSegment(segment.id)!!.attemptCount)
+        assertEquals(1, repository.recoverInterruptedSegmentGeneration(projectId))
+        assertEquals("planned", repository.getSegment(segment.id)!!.status)
+        assertEquals(2, repository.getSegment(segment.id)!!.attemptCount)
+    }
+
+
 }
