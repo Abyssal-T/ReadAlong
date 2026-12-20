@@ -522,6 +522,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             require(target.castRole != "narrator" || source.castRole == "narrator") { "A character cannot be merged into the narrator identity." }
             val sourceProfile = source.voiceProfileId?.let { dao.voiceProfile(it) }
             val targetProfile = target.voiceProfileId?.let { dao.voiceProfile(it) }
+            require(source.voiceProfileId == null || sourceProfile != null) { "The source character references a missing voice profile; repair it before merging." }
+            require(target.voiceProfileId == null || targetProfile != null) { "The target character references a missing voice profile; repair it before merging." }
             val resultingProfileId = targetProfile?.id ?: sourceProfile?.id
             val now = System.currentTimeMillis()
             val sourceAliases = runCatching { JSONArray(source.aliasesJson) }.getOrDefault(JSONArray())
