@@ -530,10 +530,7 @@ object FullBackupRestoreManager {
         val marker = pendingMarker(context)
         val committed = committedMarker(context)
         val committedIsValid = committed.isFile &&
-            committed.length() in 40L..64L &&
-            runCatching {
-                committed.readText().matches(Regex("readalong-restore-committed-v1:\\d{13}"))
-            }.getOrDefault(false)
+            runCatching { RestoreCommitMarker.isValid(committed.readText()) }.getOrDefault(false)
         if (!marker.isFile) {
             committed.delete()
             return null
@@ -583,7 +580,7 @@ object FullBackupRestoreManager {
                 "Restored at ${System.currentTimeMillis()} from ReadAlong full backup.",
             )
             FileOutputStream(committed).use { output ->
-                output.write("readalong-restore-committed-v1:${System.currentTimeMillis()}".toByteArray(Charsets.UTF_8))
+                output.write(RestoreCommitMarker.encode(System.currentTimeMillis()).toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
             rollback.deleteRecursively()
