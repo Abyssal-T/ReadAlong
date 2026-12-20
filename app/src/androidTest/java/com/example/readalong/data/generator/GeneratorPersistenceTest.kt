@@ -925,6 +925,7 @@ class GeneratorPersistenceTest {
         val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 100)
         val source = repository.ensureProvisionalCastMember(projectId, "Mira")
         val target = repository.ensureProvisionalCastMember(projectId, "Mira Vale")
+        repository.saveCastMember(source.copy(identityKind = "confirmed", genderPresentation = "feminine"))
         val segment = repository.ensureSegment(projectId, chapter.id, "block-1", 0, "Hello there.", source.id, null)
         val chunk = JSONObject().put("chunk_index", 0).put("block_offset", 0).put("char_offset", 0)
             .put("next_block_offset", 1).put("next_char_offset", 0).put("end_reached", true)
@@ -948,6 +949,8 @@ class GeneratorPersistenceTest {
         assertTrue(savedChunk.getJSONArray("entities").getJSONObject(0).optString("speaker_id") == target.id)
         assertTrue(savedChunk.getJSONArray("dialogue").getJSONObject(0).optString("resolved_speaker_id") == target.id)
         assertTrue(repository.getCastMember(target.id)!!.aliasesJson.contains("Mira"))
+        assertEquals("confirmed", repository.getCastMember(target.id)!!.identityKind)
+        assertEquals("feminine", repository.getCastMember(target.id)!!.genderPresentation)
     }
 
 
@@ -1090,6 +1093,26 @@ class GeneratorPersistenceTest {
         assertEquals("${chapter.id}:0:0:10", replanned.stableKey)
         assertEquals(newCast.id, replanned.speakerId)
         assertEquals(1, repository.getSegments(projectId).size)
+    }
+
+
+
+    @Test fun projectCannotHaveTwoNarratorIdentities() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java).allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "single-narrator-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Single narrator", "6".repeat(64), "/private/narrator.epub")
+        val first = repository.createConfirmedCastMember(projectId, "Narrator")
+        val second = repository.createConfirmedCastMember(projectId, "Storyteller")
+        repository.updateCastIdentity(first.id, first.displayName, emptyList(), first.notes, false, "narrator")
+        var rejected = false
+        try { repository.updateCastIdentity(second.id, second.displayName, emptyList(), second.notes, false, "narrator") }
+        catch (_: IllegalArgumentException) { rejected = true }
+        assertTrue(rejected)
+        assertEquals("narrator", repository.getCastMember(first.id)!!.castRole)
+        assertEquals("character", repository.getCastMember(second.id)!!.castRole)
     }
 
 
