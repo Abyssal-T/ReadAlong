@@ -165,7 +165,25 @@ jobs:
               -PreadalongSigningKeyAlias="$READALONG_KEY_ALIAS"
               -PreadalongSigningKeyPassword="$READALONG_KEY_PASSWORD" )
           fi
-          ./gradlew "${gradle_args[@]}"
+          # Maven Central occasionally rate-limits hosted runners (HTTP 429). Retry only
+          # that transient failure; fail immediately for real compilation or test failures.
+          attempt=1
+          while true; do
+            set +e
+            set -o pipefail
+            ./gradlew "${gradle_args[@]}" 2>&1 | tee "$RUNNER_TEMP/gradle-attempt-$attempt.log"
+            status=${PIPESTATUS[0]}
+            set +e
+            if [ "$status" -eq 0 ]; then
+              break
+            fi
+            if [ "$attempt" -ge 3 ] || ! grep -Eqi 'HTTP 429|status code 429|Too Many Requests' "$RUNNER_TEMP/gradle-attempt-$attempt.log"; then
+              exit "$status"
+            fi
+            echo "::warning::Maven Central rate-limited dependency resolution; retrying Gradle (attempt $((attempt + 1))/3)."
+            attempt=$((attempt + 1))
+            sleep 30
+          done
           cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
           cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
 
