@@ -1116,4 +1116,32 @@ class GeneratorPersistenceTest {
     }
 
 
+
+    @Test fun changingCharacterVoiceReleasesPreviousProfileForReuse() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java).allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "voice-reassignment-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Voice reassignment", "5".repeat(64), "/private/voice-reassignment.epub")
+        val cast = repository.createConfirmedCastMember(projectId, "Mira")
+        val now = System.currentTimeMillis()
+        fun readyProfile(id: String) = GeneratorVoiceProfileEntity(
+            id = id, projectId = projectId, castMemberId = cast.id, designPrompt = "A distinct voice.",
+            referenceAudioPath = "voices/$id.wav", referenceAudioSha256 = "a".repeat(64),
+            reusablePromptPath = "voices/$id.prompt", reusablePromptSha256 = "b".repeat(64),
+            fingerprint = id, status = "ready", createdAt = now, updatedAt = now,
+        )
+        val first = readyProfile("first-voice")
+        val second = readyProfile("second-voice")
+        repository.saveVoiceProfile(first)
+        repository.saveVoiceProfile(second)
+        repository.assignVoiceProfile(cast.id, first.id)
+        repository.assignVoiceProfile(cast.id, second.id)
+        assertEquals(second.id, repository.getCastMember(cast.id)!!.voiceProfileId)
+        assertEquals(null, repository.getVoiceProfile(first.id)!!.castMemberId)
+        assertEquals(cast.id, repository.getVoiceProfile(second.id)!!.castMemberId)
+    }
+
+
 }
