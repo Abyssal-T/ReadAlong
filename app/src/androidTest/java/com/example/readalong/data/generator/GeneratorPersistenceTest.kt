@@ -914,4 +914,35 @@ class GeneratorPersistenceTest {
         assertTrue(comparison.getInt("chunks_compared") == 2)
     }
 
+
+    @Test fun mergingCastIdentitiesRepointsSegmentsAndChapterAnalysis() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java).allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "cast-merge-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Cast merge", "a".repeat(64), "/private/merge.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 100)
+        val source = repository.ensureProvisionalCastMember(projectId, "Mira")
+        val target = repository.ensureProvisionalCastMember(projectId, "Mira Vale")
+        val segment = repository.ensureSegment(projectId, chapter.id, "block-1", 0, "Hello there.", source.id, null)
+        val chunk = JSONObject().put("chunk_index", 0).put("block_offset", 0).put("char_offset", 0)
+            .put("next_block_offset", 1).put("next_char_offset", 0).put("end_reached", true)
+        val analysis = JSONObject().put("chapter_id", chapter.id)
+            .put("entities", JSONArray().put(JSONObject().put("canonical_name", "Mira").put("speaker_id", source.id)))
+            .put("dialogue", JSONArray().put(JSONObject().put("quote", "Hello there.").put("resolved_speaker_id", source.id)))
+            .put("unresolved_references", JSONArray()).put("chunk", chunk).toString()
+        repository.saveChapterAnalysis(projectId, chapter.id, analysis)
+
+        repository.mergeCastMembers(projectId, source.id, target.id)
+
+        assertTrue(repository.getCastMember(source.id) == null)
+        assertTrue(repository.getCastMember(target.id) != null)
+        assertTrue(repository.getSegment(segment.id)!!.speakerId == target.id)
+        val saved = JSONObject(repository.getChapter(chapter.id)!!.analysisJson!!)
+        assertTrue(saved.getJSONArray("entities").getJSONObject(0).optString("speaker_id") == target.id)
+        assertTrue(saved.getJSONArray("dialogue").getJSONObject(0).optString("resolved_speaker_id") == target.id)
+        assertTrue(repository.getCastMember(target.id)!!.aliasesJson.contains("Mira"))
+    }
+
 }
