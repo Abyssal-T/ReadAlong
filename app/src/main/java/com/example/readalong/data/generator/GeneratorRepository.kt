@@ -42,6 +42,27 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         event(segment.projectId, "segment_aligned", "Saved verified word-level alignment.", segmentId = segmentId)
     }
 
+    suspend fun beginSegmentGeneration(segmentId: String) = database.withTransaction {
+        val segment = dao.segment(segmentId) ?: error("Unknown generator segment.")
+        check(dao.beginSegmentGeneration(segmentId, System.currentTimeMillis()) == 1) {
+            "Segment audio is already committed or the generation checkpoint could not be started."
+        }
+        event(segment.projectId, "segment_generation_started", "Started speech generation attempt ${segment.attemptCount + 1}.", segmentId)
+    }
+
+    suspend fun failSegmentGeneration(segmentId: String) = database.withTransaction {
+        val segment = dao.segment(segmentId) ?: return@withTransaction
+        dao.failSegmentGeneration(segmentId, System.currentTimeMillis())
+        event(segment.projectId, "segment_generation_failed", "Speech generation attempt failed; the segment remains eligible for retry.", segmentId)
+    }
+
+    suspend fun recoverInterruptedSegmentGeneration(projectId: String): Int = database.withTransaction {
+        require(dao.project(projectId) != null) { "Unknown generator project." }
+        val recovered = dao.recoverInterruptedSegmentGeneration(projectId, System.currentTimeMillis())
+        if (recovered > 0) event(projectId, "segment_generation_recovered", "Recovered $recovered interrupted speech generation checkpoint(s); completed audio was preserved.")
+        recovered
+    }
+
     suspend fun saveChapterAnalysis(projectId: String, chapterId: String, analysisJson: String) = database.withTransaction {
         val chapter = dao.chapter(chapterId) ?: error("Unknown generator chapter")
         require(chapter.projectId == projectId) { "Analysis chapter does not belong to this project." }
