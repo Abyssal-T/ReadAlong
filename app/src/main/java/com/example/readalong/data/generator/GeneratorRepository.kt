@@ -647,6 +647,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             }
             val combinedNotes = listOf(target.notes, source.notes).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n\n").take(4_000)
             dao.putCastMember(target.copy(
+                identityKind = if (source.identityKind == "confirmed" || target.identityKind == "confirmed") "confirmed" else target.identityKind,
+                genderPresentation = if (target.genderPresentation == "neutral") source.genderPresentation else target.genderPresentation,
                 voiceProfileId = resultingProfileId,
                 aliasesJson = JSONArray().apply { mergedAliases.values.forEach { put(it) } }.toString(),
                 notes = combinedNotes,
