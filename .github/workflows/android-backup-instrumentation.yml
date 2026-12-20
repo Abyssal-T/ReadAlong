@@ -1,0 +1,48 @@
+name: Android backup and restore instrumentation
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-backup-instrumentation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backup-restore-tests:
+    runs-on: ubuntu-22.04
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository and native submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run backup and restore instrumentation tests on x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none
+          script: ./gradlew connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.example.readalong.data.backup.FullBackupRestoreManagerTest --stacktrace
