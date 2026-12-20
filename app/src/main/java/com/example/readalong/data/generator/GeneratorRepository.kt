@@ -357,6 +357,30 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         event(projectId, "provider_discrepancy_$resolution", "User marked a cloud/local analysis discrepancy as $resolution.")
     }
 
+    /** Rewrites cast IDs throughout flattened analysis, chunk checkpoints, and provider evidence. */
+    private fun rewriteCastReferences(value: Any?, sourceId: String, targetId: String): Boolean {
+        var changed = false
+        when (value) {
+            is JSONObject -> {
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val child = value.opt(key)
+                    if (key in setOf("speaker_id", "resolved_speaker_id", "matched_speaker_id") && child == sourceId) {
+                        value.put(key, targetId)
+                        changed = true
+                    } else if (rewriteCastReferences(child, sourceId, targetId)) {
+                        changed = true
+                    }
+                }
+            }
+            is JSONArray -> for (index in 0 until value.length()) {
+                if (rewriteCastReferences(value.opt(index), sourceId, targetId)) changed = true
+            }
+        }
+        return changed
+    }
+
     private fun dialogueFromChunks(chunks: List<JSONObject>): JSONArray {
         val result = JSONArray()
         chunks.forEach { record ->
@@ -572,17 +596,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             ))
             for (chapter in dao.chapters(projectId)) {
                 val json = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
-                var changed = false
-                for (arrayName in listOf("entities", "dialogue")) {
-                    val rows = json.optJSONArray(arrayName) ?: continue
-                    for (i in 0 until rows.length()) {
-                        val row = rows.optJSONObject(i) ?: continue
-                        for (field in listOf("speaker_id", "resolved_speaker_id", "matched_speaker_id")) {
-                            if (row.optString(field) == sourceCastMemberId) { row.put(field, targetCastMemberId); changed = true }
-                        }
-                    }
+                val changed = rewriteCastReferences(json, sourceCastMemberId, targetCastMemberId)
+                if (changed) check(dao.saveChapterAnalysis(chapter.id, json.toString(), chapter.status) == 1) {
+                    "Could not update saved chapter analysis during cast merge."
                 }
-                if (changed) dao.saveChapterAnalysis(chapter.id, json.toString(), chapter.status)
             }
             check(dao.deleteCastMember(sourceCastMemberId) == 1) { "Could not remove the duplicate identity after merging." }
             event(projectId, "cast_members_merged", "Merged ${source.displayName} into ${target.displayName}; reassigned $movedSegments segments. Audio requiring a voice change was invalidated.")
