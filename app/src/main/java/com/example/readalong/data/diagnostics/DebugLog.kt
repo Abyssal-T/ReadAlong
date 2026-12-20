@@ -67,8 +67,26 @@ object DebugLog {
         }.getOrDefault("Debug log unavailable.")
     }
 
+    /** Includes crash and background failures as well as the operational event journal. */
+    fun readAll(context: Context): String {
+        val events = CrashDiagnostics.redact(read(context))
+        val crashAndBackground = CrashDiagnostics.read(context)
+        return buildString {
+            append(events)
+            if (crashAndBackground != "No captured crash.") {
+                append("\\n\\n--- Crash and background details ---\\n")
+                append(crashAndBackground)
+            }
+        }.take(MAX_BYTES + 24_000)
+    }
+
     fun clear(context: Context) = synchronized(lock) {
-        runCatching { File(context.applicationContext.filesDir, FILE_NAME).delete() }
+        runCatching {
+            val root = context.applicationContext.filesDir
+            File(root, FILE_NAME).delete()
+            File(root, "background-errors.txt").delete()
+            File(root, "last-crash.txt").delete()
+        }
         record(context, "debug-log", "Log cleared by user")
     }
 
