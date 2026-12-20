@@ -974,4 +974,52 @@ class GeneratorPersistenceTest {
     }
 
 
+
+    @Test fun castMergeInvalidatesOnlySegmentsWhoseVoiceChanges() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java).allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "cast-voice-merge-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Cast voice merge", "e".repeat(64), "/private/voice-merge.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 100)
+        val source = repository.createConfirmedCastMember(projectId, "Mira")
+        val target = repository.createConfirmedCastMember(projectId, "Mira Vale")
+        val now = System.currentTimeMillis()
+        fun profile(id: String, owner: String) = GeneratorVoiceProfileEntity(
+            id = id, projectId = projectId, castMemberId = owner, designPrompt = "A clear measured voice.",
+            referenceAudioPath = "voices/$id.wav", referenceAudioSha256 = "a".repeat(64),
+            reusablePromptPath = "voices/$id.prompt", reusablePromptSha256 = "b".repeat(64),
+            fingerprint = id, status = "ready", createdAt = now, updatedAt = now,
+        )
+        val sourceVoice = profile("source-voice", source.id)
+        val targetVoice = profile("target-voice", target.id)
+        repository.saveVoiceProfile(sourceVoice)
+        repository.saveVoiceProfile(targetVoice)
+        repository.assignVoiceProfile(source.id, sourceVoice.id)
+        repository.assignVoiceProfile(target.id, targetVoice.id)
+        val sourceSegment = repository.ensureSegment(projectId, chapter.id, "source", 0, "I know.", source.id, sourceVoice.id)
+        val targetSegment = repository.ensureSegment(projectId, chapter.id, "target", 1, "I understand.", target.id, targetVoice.id)
+        db.generatorDao().markSegmentAudioReady(sourceSegment.id, "audio/source.wav", "c".repeat(64), now)
+        db.generatorDao().markSegmentAudioReady(targetSegment.id, "audio/target.wav", "d".repeat(64), now)
+        val alignment = """{"words":[{"word":"I","start_ms":0,"end_ms":100}]}"""
+        db.generatorDao().saveSegmentAlignment(sourceSegment.id, alignment, now)
+        db.generatorDao().saveSegmentAlignment(targetSegment.id, alignment, now)
+
+        repository.mergeCastMembers(projectId, source.id, target.id)
+
+        val moved = repository.getSegment(sourceSegment.id)!!
+        val retained = repository.getSegment(targetSegment.id)!!
+        assertEquals(target.id, moved.speakerId)
+        assertEquals(targetVoice.id, moved.voiceProfileId)
+        assertEquals(null, moved.audioPath)
+        assertEquals(null, moved.alignmentJson)
+        assertEquals("planned", moved.status)
+        assertEquals("audio/target.wav", retained.audioPath)
+        assertEquals(alignment, retained.alignmentJson)
+        assertEquals(null, repository.getVoiceProfile(sourceVoice.id)!!.castMemberId)
+        assertEquals(target.id, repository.getVoiceProfile(targetVoice.id)!!.castMemberId)
+    }
+
+
 }
