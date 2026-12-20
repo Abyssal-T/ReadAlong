@@ -118,8 +118,7 @@ class GeneratorChapterSegmentPlanner(
                     val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
                     for (piece in pieces) {
                         if (piece.text.isBlank()) continue
-                        val speakerKey = castMember?.id ?: "unresolved"
-                        val stableKey = "${chapterId}:${block.ordinal}:${piece.start}:${piece.end}:${speakerKey}"
+                        val stableKey = "${chapterId}:${block.ordinal}:${piece.start}:${piece.end}"
                         repository.ensureSegment(
                             projectId = projectId,
                             chapterId = chapterId,
