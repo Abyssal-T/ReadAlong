@@ -28,6 +28,48 @@ class QwenLocalSpeechGenerator(
     private val operationMutex = Mutex()
     private var engine: QwenEngine? = null
     private var loadedTalker: String? = null
+    private val generationControlLock = Any()
+    @Volatile private var pausedGeneration: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile private var generationCancelRequested = false
+
+    /** Pauses the batch after the current native synthesis has been committed locally. */
+    fun pauseProjectGeneration() {
+        synchronized(generationControlLock) {
+            if (pausedGeneration == null) pausedGeneration = kotlinx.coroutines.CompletableDeferred()
+        }
+    }
+
+    fun resumeProjectGeneration() {
+        synchronized(generationControlLock) {
+            pausedGeneration?.complete(Unit)
+            pausedGeneration = null
+        }
+    }
+
+    /** Stops after the current native synthesis; already committed segments remain reusable. */
+    fun stopProjectGeneration() {
+        synchronized(generationControlLock) {
+            generationCancelRequested = true
+            pausedGeneration?.complete(Unit)
+            pausedGeneration = null
+        }
+    }
+
+    private fun beginProjectGeneration() {
+        synchronized(generationControlLock) {
+            generationCancelRequested = false
+            pausedGeneration?.complete(Unit)
+            pausedGeneration = null
+        }
+    }
+
+    private suspend fun awaitProjectGenerationPermission() {
+        if (generationCancelRequested) throw GeneratorGenerationStoppedException()
+        val gate = synchronized(generationControlLock) { pausedGeneration }
+        gate?.await()
+        if (generationCancelRequested) throw GeneratorGenerationStoppedException()
+    }
+
 
     fun isSpeechModelReady(): Boolean = modelStore.isSpeechModelReady()
     fun isVoiceDesignModelReady(): Boolean = modelStore.isVoiceDesignReady()
@@ -216,8 +258,10 @@ class QwenLocalSpeechGenerator(
         val segments = repository.getChapterSegments(projectId, chapterId)
         require(segments.isNotEmpty()) { "Plan this chapter's segments before generating speech." }
         requireReadyVoices(segments, "chapter")
+        beginProjectGeneration()
         var completed = 0
         segments.forEachIndexed { index, segment ->
+            awaitProjectGenerationPermission()
             generateSegment(segment.id)
             completed++
             onSegment(completed, segments.size, segment.id)
@@ -235,8 +279,10 @@ class QwenLocalSpeechGenerator(
         )
         require(segments.isNotEmpty()) { "Plan speech segments for the analyzed chapters first." }
         requireReadyVoices(segments, "project")
+        beginProjectGeneration()
         var completed = 0
         segments.forEach { segment ->
+            awaitProjectGenerationPermission()
             generateSegment(segment.id)
             completed++
             onSegment(completed, segments.size, segment.id)
@@ -342,3 +388,5 @@ private object PcmWav {
         return buffer.array()
     }
 }
+
+class GeneratorGenerationStoppedException : Exception("Speech generation stopped after the current segment. Completed audio remains saved and can be resumed.")
