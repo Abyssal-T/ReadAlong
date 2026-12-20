@@ -397,6 +397,30 @@ class GeneratorProjectArchive(
             }) {
                 "Archive contains invalid M4B export metadata."
             }
+            require(chapters.sortedBy { it.ordinal }.map { it.ordinal } == chapters.indices.toList()) {
+                "Archive chapter order is incomplete or duplicated."
+            }
+            require(segments.all { it.ordinal >= 0 && it.attemptCount >= 0 }) {
+                "Archive contains invalid segment ordering or attempt counts."
+            }
+
+            // Every archived asset must be referenced by a real project record. This prevents
+            // hidden/untracked files from being smuggled into an otherwise valid project ZIP.
+            val referencedAssetPaths = linkedSetOf("assets/source.epub")
+            segments.forEach { segment ->
+                segment.audioPath?.let { referencedAssetPaths += "assets/audio/${safeRelative(it)}" }
+            }
+            voices.forEach { voice ->
+                voice.referenceAudioPath?.let { referencedAssetPaths += "assets/voices/${safeRelative(it)}" }
+                voice.reusablePromptPath?.let { referencedAssetPaths += "assets/voices/${safeRelative(it)}" }
+            }
+            exports.forEach { export ->
+                referencedAssetPaths += "assets/exports/${safeId(export.id)}.m4b"
+            }
+            require(verifiedAssets.keys == referencedAssetPaths) {
+                "Archive contains missing or unreferenced project assets."
+            }
+
             val projectSegmentIds = segments.map { it.id }.toSet()
             exports.forEach { export ->
                 val exportedIds = runCatching { JSONArray(export.segmentIdsJson) }.getOrElse {
