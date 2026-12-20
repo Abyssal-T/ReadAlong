@@ -74,6 +74,7 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
         val segment = dao.segment(segmentId) ?: error("Unknown segment checkpoint: $segmentId")
         val path = segment.audioPath
         val expected = segment.audioSha256
+        if (path.isNullOrBlank() && expected.isNullOrBlank()) return@withContext false
         val file = path?.let { runCatching { resolve(it) }.getOrNull() }
         val valid = file?.isFile == true && !expected.isNullOrBlank() && sha256(file).equals(expected, ignoreCase = true)
         if (valid) return@withContext false
