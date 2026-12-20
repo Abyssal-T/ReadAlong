@@ -585,6 +585,12 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             val targetProfile = target.voiceProfileId?.let { dao.voiceProfile(it) }
             require(source.voiceProfileId == null || sourceProfile != null) { "The source character references a missing voice profile; repair it before merging." }
             require(target.voiceProfileId == null || targetProfile != null) { "The target character references a missing voice profile; repair it before merging." }
+            require(sourceProfile == null || sourceProfile.castMemberId == sourceCastMemberId) {
+                "The source voice profile is owned by a different character; repair it before merging."
+            }
+            require(targetProfile == null || targetProfile.castMemberId == targetCastMemberId) {
+                "The target voice profile is owned by a different character; repair it before merging."
+            }
             val resultingProfileId = targetProfile?.id ?: sourceProfile?.id
             val now = System.currentTimeMillis()
             val sourceAliases = runCatching { JSONArray(source.aliasesJson) }.getOrDefault(JSONArray())
