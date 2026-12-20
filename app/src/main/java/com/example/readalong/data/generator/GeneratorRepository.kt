@@ -882,7 +882,12 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     ): GeneratorSegmentEntity = database.withTransaction {
         require(stableKey.isNotBlank() && sourceText.isNotBlank())
         require(dao.project(projectId) != null) { "Unknown project" }
-        val existing = dao.segmentByStableKey(projectId, stableKey)
+        val exact = dao.segmentByStableKey(projectId, stableKey)
+        val existing = exact ?: dao.segmentByLegacyStableKeyPrefix(projectId, stableKey)?.also { legacy ->
+            check(dao.updateSegmentStableKey(legacy.id, stableKey, System.currentTimeMillis()) == 1) {
+                "Could not upgrade the legacy segment checkpoint key."
+            }
+        }
         if (existing != null) {
             if (existing.audioPath == null &&
                 (existing.speakerId != speakerId || existing.voiceProfileId != voiceProfileId)
