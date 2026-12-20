@@ -271,6 +271,59 @@ class FullBackupRestoreManagerTest {
     }
 
     @Test
+    fun interruptedRestoreRecoversRollbackThenCompletesStagedRestore() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
+        val token = UUID.randomUUID().toString()
+        val sentinel = File(app.filesDir, "restore-interrupted-$token.txt")
+        val rollback = File(app.noBackupFilesDir, "full-restore-rollback")
+        try {
+            sentinel.writeText("content in the backup")
+            val output = ByteArrayOutputStream()
+            FullBackupRestoreManager.export(app, output)
+            FullBackupRestoreManager.prepareRestore(app, ByteArrayInputStream(output.toByteArray()))
+
+            sentinel.writeText("latest content before restore")
+            app.database.close()
+            app.generatorDatabase.close()
+
+            // Recreate the durable rollback snapshot and in-progress marker as if the process
+            // died after the first destructive restore operation had begun.
+            val rollbackFiles = File(rollback, "files")
+            val rollbackDatabases = File(rollback, "databases")
+            assertTrue(rollbackFiles.mkdirs())
+            assertTrue(rollbackDatabases.mkdirs())
+            assertTrue(app.filesDir.copyRecursively(rollbackFiles, overwrite = true))
+            val databaseNames = org.json.JSONArray()
+            listOf("readalong.db", "audiobook-generator.db").forEach { name ->
+                val database = app.getDatabasePath(name)
+                listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
+                    val current = File(database.absolutePath + suffix)
+                    if (current.isFile) {
+                        assertTrue(current.copyTo(File(rollbackDatabases, current.name), overwrite = true).isFile)
+                        databaseNames.put(current.name)
+                    }
+                }
+            }
+            File(rollback, "backup-state.json").writeText(
+                org.json.JSONObject().put("database_files", databaseNames).toString(),
+            )
+            File(rollback, "restore-in-progress").writeText("restore-started")
+
+            sentinel.writeText("partially restored data")
+            FullBackupRestoreManager.scheduleRestore(app)
+            val outcome = FullBackupRestoreManager.restorePending(app)
+
+            assertTrue("Interrupted restore should recover and finish: ${outcome?.message}", outcome?.restored == true)
+            assertEquals("content in the backup", sentinel.readText())
+            assertTrue(!File(app.noBackupFilesDir, "full-restore.pending").exists())
+            assertTrue(!rollback.exists())
+        } finally {
+            FullBackupRestoreManager.cancelPreparedRestore(app)
+            sentinel.delete()
+        }
+    }
+
+    @Test
     fun exportedBackupCanBeFullyValidatedAndStaged() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
         val output = ByteArrayOutputStream()
