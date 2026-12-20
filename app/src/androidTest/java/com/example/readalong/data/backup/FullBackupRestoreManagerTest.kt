@@ -204,30 +204,29 @@ class FullBackupRestoreManagerTest {
         val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
         val token = UUID.randomUUID().toString()
         val context = IsolatedRestoreContext(app, token)
-        val backedUpFile = File(context.filesDir, "restore-integration-$token.txt")
+        val backedUpFile = File(app.filesDir, "restore-integration-$token.txt")
         val postBackupFile = File(context.filesDir, "restore-post-backup-$token.txt")
         try {
             backedUpFile.writeText("content captured by backup")
             val output = ByteArrayOutputStream()
             FullBackupRestoreManager.export(app, output)
-
-            backedUpFile.writeText("content changed after backup")
             postBackupFile.writeText("must disappear when backup is restored")
 
-            // Isolated storage prevents this test from closing the application's singleton Room databases.
             FullBackupRestoreManager.prepareRestore(context, ByteArrayInputStream(output.toByteArray()))
             FullBackupRestoreManager.scheduleRestore(context)
             val outcome = FullBackupRestoreManager.restorePending(context)
 
             assertTrue("Restore should complete: ${outcome?.message}", outcome?.restored == true)
-            assertEquals("content captured by backup", backedUpFile.readText())
+            assertEquals("content captured by backup", File(context.filesDir, backedUpFile.name).readText())
             assertTrue("Files created after the backup must not survive restore", !postBackupFile.exists())
             assertTrue(!File(context.noBackupFilesDir, "full-restore.pending").exists())
             assertTrue(!File(context.noBackupFilesDir, "full-restore-staged").exists())
             assertTrue(!File(context.noBackupFilesDir, "full-restore-rollback").exists())
         } finally {
             FullBackupRestoreManager.cancelPreparedRestore(context)
-            context.cacheDir.deleteRecursively()
+            backedUpFile.delete()
+            postBackupFile.delete()
+            context.cleanup()
         }
     }
 
@@ -274,24 +273,21 @@ class FullBackupRestoreManagerTest {
         val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
         val token = UUID.randomUUID().toString()
         val context = IsolatedRestoreContext(app, token)
-        val sentinel = File(context.filesDir, "restore-interrupted-$token.txt")
+        val backupSentinel = File(app.filesDir, "restore-interrupted-$token.txt")
+        val sentinel = File(context.filesDir, backupSentinel.name)
         val rollback = File(context.noBackupFilesDir, "full-restore-rollback")
         try {
-            sentinel.writeText("content in the backup")
+            backupSentinel.writeText("content in the backup")
             val output = ByteArrayOutputStream()
             FullBackupRestoreManager.export(app, output)
             FullBackupRestoreManager.prepareRestore(context, ByteArrayInputStream(output.toByteArray()))
 
             sentinel.writeText("latest content before restore")
-
-            // Recreate the durable rollback snapshot and in-progress marker as if the process
-            // died after the first destructive restore operation had begun.
             val rollbackFiles = File(rollback, "files")
             val rollbackDatabases = File(rollback, "databases")
             assertTrue(rollbackFiles.mkdirs())
             assertTrue(rollbackDatabases.mkdirs())
             assertTrue(context.filesDir.copyRecursively(rollbackFiles, overwrite = true))
-            // No database has been opened in this isolated context, so the rollback inventory is empty.
             val databaseNames = org.json.JSONArray()
             File(rollback, "backup-state.json").writeText(
                 org.json.JSONObject().put("database_files", databaseNames).toString(),
@@ -308,8 +304,8 @@ class FullBackupRestoreManagerTest {
             assertTrue(!rollback.exists())
         } finally {
             FullBackupRestoreManager.cancelPreparedRestore(context)
-            sentinel.delete()
-            context.cacheDir.deleteRecursively()
+            backupSentinel.delete()
+            context.cleanup()
         }
     }
 
@@ -324,6 +320,7 @@ class FullBackupRestoreManagerTest {
         override fun getNoBackupFilesDir(): File = isolatedNoBackup
         override fun getCacheDir(): File = isolatedCache
         override fun getDatabasePath(name: String): File = File(isolatedDatabases, name)
+        fun cleanup() { root.deleteRecursively() }
     }
 
     @Test
