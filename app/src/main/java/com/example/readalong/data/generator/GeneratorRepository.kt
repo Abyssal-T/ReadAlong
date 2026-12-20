@@ -52,8 +52,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
 
     suspend fun failSegmentGeneration(segmentId: String) = database.withTransaction {
         val segment = dao.segment(segmentId) ?: return@withTransaction
-        dao.failSegmentGeneration(segmentId, System.currentTimeMillis())
-        event(segment.projectId, "segment_generation_failed", "Speech generation attempt failed; the segment remains eligible for retry.", segmentId = segmentId)
+        val updated = dao.failSegmentGeneration(segmentId, System.currentTimeMillis())
+        if (updated > 0) {
+            event(segment.projectId, "segment_generation_failed", "Speech generation attempt failed; the segment remains eligible for retry.", segmentId = segmentId)
+        }
     }
 
     suspend fun recoverInterruptedSegmentGeneration(projectId: String): Int = database.withTransaction {
