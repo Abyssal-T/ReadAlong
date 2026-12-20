@@ -56,7 +56,13 @@ internal fun DebugLogScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         }
     }
     fun refresh() {
-        scope.launch { logText = withContext(Dispatchers.IO) { DebugLog.readAll(app) } }
+        scope.launch {
+            logText = withContext(Dispatchers.IO) {
+                val journal = DebugLog.readAll(app)
+                val transcription = com.example.readalong.data.diagnostics.CrashDiagnostics.transcriptionFailures(app.database)
+                if (transcription.isBlank()) journal else "$journal\\n$transcription"
+            }
+        }
     }
     LaunchedEffect(Unit) {
         DebugLog.record(app, "settings", "Debug log screen opened")
