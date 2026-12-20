@@ -91,6 +91,36 @@ class GeneratorPersistenceTest {
         source.delete()
     }
 
+    @Test fun repeatedIdenticalDialogueKeepsEachUtterancesSpeaker() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val library = Room.inMemoryDatabaseBuilder(context, ReadAlongDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries().build()
+        database = db
+        try {
+            val repository = GeneratorRepository(db)
+            val projectId = "repeat-dialogue-${UUID.randomUUID()}"
+            repository.createProject(projectId, "Repeated dialogue", "c".repeat(64), "/private/repeat.epub")
+            val mira = repository.createConfirmedCastMember(projectId, "Mira")
+            val kai = repository.createConfirmedCastMember(projectId, "Kai")
+            val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 1)
+            val source = "“I know.” Mira answered. “I know.” Kai replied."
+            db.generatorDao().putSourceBlocks(listOf(
+                GeneratorSourceBlockEntity(projectId, 0, 0, "chapter.xhtml", source, "P")
+            ))
+            val analysis = """{"chapter_id":"${chapter.id}","entities":[],"dialogue":[{"quote":"I know.","speaker_name":"Mira","matched_speaker_id":"${mira.id}","resolved_speaker_id":"${mira.id}","confidence":0.99},{"quote":"I know.","speaker_name":"Kai","matched_speaker_id":"${kai.id}","resolved_speaker_id":"${kai.id}","confidence":0.99}],"unresolved_references":[],"chunk":{"chunk_index":0,"block_offset":0,"char_offset":0,"next_block_offset":1,"next_char_offset":0,"end_reached":true}}"""
+            repository.saveChapterAnalysis(projectId, chapter.id, analysis)
+            val reader = GeneratorChapterReader(library, db)
+            GeneratorChapterSegmentPlanner(repository, reader).planChapter(projectId, chapter.id)
+            val dialogueSegments = repository.getChapterSegments(projectId, chapter.id)
+                .filter { it.sourceText.contains("I know.") }
+            assertEquals(listOf(mira.id, kai.id), dialogueSegments.map { it.speakerId })
+        } finally {
+            library.close()
+        }
+    }
+
     @Test fun voiceProfileWithoutReusablePromptCannotBeAssignedToCharacter() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
