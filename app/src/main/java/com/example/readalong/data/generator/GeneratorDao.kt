@@ -120,6 +120,12 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND stableKey = :stableKey LIMIT 1")
     suspend fun segmentByStableKey(projectId: String, stableKey: String): GeneratorSegmentEntity?
 
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND stableKey LIKE :stableKeyPrefix || ':%' ORDER BY ordinal LIMIT 1")
+    suspend fun segmentByLegacyStableKeyPrefix(projectId: String, stableKeyPrefix: String): GeneratorSegmentEntity?
+
+    @Query("UPDATE generator_segments SET stableKey = :stableKey, updatedAt = :updatedAt WHERE id = :segmentId")
+    suspend fun updateSegmentStableKey(segmentId: String, stableKey: String, updatedAt: Long): Int
+
     @Query("SELECT * FROM generator_segments WHERE id = :id LIMIT 1")
     suspend fun segment(id: String): GeneratorSegmentEntity?
 
