@@ -60,7 +60,7 @@ internal fun DebugLogScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             logText = withContext(Dispatchers.IO) {
                 val journal = DebugLog.readAll(app)
                 val transcription = com.example.readalong.data.diagnostics.CrashDiagnostics.transcriptionFailures(app.database)
-                if (transcription.isBlank()) journal else "$journal\\n$transcription"
+                if (transcription.isBlank()) journal else "$journal\n$transcription"
             }
         }
     }
