@@ -165,7 +165,11 @@ class GeneratorChapterSegmentPlanner(
                 if (start < 0) break
                 val end = start + quote.length
                 if (found.none { start < it.end && end > it.start }) {
+                    // One analysis record represents one utterance occurrence. Assigning every
+                    // repeated copy to the first speaker corrupts identity when different
+                    // characters use the same wording later in the chapter.
                     found += Span(start, end, entry.speakerId, quote)
+                    break
                 }
                 from = end
             }
