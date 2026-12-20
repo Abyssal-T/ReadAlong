@@ -68,6 +68,29 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
             }
         }
 
+    /** Clears a corrupt or missing audio pointer so the same stable segment can be synthesized again. */
+    suspend fun clearInvalidSegmentAudio(segmentId: String): Boolean = withContext(Dispatchers.IO) {
+        val dao = database.generatorDao()
+        val segment = dao.segment(segmentId) ?: error("Unknown segment checkpoint: $segmentId")
+        val path = segment.audioPath
+        val expected = segment.audioSha256
+        val file = path?.let { runCatching { resolve(it) }.getOrNull() }
+        val valid = file?.isFile == true && !expected.isNullOrBlank() && sha256(file).equals(expected, ignoreCase = true)
+        if (valid) return@withContext false
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            check(dao.clearInvalidSegmentAudio(segmentId, now) == 1) { "Could not clear the invalid audio checkpoint." }
+            dao.appendEvent(GeneratorEventEntity(
+                id = "invalid-audio-$segmentId-$now", projectId = segment.projectId, jobId = null,
+                segmentId = segmentId, level = "warning", eventType = "invalid_segment_audio_cleared",
+                message = "Missing or checksum-invalid audio was detached; this segment can be regenerated.",
+                createdAt = now,
+            ))
+        }
+        file?.takeIf { it.exists() }?.delete()
+        true
+    }
+
     fun resolve(relativePath: String): File {
         require(!relativePath.startsWith("/") && !relativePath.contains("..")) { "Invalid project-relative path" }
         val result = File(root, relativePath).canonicalFile
