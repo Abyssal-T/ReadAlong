@@ -823,6 +823,14 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         val now = System.currentTimeMillis()
         if (castMember.voiceProfileId != profileId) {
             dao.invalidateSegmentsForVoiceChange(castMemberId, profileId, now)
+            castMember.voiceProfileId?.takeIf { it != profileId }?.let { previousId ->
+                val previous = dao.voiceProfile(previousId)
+                if (previous?.castMemberId == castMemberId) {
+                    check(dao.releaseVoiceProfileOwner(previousId, castMemberId, now) == 1) {
+                        "Could not release the previous voice profile."
+                    }
+                }
+            }
         }
         check(dao.assignVoiceProfile(castMemberId, profileId, now) == 1)
         event(castMember.projectId, "voice_profile_assigned", "Assigned a voice profile to ${castMember.displayName}; prior audio and timings for this character were invalidated only when the voice changed.", profileId)
