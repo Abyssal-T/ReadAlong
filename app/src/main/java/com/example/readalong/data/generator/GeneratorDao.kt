@@ -72,6 +72,9 @@ interface GeneratorDao {
     @Query("UPDATE generator_voice_profiles SET castMemberId = :castMemberId, updatedAt = :updatedAt WHERE id = :profileId")
     suspend fun reassignVoiceProfileOwner(profileId: String, castMemberId: String, updatedAt: Long): Int
 
+    @Query("UPDATE generator_voice_profiles SET castMemberId = NULL, updatedAt = :updatedAt WHERE id = :profileId AND castMemberId = :previousCastMemberId")
+    suspend fun releaseVoiceProfileOwner(profileId: String, previousCastMemberId: String, updatedAt: Long): Int
+
     @Query("DELETE FROM generator_cast WHERE id = :castMemberId")
     suspend fun deleteCastMember(castMemberId: String): Int
 
