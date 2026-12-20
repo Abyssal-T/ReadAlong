@@ -568,9 +568,18 @@ object FullBackupRestoreManager {
             // Rollback must be fully writable before the first destructive operation. Preparation
             // reserves space for the incoming archive, but the current installation may be larger.
             val rollbackBytes = requiredRollbackBytes(context)
-            val requiredFreeBytes = Math.addExact(rollbackBytes, MIN_FREE_RESERVE)
+            val stagedFilesToCopy = mutableListOf<Pair<String, File>>()
+            val stagedFilesRoot = File(staged, "files")
+            if (stagedFilesRoot.isDirectory) collectFiles(stagedFilesRoot, stagedFilesRoot, stagedFilesToCopy)
+            var stagedCopyBytes = Math.addExact(stagedReadalongDatabase.length(), stagedGeneratorDatabase.length())
+            stagedFilesToCopy.forEach { (_, file) ->
+                stagedCopyBytes = Math.addExact(stagedCopyBytes, file.length())
+            }
+            // The staged archive already occupies storage. Applying it duplicates those bytes into
+            // live app storage while the rollback snapshot also remains present.
+            val requiredFreeBytes = Math.addExact(Math.addExact(rollbackBytes, stagedCopyBytes), MIN_FREE_RESERVE)
             require(StatFs(context.noBackupFilesDir.absolutePath).availableBytes >= requiredFreeBytes) {
-                "Not enough free storage to create a safe rollback snapshot. Free more space and retry."
+                "Not enough free storage to apply the backup and preserve a rollback snapshot. Free more space and retry."
             }
             backupCurrentState(context, rollback)
             writeSynced(inProgress, "restore-started")
