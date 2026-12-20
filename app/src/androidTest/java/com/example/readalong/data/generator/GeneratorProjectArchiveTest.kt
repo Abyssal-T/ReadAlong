@@ -194,6 +194,10 @@ class GeneratorProjectArchiveTest {
             rejectedService.import(corruptedArchive)
         }.isFailure)
         assertEquals(null, rejectedDb.generatorDao().project(projectId))
+        assertTrue("Rejected imports must not leave the source EPUB installed", !File(
+            context.filesDir,
+            "generator_imports/$projectId.epub",
+        ).exists())
 
         val destinationDb = newDatabase()
         val destinationArchiveService = GeneratorProjectArchive(
