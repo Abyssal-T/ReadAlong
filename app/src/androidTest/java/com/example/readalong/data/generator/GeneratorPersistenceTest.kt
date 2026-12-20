@@ -928,9 +928,11 @@ class GeneratorPersistenceTest {
         val segment = repository.ensureSegment(projectId, chapter.id, "block-1", 0, "Hello there.", source.id, null)
         val chunk = JSONObject().put("chunk_index", 0).put("block_offset", 0).put("char_offset", 0)
             .put("next_block_offset", 1).put("next_char_offset", 0).put("end_reached", true)
+        val entity = JSONObject().put("canonical_name", "Mira").put("speaker_id", source.id)
+        val utterance = JSONObject().put("quote", "Hello there.").put("speaker_name", "Mira")
+            .put("matched_speaker_id", source.id).put("resolved_speaker_id", source.id).put("confidence", 0.99)
         val analysis = JSONObject().put("chapter_id", chapter.id)
-            .put("entities", JSONArray().put(JSONObject().put("canonical_name", "Mira").put("speaker_id", source.id)))
-            .put("dialogue", JSONArray().put(JSONObject().put("quote", "Hello there.").put("resolved_speaker_id", source.id)))
+            .put("entities", JSONArray().put(entity)).put("dialogue", JSONArray().put(utterance))
             .put("unresolved_references", JSONArray()).put("chunk", chunk).toString()
         repository.saveChapterAnalysis(projectId, chapter.id, analysis)
 
@@ -942,7 +944,34 @@ class GeneratorPersistenceTest {
         val saved = JSONObject(repository.getChapter(chapter.id)!!.analysisJson!!)
         assertTrue(saved.getJSONArray("entities").getJSONObject(0).optString("speaker_id") == target.id)
         assertTrue(saved.getJSONArray("dialogue").getJSONObject(0).optString("resolved_speaker_id") == target.id)
+        val savedChunk = saved.getJSONArray("chunks").getJSONObject(0)
+        assertTrue(savedChunk.getJSONArray("entities").getJSONObject(0).optString("speaker_id") == target.id)
+        assertTrue(savedChunk.getJSONArray("dialogue").getJSONObject(0).optString("resolved_speaker_id") == target.id)
         assertTrue(repository.getCastMember(target.id)!!.aliasesJson.contains("Mira"))
     }
+
+
+    @Test fun repeatedIdenticalUtterancesByOneSpeakerRemainSeparateAnalysisOccurrences() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java).allowMainThreadQueries().build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "same-speaker-repeat-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Same speaker repeats", "d".repeat(64), "/private/repeats.epub")
+        val chapter = repository.ensureChapter(projectId, 0, "Chapter One", 0, 10)
+        val speaker = repository.createConfirmedCastMember(projectId, "Mira")
+        val chunk = JSONObject().put("chunk_index", 0).put("block_offset", 0).put("char_offset", 0)
+            .put("next_block_offset", 1).put("next_char_offset", 0).put("end_reached", true)
+        val dialogue = JSONArray()
+            .put(JSONObject().put("quote", "I know.").put("speaker_name", "Mira").put("matched_speaker_id", speaker.id).put("confidence", 0.99))
+            .put(JSONObject().put("quote", "I know.").put("speaker_name", "Mira").put("matched_speaker_id", speaker.id).put("confidence", 0.99))
+        repository.saveChapterAnalysis(projectId, chapter.id, JSONObject().put("chapter_id", chapter.id)
+            .put("entities", JSONArray()).put("dialogue", dialogue).put("unresolved_references", JSONArray()).put("chunk", chunk).toString())
+        val saved = JSONObject(repository.getChapter(chapter.id)!!.analysisJson!!).getJSONArray("dialogue")
+        assertEquals(2, saved.length())
+        assertEquals(0, saved.getJSONObject(0).getInt("source_chunk_index"))
+        assertEquals(0, saved.getJSONObject(1).getInt("source_chunk_index"))
+    }
+
 
 }
