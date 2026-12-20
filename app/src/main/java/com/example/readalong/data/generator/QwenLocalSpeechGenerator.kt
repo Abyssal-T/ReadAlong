@@ -221,6 +221,7 @@ class QwenLocalSpeechGenerator(
             }
             val reusablePrompt = voiceAssets.resolve(promptPath)
             native.setProgressCallback(onProgress)
+            repository.beginSegmentGeneration(segmentId)
             try {
                 val result = native.synthesizeWithIclPrompt(
                     text = segment.sourceText,
@@ -239,9 +240,11 @@ class QwenLocalSpeechGenerator(
                 com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Local speech generation saved and verified; segment=$segmentId; bytes=${wav.size}")
                 saved
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                runCatching { repository.failSegmentGeneration(segmentId) }
                 com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Local speech generation cancelled; segment=$segmentId")
                 throw cancelled
             } catch (failure: Exception) {
+                runCatching { repository.failSegmentGeneration(segmentId) }
                 com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation-error", "Local speech generation failed; segment=$segmentId", failure)
                 throw failure
             } finally {
@@ -255,6 +258,7 @@ class QwenLocalSpeechGenerator(
         chapterId: String,
         onSegment: (completed: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
     ): Int {
+        repository.recoverInterruptedSegmentGeneration(projectId)
         val segments = repository.getChapterSegments(projectId, chapterId)
         require(segments.isNotEmpty()) { "Plan this chapter's segments before generating speech." }
         requireReadyVoices(segments, "chapter")
@@ -273,6 +277,7 @@ class QwenLocalSpeechGenerator(
         projectId: String,
         onSegment: (completed: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
     ): Int {
+        repository.recoverInterruptedSegmentGeneration(projectId)
         val chapters = repository.getChapters(projectId).associate { it.id to it.ordinal }
         val segments = repository.getSegments(projectId).sortedWith(
             compareBy<GeneratorSegmentEntity> { chapters[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
