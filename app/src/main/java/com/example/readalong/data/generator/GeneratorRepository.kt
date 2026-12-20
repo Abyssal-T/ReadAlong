@@ -511,6 +511,62 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         event(member.projectId, "cast_identity_updated", "Updated the saved identity for $cleanName.")
     }
 
+    /** Consolidates two reviewed identities while preserving only audio made with the resulting voice. */
+    suspend fun mergeCastMembers(projectId: String, sourceCastMemberId: String, targetCastMemberId: String) =
+        database.withTransaction {
+            require(sourceCastMemberId != targetCastMemberId) { "Choose two different characters to merge." }
+            val source = dao.castMember(sourceCastMemberId) ?: error("Source character no longer exists.")
+            val target = dao.castMember(targetCastMemberId) ?: error("Target character no longer exists.")
+            require(source.projectId == projectId && target.projectId == projectId) { "Both characters must belong to this project." }
+            require(source.castRole != "narrator" || target.castRole == "narrator") { "A narrator identity can only be merged into another narrator." }
+            require(target.castRole != "narrator" || source.castRole == "narrator") { "A character cannot be merged into the narrator identity." }
+            val sourceProfile = source.voiceProfileId?.let { dao.voiceProfile(it) }
+            val targetProfile = target.voiceProfileId?.let { dao.voiceProfile(it) }
+            val resultingProfileId = targetProfile?.id ?: sourceProfile?.id
+            val now = System.currentTimeMillis()
+            val sourceAliases = runCatching { JSONArray(source.aliasesJson) }.getOrDefault(JSONArray())
+            val targetAliases = runCatching { JSONArray(target.aliasesJson) }.getOrDefault(JSONArray())
+            val mergedAliases = linkedMapOf<String, String>()
+            fun addAlias(value: String) {
+                val clean = value.trim().take(200)
+                val key = normalizeCastName(clean)
+                if (clean.isNotBlank() && key.isNotBlank() && key != normalizeCastName(target.displayName)) mergedAliases.putIfAbsent(key, clean)
+            }
+            addAlias(source.displayName)
+            for (i in 0 until sourceAliases.length()) addAlias(sourceAliases.optString(i))
+            for (i in 0 until targetAliases.length()) addAlias(targetAliases.optString(i))
+            val movedSegments = dao.reassignSegmentsForCastMerge(sourceCastMemberId, targetCastMemberId, resultingProfileId, now)
+            if (targetProfile == null && sourceProfile != null) {
+                check(dao.reassignVoiceProfileOwner(sourceProfile.id, targetCastMemberId, now) == 1) { "Could not transfer the source voice profile." }
+            }
+            val combinedNotes = listOf(target.notes, source.notes).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n\n").take(4_000)
+            dao.putCastMember(target.copy(
+                voiceProfileId = resultingProfileId,
+                aliasesJson = JSONArray().apply { mergedAliases.values.forEach { put(it) } }.toString(),
+                notes = combinedNotes,
+                identityLocked = target.identityLocked || source.identityLocked,
+                analysisEvidence = listOf(target.analysisEvidence, source.analysisEvidence).filter { it.isNotBlank() }.distinct().joinToString(" | ").take(2_000),
+                analysisConfidence = maxOf(target.analysisConfidence, source.analysisConfidence),
+                updatedAt = now,
+            ))
+            for (chapter in dao.chapters(projectId)) {
+                val json = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
+                var changed = false
+                for (arrayName in listOf("entities", "dialogue")) {
+                    val rows = json.optJSONArray(arrayName) ?: continue
+                    for (i in 0 until rows.length()) {
+                        val row = rows.optJSONObject(i) ?: continue
+                        for (field in listOf("speaker_id", "resolved_speaker_id", "matched_speaker_id")) {
+                            if (row.optString(field) == sourceCastMemberId) { row.put(field, targetCastMemberId); changed = true }
+                        }
+                    }
+                }
+                if (changed) dao.saveChapterAnalysis(chapter.id, json.toString(), chapter.status)
+            }
+            check(dao.deleteCastMember(sourceCastMemberId) == 1) { "Could not remove the duplicate identity after merging." }
+            event(projectId, "cast_members_merged", "Merged ${source.displayName} into ${target.displayName}; reassigned $movedSegments segments. Audio requiring a voice change was invalidated.")
+        }
+
     suspend fun reviewDialogueSpeaker(
         projectId: String,
         chapterId: String,
