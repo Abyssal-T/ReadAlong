@@ -31,10 +31,6 @@ object GeneratorAnalysisReconciler {
             .forEach { (key, count) -> discrepancies.put(discrepancy("duplicate_entity_cloud", key, count.toString(), "")) }
         duplicateKeys(localEntities) { normalize(it.optString("canonical_name").ifBlank { it.optString("name") }) }
             .forEach { (key, count) -> discrepancies.put(discrepancy("duplicate_entity_local", key, "", count.toString())) }
-        duplicateKeys(cloudDialogue) { normalize(it.optString("quote")) }
-            .forEach { (key, count) -> discrepancies.put(discrepancy("duplicate_dialogue_cloud", key, count.toString(), "")) }
-        duplicateKeys(localDialogue) { normalize(it.optString("quote")) }
-            .forEach { (key, count) -> discrepancies.put(discrepancy("duplicate_dialogue_local", key, "", count.toString())) }
         compareEntities(cloudEntities, localEntities, discrepancies)
         compareDialogue(cloudDialogue, localDialogue, discrepancies)
 
