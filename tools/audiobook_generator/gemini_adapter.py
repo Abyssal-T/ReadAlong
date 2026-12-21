@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import unicodedata
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -166,7 +168,7 @@ class GeminiChapterAnalyzer:
             result = json.loads(output)
         except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
             raise GeminiAnalysisError("Gemini returned an invalid structured response") from exc
-        validate_analysis(result, chapter_id, {str(item["speaker_id"]) for item in cast})
+        validate_analysis(result, chapter_id, {str(item["speaker_id"]) for item in cast}, chunk_text)
         result["provenance"] = {
             "provider": "Gemini",
             "model": self.model,
@@ -196,7 +198,17 @@ def extract_output_text(interaction: dict[str, Any]) -> str:
     return text
 
 
-def validate_analysis(result: Any, expected_chapter_id: str, known_speaker_ids: set[str]) -> None:
+def _normalize_source_text(value: str) -> str:
+    value = unicodedata.normalize("NFKC", value).casefold()
+    return re.sub(r"\\s+", " ", value).strip()
+
+
+def validate_analysis(
+    result: Any,
+    expected_chapter_id: str,
+    known_speaker_ids: set[str],
+    source_text: str | None = None,
+) -> None:
     if not isinstance(result, dict) or result.get("chapter_id") != expected_chapter_id:
         raise GeminiAnalysisError("Gemini result chapter identity mismatch")
     entities = result.get("entities")
@@ -227,9 +239,17 @@ def validate_analysis(result: Any, expected_chapter_id: str, known_speaker_ids: 
         confidence = entity.get("confidence")
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
             raise GeminiAnalysisError("Invalid entity confidence")
+    normalized_source = _normalize_source_text(source_text) if source_text is not None else None
+    source_cursor = 0
     for item in dialogue:
         if not isinstance(item, dict) or not isinstance(item.get("quote"), str) or not item["quote"].strip() or len(item["quote"]) > 5_000:
             raise GeminiAnalysisError("Invalid dialogue quote")
+        if normalized_source is not None:
+            normalized_quote = _normalize_source_text(item["quote"])
+            occurrence = normalized_source.find(normalized_quote, source_cursor)
+            if not normalized_quote or occurrence < 0:
+                raise GeminiAnalysisError("Gemini dialogue is not present in source order or repeats an utterance that does not occur again")
+            source_cursor = occurrence + len(normalized_quote)
         if not isinstance(item.get("speaker_name"), str) or len(item["speaker_name"]) > 200:
             raise GeminiAnalysisError("Invalid dialogue speaker name")
         if not isinstance(item.get("attribution_evidence"), str) or len(item["attribution_evidence"]) > 2_000:
