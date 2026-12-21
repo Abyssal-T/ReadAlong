@@ -1562,7 +1562,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 },
                             ) { Text("Test encrypted GitHub job") }
                             Button(
-                                enabled = tokenSaved && payloadKeySaved && !loading,
+                                enabled = currentProviderPlan.canStart && !loading,
                                 onClick = {
                                     loading = true
                                     scope.launch {
