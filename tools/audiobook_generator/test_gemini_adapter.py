@@ -79,6 +79,23 @@ class GeminiAdapterTests(unittest.TestCase):
         self.assertIn("preserve source order", body["input"])
         self.assertEqual(request.get_header("X-goog-api-key"), "test-key")
 
+    def test_rejects_dialogue_quote_not_present_in_source(self):
+        result = json.loads(json.dumps(self.result))
+        result["dialogue"][0]["quote"] = "I will destroy the world."
+        with self.assertRaises(GeminiAnalysisError):
+            validate_analysis(result, "chapter-1", {"cast-mira"}, "Mira said, 'Stay behind me.'")
+
+    def test_rejects_reusing_single_source_occurrence_as_two_utterances(self):
+        result = json.loads(json.dumps(self.result))
+        result["dialogue"] = [dict(result["dialogue"][0]), dict(result["dialogue"][0])]
+        with self.assertRaises(GeminiAnalysisError):
+            validate_analysis(result, "chapter-1", {"cast-mira"}, "Mira said, 'Stay behind me.'")
+
+    def test_accepts_repeated_identical_utterances_in_source_order(self):
+        result = json.loads(json.dumps(self.result))
+        result["dialogue"] = [dict(result["dialogue"][0]), dict(result["dialogue"][0])]
+        validate_analysis(result, "chapter-1", {"cast-mira"}, "Mira said, 'Stay behind me.' Then Mira repeated, 'Stay behind me.'")
+
     @patch("gemini_adapter.urlopen")
     def test_rejects_cast_id_not_in_known_cast(self, mocked_urlopen):
         result = json.loads(json.dumps(self.result))
