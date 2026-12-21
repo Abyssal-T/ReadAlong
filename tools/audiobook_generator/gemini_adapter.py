@@ -221,11 +221,14 @@ def validate_analysis(
     if not isinstance(unresolved, list) or len(unresolved) > 100:
         raise GeminiAnalysisError("Invalid unresolved reference list")
     allowed_gender = {"feminine", "masculine", "androgynous", "neutral", "unknown"}
+    normalized_source_for_entities = _normalize_source_text(source_text) if source_text is not None else None
     for entity in entities:
         if not isinstance(entity, dict):
             raise GeminiAnalysisError("Invalid character entity")
-        if not isinstance(entity.get("mention_text"), str) or len(entity["mention_text"]) > 200:
+        if not isinstance(entity.get("mention_text"), str) or not entity["mention_text"].strip() or len(entity["mention_text"]) > 200:
             raise GeminiAnalysisError("Invalid entity mention text")
+        if normalized_source_for_entities is not None and _normalize_source_text(entity["mention_text"]) not in normalized_source_for_entities:
+            raise GeminiAnalysisError("Gemini returned a character mention that does not occur in the supplied chapter text")
         if not isinstance(entity.get("canonical_name"), str) or not entity["canonical_name"].strip() or len(entity["canonical_name"]) > 200:
             raise GeminiAnalysisError("Invalid canonical character name")
         if not isinstance(entity.get("is_character"), bool) or not isinstance(entity.get("is_possible_speaker"), bool):
