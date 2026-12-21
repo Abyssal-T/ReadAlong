@@ -44,5 +44,5 @@ jobs:
           profile: pixel_2
           force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu off -camera-back none
           script: ./gradlew connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 --stacktrace
