@@ -114,13 +114,17 @@ object GeneratorLocalAnalysisPrompts {
             requireBounded(item.optString("voice_notes"), 500, "Voice notes", allowEmpty = true)
             requireConfidence(item, "character")
         }
+        var dialogueSourceCursor = 0
         for (index in 0 until dialogue.length()) {
             val item = dialogue.optJSONObject(index) ?: error("Local analysis contains an invalid dialogue record.")
             val quote = item.optString("quote")
             requireBounded(quote, 5_000, "Dialogue quote")
-            require(normalizeQuote(quote).let { it.isNotEmpty() && normalizedExcerpt.contains(it) }) {
-                "Local analysis invented or altered a dialogue quote; no result was saved."
+            val normalizedQuote = normalizeQuote(quote)
+            val sourceOccurrence = normalizedExcerpt.indexOf(normalizedQuote, dialogueSourceCursor)
+            require(normalizedQuote.isNotEmpty() && sourceOccurrence >= 0) {
+                "Local analysis invented, reordered, or repeated a dialogue quote that does not occur again in the source; no result was saved."
             }
+            dialogueSourceCursor = sourceOccurrence + normalizedQuote.length
             requireBounded(item.optString("speaker_name"), 200, "Speaker name", allowEmpty = true)
             val speakerId = item.optString("matched_speaker_id")
             require(speakerId.isEmpty() || speakerId in knownSpeakerIds) {
