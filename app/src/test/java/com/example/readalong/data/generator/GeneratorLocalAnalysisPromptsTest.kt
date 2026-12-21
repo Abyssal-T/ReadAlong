@@ -57,6 +57,25 @@ class GeneratorLocalAnalysisPromptsTest {
         assertEquals(GeneratorLocalAnalysisEngine.RUNTIME_COMMIT, result.getJSONObject("provenance").getString("runtime_version"))
     }
 
+    @Test fun rejectsCharacterMentionNotPresentInSource() {
+        val raw = validResult().put("entities", JSONArray().put(
+            JSONObject()
+                .put("mention_text", "Zorath")
+                .put("canonical_name", "Zorath")
+                .put("is_character", true)
+                .put("is_possible_speaker", true)
+                .put("gender_presentation", "unknown")
+                .put("description_evidence", "A claim")
+                .put("voice_notes", "")
+                .put("confidence", 0.5)
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            GeneratorLocalAnalysisPrompts.parseAndValidate(
+                raw.toString(), "chapter-1", "Mira entered quietly.", emptySet(), chunk,
+            )
+        }
+    }
+
     @Test fun rejectsInventedDialogueQuotes() {
         val raw = validResult().put("dialogue", JSONArray().put(
             JSONObject()
