@@ -44,7 +44,7 @@ jobs:
           profile: pixel_6
           force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu off -camera-back none
           script: ./gradlew connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 -Pandroid.testInstrumentationRunnerArguments.class=com.example.readalong.data.backup.FullBackupRestoreManagerTest --stacktrace
 
       - name: Upload backup and restore instrumentation reports
