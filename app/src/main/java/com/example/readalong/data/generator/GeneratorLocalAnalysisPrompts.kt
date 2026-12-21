@@ -106,6 +106,9 @@ object GeneratorLocalAnalysisPrompts {
         for (index in 0 until entities.length()) {
             val item = entities.optJSONObject(index) ?: error("Local analysis contains an invalid character record.")
             requireBounded(item.optString("mention_text"), 200, "Character mention")
+            require(normalizeQuote(item.optString("mention_text")).let { normalizedExcerpt.contains(it) }) {
+                "Local analysis invented a character mention that does not occur in the source excerpt."
+            }
             requireBounded(item.optString("canonical_name"), 200, "Canonical character name")
             require(item.has("is_character") && item.opt("is_character") is Boolean) { "Character classification is missing." }
             require(item.has("is_possible_speaker") && item.opt("is_possible_speaker") is Boolean) { "Speaker classification is missing." }
