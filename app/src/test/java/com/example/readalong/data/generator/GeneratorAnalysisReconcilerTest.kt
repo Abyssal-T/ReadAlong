@@ -47,15 +47,22 @@ class GeneratorAnalysisReconcilerTest {
         assertTrue(types.contains("entity_only_local"))
     }
 
-    @Test fun duplicateCharactersAndDialogueAreReportedInsteadOfDiscarded() {
-        val cloud = """{"chapter_id":"chapter-1","entities":[{"canonical_name":"Kai"},{"canonical_name":"kai"}],"dialogue":[{"quote":"Stop!"},{"quote":" stop! "}] }"""
-        val local = """{"chapter_id":"chapter-1","entities":[{"canonical_name":"Mira"}],"dialogue":[]}"""
+    @Test fun duplicateCharacterIdentitiesAreReported() {
+        val cloud = """{"chapter_id":"chapter-1","entities":[{"canonical_name":"Kai"},{"canonical_name":"kai"}]}"""
+        val local = """{"chapter_id":"chapter-1","entities":[{"canonical_name":"Mira"}]}"""
         val result = GeneratorAnalysisReconciler.compare(cloud, local)
         val types = (0 until result.getJSONArray("discrepancies").length()).map {
             result.getJSONArray("discrepancies").getJSONObject(it).getString("type")
         }
         assertTrue(types.contains("duplicate_entity_cloud"))
-        assertTrue(types.contains("duplicate_dialogue_cloud"))
+    }
+
+    @Test fun repeatedIdenticalUtterancesAreNotMistakenForDuplicateRecords() {
+        val cloud = """{"chapter_id":"chapter-1","dialogue":[{"quote":"Stop!","speaker_name":"Kai"},{"quote":"Stop!","speaker_name":"Mira"}]}"""
+        val local = """{"chapter_id":"chapter-1","dialogue":[{"quote":"Stop!","speaker_name":"Kai"},{"quote":"Stop!","speaker_name":"Mira"}]}"""
+        val result = GeneratorAnalysisReconciler.compare(cloud, local)
+        assertEquals("agreement", result.getString("status"))
+        assertEquals(0, result.getInt("discrepancy_count"))
     }
 
     @Test fun repeatedIdenticalUtterancesAreComparedByOccurrenceOrder() {
