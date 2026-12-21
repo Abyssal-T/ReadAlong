@@ -73,6 +73,43 @@ class GeneratorLocalAnalysisPromptsTest {
         }
     }
 
+    @Test fun rejectsRepeatedDialogueWhenSourceContainsOnlyOneOccurrence() {
+        val raw = validResult().put("dialogue", JSONArray().apply {
+            repeat(2) {
+                put(JSONObject()
+                    .put("quote", "Stop right there.")
+                    .put("speaker_name", "Mira")
+                    .put("matched_speaker_id", "")
+                    .put("attribution_evidence", "Uncertain")
+                    .put("confidence", 0.5))
+            }
+        })
+        assertThrows(IllegalArgumentException::class.java) {
+            GeneratorLocalAnalysisPrompts.parseAndValidate(
+                raw.toString(), "chapter-1", "Mira said, Stop right there.", emptySet(), chunk,
+            )
+        }
+    }
+
+    @Test fun acceptsRepeatedDialogueWhenEachOccurrenceExistsInSourceOrder() {
+        val raw = validResult().put("dialogue", JSONArray().apply {
+            repeat(2) {
+                put(JSONObject()
+                    .put("quote", "Stop right there.")
+                    .put("speaker_name", "Mira")
+                    .put("matched_speaker_id", "")
+                    .put("attribution_evidence", "Uncertain")
+                    .put("confidence", 0.5))
+            }
+        })
+        val result = GeneratorLocalAnalysisPrompts.parseAndValidate(
+            raw.toString(), "chapter-1",
+            "Mira said, Stop right there. Later Mira repeated, Stop right there.",
+            emptySet(), chunk,
+        )
+        assertEquals(2, result.getJSONArray("dialogue").length())
+    }
+
     @Test fun rejectsUnknownCastIds() {
         val raw = validResult().put("dialogue", JSONArray().put(
             JSONObject()
