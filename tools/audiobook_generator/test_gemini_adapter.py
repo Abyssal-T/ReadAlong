@@ -79,6 +79,12 @@ class GeminiAdapterTests(unittest.TestCase):
         self.assertIn("preserve source order", body["input"])
         self.assertEqual(request.get_header("X-goog-api-key"), "test-key")
 
+    def test_rejects_entity_mention_not_present_in_source(self):
+        result = json.loads(json.dumps(self.result))
+        result["entities"][0]["mention_text"] = "Zorath"
+        with self.assertRaises(GeminiAnalysisError):
+            validate_analysis(result, "chapter-1", {"cast-mira"}, "Mira said stay behind me.")
+
     def test_rejects_dialogue_quote_not_present_in_source(self):
         result = json.loads(json.dumps(self.result))
         result["dialogue"][0]["quote"] = "I will destroy the world."
