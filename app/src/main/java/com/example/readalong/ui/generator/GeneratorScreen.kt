@@ -1320,7 +1320,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 }
                                             }
                                         },
-                                    ) { Text("Sync EPUB timings") }
+                                    ) { Text("Add to library & sync") }
                                     TextButton(
                                         enabled = !loading,
                                         onClick = {
