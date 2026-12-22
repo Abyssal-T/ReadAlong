@@ -56,6 +56,20 @@ class SentenceTimingTest {
         assertEquals(6_200L, cues[1].audioEndMs)
     }
 
+    @Test fun generatedImportedWordTimingHandlesParagraphsLongerThanFuzzyMatcherLimit() {
+        val tokens = (0 until 420).map { "word$it" }
+        val text = tokens.joinToString(" ")
+        val words = tokens.mapIndexed { index, word ->
+            TranscriptWord(word, index * 100L, index * 100L + 80L)
+        }
+        val imported = TranscriptSegment("long-generated", "book", "epub:1", 0, 42_000,
+            text, words = words, imported = true)
+        val mapped = timedParagraphWords(imported)
+        assertEquals(420, mapped.size)
+        assertEquals("word419", text.substring(mapped.last().first.first, mapped.last().first.last + 1))
+        assertEquals(41_900L, mapped.last().second.startMs)
+    }
+
     @Test fun middleOfAChunkSplitSentenceIsNotAdvertisedAsItsBeginning() {
         val source = spoken.copy(text = "quietly rested.", startMs = 7_000,
             words = listOf(TranscriptWord("quietly", 7_000, 7_300), TranscriptWord("rested.", 7_400, 7_800)))
