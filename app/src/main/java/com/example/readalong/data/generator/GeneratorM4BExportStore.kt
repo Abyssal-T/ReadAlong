@@ -99,6 +99,7 @@ class GeneratorM4BExportStore(
         } catch (failure: Exception) {
             temporary.delete()
             timingTemporary.delete()
+            timingDestination.delete()
             com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export-error", "M4B export commit failed", failure)
             throw failure
         }
@@ -136,7 +137,7 @@ class GeneratorM4BExportStore(
         val export = repository.getExport(exportId) ?: return@withContext null
         if (!verifyExport(exportId)) return@withContext null
         val file = timingFile(exportId)
-        if (!file.isFile || file.length() !in 2..MAX_WORD_TIMING_BYTES.toLong()) return@withContext null
+        if (!file.isFile || file.length() !in 2L..MAX_WORD_TIMING_BYTES.toLong()) return@withContext null
         runCatching {
             val raw = file.readText(Charsets.UTF_8)
             org.json.JSONArray(raw)
