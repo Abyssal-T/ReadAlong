@@ -127,12 +127,15 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 val block = requireNotNull(blocks[ordinal])
                 val ordered = entries.sortedBy { it.startMs }
                 var previousEnd = -1L
+                var previousCharEnd = -1
                 ordered.forEach { timing ->
                     require(timing.startMs >= 0 && timing.endMs > timing.startMs &&
                         timing.charStart >= 0 && timing.charEnd > timing.charStart && timing.charEnd <= block.text.length) {
                         "Generated word timing falls outside its EPUB paragraph."
                     }
-                    require(timing.startMs >= previousEnd) { "Generated word timings overlap or run backwards." }
+                    require(timing.startMs >= previousEnd && timing.charStart >= previousCharEnd) {
+                        "Generated word timings overlap or run backwards in audio or EPUB text."
+                    }
                     val visible = block.text.substring(timing.charStart, timing.charEnd)
                     fun key(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
                         .filter { it.isLetterOrDigit() }.lowercase(java.util.Locale.ROOT)
@@ -140,6 +143,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                         "Generated word timing does not match the source EPUB text. Rebuild the audiobook alignment."
                     }
                     previousEnd = timing.endMs
+                    previousCharEnd = timing.charEnd
                 }
                 val markerJson = JSONArray().put(JSONObject().apply {
                     put("id", "GENERATOR_WORD_TIMINGS:$editionId:$ordinal")
