@@ -152,7 +152,7 @@ class GeneratorM4BExportStore(
         }
     }
 
-    companion object { private const val MAX_WORD_TIMING_BYTES = 16 * 1024 * 1024 }
+    companion object { private const val MAX_WORD_TIMING_BYTES = 64 * 1024 * 1024 }
 
     fun resolve(export: GeneratorExportEntity): File {
         val file = File(export.filePath).canonicalFile
