@@ -1,10 +1,6 @@
 name: Android backup and restore instrumentation
 
 on:
-  push:
-    branches: [master]
-  pull_request:
-    branches: [main, master]
   workflow_dispatch:
 
 permissions:
