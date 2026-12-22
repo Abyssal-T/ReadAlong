@@ -138,7 +138,8 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         encrypted_path.unlink(missing_ok=True)
         zip_path.unlink(missing_ok=True)
         manifest = json.loads((extract_root / "manifest.json").read_text(encoding="utf-8"))
-        if manifest.get("schema_version") != 1 or manifest.get("project_id") != args.project_id:
+        manifest_version = manifest.get("schema_version")
+        if manifest_version not in {1, 2} or manifest.get("project_id") != args.project_id:
             raise JobContractError("M4B export archive manifest identity does not match the job")
         metadata = manifest.get("metadata")
         manifest_segments = manifest.get("segments")
@@ -182,7 +183,18 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
                 if segment_id in segment_ids:
                     raise JobContractError("M4B export contains duplicate segment identities")
                 segment_ids.add(segment_id)
-                segment_manifest.append({"id": segment_id, "sha256": expected_sha, "chapter_id": str(item["chapter_id"])})
+                segment_manifest.append({
+                    "id": segment_id,
+                    "sha256": expected_sha,
+                    "chapter_id": str(item["chapter_id"]),
+                    **({
+                        "timeline_start_ms": int(item["timeline_start_ms"]),
+                        "duration_ms": int(item["duration_ms"]),
+                        "source_block_ordinal": int(item["source_block_ordinal"]),
+                        "source_char_start": int(item["source_char_start"]),
+                        "source_char_end": int(item["source_char_end"]),
+                    } if manifest_version >= 2 else {}),
+                })
             segments.append({
                 "path": str(path),
                 "sha256": expected_sha,
@@ -203,6 +215,41 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         assembly["source_segment_count"] = source_segment_count
         assembly["segment_count"] = len(segments)
         assembly["segment_manifest"] = segment_manifest
+        if manifest_version >= 2:
+            word_timings = manifest.get("word_timings")
+            if not isinstance(word_timings, list):
+                output_path.unlink(missing_ok=True)
+                raise JobContractError("M4B word-timing manifest is missing")
+            checked_timings: list[dict[str, Any]] = []
+            segment_by_id = {item["id"]: item for item in segment_manifest}
+            for timing in word_timings:
+                if not isinstance(timing, dict):
+                    raise JobContractError("M4B word-timing entry is invalid")
+                owner = segment_by_id.get(str(timing.get("segment_id", "")))
+                start_ms = int(timing.get("start_ms", -1))
+                end_ms = int(timing.get("end_ms", -1))
+                block_ordinal = int(timing.get("source_block_ordinal", -1))
+                char_start = int(timing.get("source_char_start", -1))
+                char_end = int(timing.get("source_char_end", -1))
+                if (owner is None or start_ms < owner["timeline_start_ms"] or
+                        end_ms <= start_ms or end_ms > owner["timeline_start_ms"] + owner["duration_ms"] or
+                        block_ordinal != owner["source_block_ordinal"] or char_start < owner["source_char_start"] or
+                        char_end <= char_start or char_end > owner["source_char_end"] or not str(timing.get("word", "")).strip()):
+                    output_path.unlink(missing_ok=True)
+                    raise JobContractError("M4B word-timing entry is outside its source segment")
+                checked_timings.append({
+                    "segment_id": owner["id"],
+                    "chapter_id": owner["chapter_id"],
+                    "source_block_ordinal": block_ordinal,
+                    "word": str(timing["word"]),
+                    "start_ms": start_ms,
+                    "end_ms": end_ms,
+                    "source_char_start": char_start,
+                    "source_char_end": char_end,
+                    "confidence": float(timing.get("confidence", 0.0)),
+                })
+            assembly["word_timing_manifest"] = checked_timings
+            assembly["timeline_duration_ms"] = int(manifest.get("timeline_duration_ms", 0))
         result = {
             "status": "success",
             "operation": "assemble-m4b",
