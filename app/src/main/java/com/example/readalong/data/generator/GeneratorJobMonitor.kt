@@ -298,7 +298,7 @@ class GeneratorJobMonitor(
 
     companion object {
         private const val RESULT_FILE_NAME = "generator-result.json"
-        private const val MAX_RESULT_BYTES = 2 * 1024 * 1024
+        private const val MAX_RESULT_BYTES = 64 * 1024 * 1024
         private const val MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
         private const val MAX_EXPORT_ARTIFACT_BYTES = 4L * 1024L * 1024L * 1024L
         private const val MAX_M4B_BYTES = 3L * 1024L * 1024L * 1024L
