@@ -119,13 +119,20 @@ class ImportedEpubRepository(private val context: Context, private val database:
         database.withTransaction {
             val edition = requireNotNull(dao.find(bookId)) { "The source EPUB is no longer attached to this book." }
             require(edition.editionId == editionId) { "The source EPUB edition changed. Reopen the generator project and try again." }
-            val blocks = dao.blocks(bookId, editionId).associateBy { it.ordinal }
+            val blockCount = dao.blockCount(bookId, editionId)
             val grouped = timings.groupBy { it.sourceBlockOrdinal }
-            require(grouped.keys.all { it in blocks }) { "Generated word timings refer to a missing EPUB paragraph." }
+            require(grouped.keys.all { it in 0 until blockCount }) { "Generated word timings refer to a missing EPUB paragraph." }
+            var totalSourceWords = 0
+            var pageOffset = 0
+            while (pageOffset < blockCount) {
+                val page = dao.blockPage(bookId, editionId, 200, pageOffset)
+                if (page.isEmpty()) break
+                totalSourceWords += page.sumOf { Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*").findAll(it.text).count() }
+                pageOffset += page.size
+            }
             var saved = 0
-            val totalSourceWords = blocks.values.sumOf { Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*").findAll(it.text).count() }
             grouped.forEach { (ordinal, entries) ->
-                val block = requireNotNull(blocks[ordinal])
+                val block = requireNotNull(dao.block(bookId, editionId, ordinal)) { "Generated word timings refer to a missing EPUB paragraph." }
                 val ordered = entries.sortedBy { it.startMs }
                 var previousEnd = -1L
                 var previousCharEnd = -1
@@ -180,7 +187,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 message = "Generated audiobook word timings are connected to this EPUB.",
                 alignedRevision = database.readingDao().findVersion(bookId)?.transcriptRevision ?: 0L,
                 matchedSegments = grouped.size,
-                totalSegments = blocks.size,
+                totalSegments = blockCount,
                 matchedTokens = saved,
                 totalTokens = totalSourceWords,
                 updatedAt = System.currentTimeMillis(),
