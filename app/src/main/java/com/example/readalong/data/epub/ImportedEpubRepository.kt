@@ -161,11 +161,14 @@ class ImportedEpubRepository(private val context: Context, private val database:
                     startMs = ordered.first().startMs,
                     endMs = ordered.last().endMs,
                     confidence = ordered.map { it.confidence }.average().toFloat().coerceIn(0f, 1f),
-                    automaticAnchorsJson = block.automaticAnchorsJson ?: block.anchorsJson,
-                    automaticConfidence = block.automaticConfidence ?: block.confidence,
+                    automaticAnchorsJson = markerJson,
+                    automaticConfidence = ordered.map { it.confidence }.average().toFloat().coerceIn(0f, 1f),
                 )))
                 saved += ordered.size
             }
+            database.bookDao().putMetadata(LibraryMetadataEntity(
+                "epub_alignment_version:$bookId", "$editionId:$ALIGNMENT_FORMAT_VERSION",
+            ))
             dao.put(edition.copy(
                 preference = "EPUB",
                 state = "ALIGNED",
@@ -244,13 +247,19 @@ class ImportedEpubRepository(private val context: Context, private val database:
     private suspend fun publishManualOverlay(blocks: List<ImportedEpubBlockEntity>) {
         val manual = blocks.filter { it.manualStartMs >= 0 }
         val updated = blocks.map { block ->
+            val automaticJson = block.automaticAnchorsJson ?: block.anchorsJson
+            val hasGeneratedWords = runCatching {
+                val saved = JSONArray(automaticJson)
+                (0 until saved.length()).any { saved.optJSONObject(it)?.optJSONArray("generator_words") != null }
+            }.getOrDefault(false)
             val anchors = if (block.manualStartMs >= 0) listOf(TranscriptAnchor(
                 "MANUAL_ALIGNMENT:${block.editionId}:${block.ordinal}", block.manualStartMs, block.manualEndMs, 0, block.text.length))
-            else block.copy(anchorsJson = block.automaticAnchorsJson ?: block.anchorsJson).toReadingSegment().anchors.filterNot { it.estimated }.filter { anchor ->
+            else block.copy(anchorsJson = automaticJson).toReadingSegment().anchors.filterNot { it.estimated }.filter { anchor ->
                 manual.none { anchor.startMs < it.manualEndMs && anchor.endMs > it.manualStartMs }
             }
-            block.copy(anchorsJson = encodeAnchors(anchors), startMs = anchors.minOfOrNull { it.startMs } ?: -1,
-                endMs = anchors.maxOfOrNull { it.endMs } ?: -1,
+            block.copy(anchorsJson = if (block.manualStartMs < 0 && hasGeneratedWords) automaticJson else encodeAnchors(anchors),
+                startMs = anchors.minOfOrNull { it.startMs } ?: if (hasGeneratedWords) block.startMs else -1,
+                endMs = anchors.maxOfOrNull { it.endMs } ?: if (hasGeneratedWords) block.endMs else -1,
                 confidence = if (block.manualStartMs >= 0) 1f else block.automaticConfidence ?: block.confidence)
         }
         val paragraphs = updated.map { it.toReadingSegment() }
