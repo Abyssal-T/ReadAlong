@@ -107,6 +107,9 @@ fun timedAnchorWords(text: String, anchor: TranscriptAnchor, source: TranscriptS
 
 /** Word-level source timings for the exact displayed paragraph. Unmatched words remain unhighlighted. */
 fun timedParagraphWords(paragraph: TranscriptSegment, sources: Map<String, TranscriptSegment> = emptyMap()): List<Pair<IntRange, TranscriptWord>> {
+    // Generated M4B word times are stored directly on imported EPUB passages. They already
+    // use the final audiobook timeline, so do not route them through transcript-anchor matching.
+    if (paragraph.imported && paragraph.words.isNotEmpty()) return wordMapping(paragraph.text, paragraph.words)
     val anchors = paragraph.anchors.ifEmpty {
         if (!paragraph.imported && paragraph.startMs >= 0 && paragraph.endMs > paragraph.startMs)
             listOf(TranscriptAnchor(paragraph.id, paragraph.startMs, paragraph.endMs, 0, paragraph.text.length))
@@ -124,7 +127,9 @@ fun sentenceCues(paragraph: TranscriptSegment, sources: Map<String, TranscriptSe
         if (!paragraph.imported && paragraph.startMs >= 0) listOf(TranscriptAnchor(paragraph.id, paragraph.startMs, paragraph.endMs, 0, paragraph.text.length)) else emptyList()
     }
     val confirmed = anchors.filterNot { it.estimated }
-    val mapped = confirmed.flatMap { anchor ->
+    val mapped = if (paragraph.imported && paragraph.words.isNotEmpty()) {
+        wordMapping(paragraph.text, paragraph.words)
+    } else confirmed.flatMap { anchor ->
         val source = sources[anchor.id] ?: paragraph.takeIf { it.id == anchor.id && it.anchors.isEmpty() }
         timedAnchorWords(paragraph.text, anchor, source)
     }
