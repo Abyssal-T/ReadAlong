@@ -84,8 +84,20 @@ class GeneratorM4BArchiveBuilder(
             .put("genre", "Audiobook")
             .put("comment", "Generated with ReadAlong · $exportDescription")
         val segmentManifest = JSONArray()
+        val wordTimingManifest = JSONArray()
+        var timelineCursorMs = 0L
         audioFiles.forEachIndexed { index, (segment, _, sha) ->
             val chapter = chaptersById.getValue(segment.chapterId)
+            val sourceRange = parseSourceRange(segment.stableKey, segment.chapterId)
+            val alignment = segment.alignmentJson?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+                ?: error("Segment ${segment.id} has no saved word timings. Align every exported segment first.")
+            val segmentDurationMs = alignment.optLong("duration_ms", 0L)
+            require(segmentDurationMs > 0L && alignment.optString("audio_sha256").equals(sha, ignoreCase = true)) {
+                "Segment ${segment.id} alignment is missing or stale. Re-align it before export."
+            }
+            val words = alignment.optJSONArray("words")
+                ?: error("Segment ${segment.id} has no saved word timings. Align every exported segment first.")
+            val segmentStartMs = timelineCursorMs
             segmentManifest.put(
                 JSONObject()
                     .put("segment_id", segment.id)
@@ -95,16 +107,47 @@ class GeneratorM4BArchiveBuilder(
                     .put("chapter_title", chapter.title)
                     .put("chapter_ordinal", chapterOrdinalById.getValue(chapter.id))
                     .put("segment_ordinal", segmentOrdinalById.getValue(segment.id))
+                    .put("timeline_start_ms", segmentStartMs)
+                    .put("duration_ms", segmentDurationMs)
+                    .put("source_block_ordinal", sourceRange.first)
+                    .put("source_char_start", sourceRange.second)
+                    .put("source_char_end", sourceRange.third)
             )
+            for (wordIndex in 0 until words.length()) {
+                val word = words.optJSONObject(wordIndex) ?: continue
+                val localStart = word.optLong("start_ms", -1L)
+                val localEnd = word.optLong("end_ms", -1L)
+                val charStart = word.optInt("char_start", -1)
+                val charEnd = word.optInt("char_end", -1)
+                require(localStart >= 0L && localEnd > localStart && localEnd <= segmentDurationMs &&
+                    charStart >= 0 && charEnd > charStart && charEnd <= segment.sourceText.length) {
+                    "Segment ${segment.id} contains an invalid word timing. Re-align it before export."
+                }
+                wordTimingManifest.put(
+                    JSONObject()
+                        .put("segment_id", segment.id)
+                        .put("chapter_id", chapter.id)
+                        .put("source_block_ordinal", sourceRange.first)
+                        .put("word", word.optString("word"))
+                        .put("start_ms", segmentStartMs + localStart)
+                        .put("end_ms", segmentStartMs + localEnd)
+                        .put("source_char_start", sourceRange.second + charStart)
+                        .put("source_char_end", sourceRange.second + charEnd)
+                        .put("confidence", word.optDouble("confidence", 0.0))
+                )
+            }
+            timelineCursorMs += segmentDurationMs
         }
         val manifest = JSONObject()
-            .put("schema_version", 1)
+            .put("schema_version", 2)
             .put("project_id", projectId)
             .put("export_scope", scope.wireValue)
             .put("source_chapter_count", selection.sourceChapterCount)
             .put("source_segment_count", selection.sourceSegmentCount)
             .put("metadata", metadata)
             .put("segments", segmentManifest)
+            .put("word_timings", wordTimingManifest)
+            .put("timeline_duration_ms", timelineCursorMs)
             .toString()
             .toByteArray(Charsets.UTF_8)
 
@@ -189,6 +232,20 @@ class GeneratorM4BArchiveBuilder(
             }
         }
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    private fun parseSourceRange(stableKey: String, chapterId: String): Triple<Int, Int, Int> {
+        val prefix = "$chapterId:"
+        require(stableKey.startsWith(prefix)) { "Segment source identity is invalid; re-plan this chapter before export." }
+        val coordinates = stableKey.removePrefix(prefix).split(':')
+        require(coordinates.size == 3) { "Segment source coordinates are missing; re-plan this chapter before export." }
+        val blockOrdinal = coordinates[0].toIntOrNull() ?: error("Segment source block ordinal is invalid.")
+        val charStart = coordinates[1].toIntOrNull() ?: error("Segment source character start is invalid.")
+        val charEnd = coordinates[2].toIntOrNull() ?: error("Segment source character end is invalid.")
+        require(blockOrdinal >= 0 && charStart >= 0 && charEnd > charStart) {
+            "Segment source coordinates are outside the EPUB text."
+        }
+        return Triple(blockOrdinal, charStart, charEnd)
     }
 
     companion object {
