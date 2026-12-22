@@ -91,7 +91,11 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         }
     }
 
-    suspend fun importFiles(uris: List<Uri>, persistAccess: Boolean = true): ImportResult = withContext(Dispatchers.IO) {
+    suspend fun importFiles(
+        uris: List<Uri>,
+        persistAccess: Boolean = true,
+        prepareReading: Boolean = true,
+    ): ImportResult = withContext(Dispatchers.IO) {
         debug("audio-import-start", "Selected audio import; uriCount=${uris.size}")
         try {
             require(uris.isNotEmpty()) { "No audio files selected." }
@@ -99,7 +103,7 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
             val selected = uris.distinct().map { Source(it, displayName(it)) }.filter { supported(it.name) }
             require(selected.isNotEmpty()) { "Choose MP3, M4A, M4B, AAC, OGG, FLAC or WAV audio files." }
             val key = selected.map { it.uri.toString() }.sorted().joinToString("\n")
-            val (id, added) = requireNotNull(importGroup(selected, "files:$key", null, null, explicit = true))
+            val (id, added) = requireNotNull(importGroup(selected, "files:$key", null, null, explicit = true, prepareReading = prepareReading))
             debug("audio-import-complete", "Audio import finished; selectedFiles=${selected.size}; newBook=${added}")
             ImportResult(listOf(id), "Audiobook added. Open it to listen.", if (added) listOf(id) else emptyList())
         } catch (failure: Exception) {
@@ -431,7 +435,7 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         } catch (_: Exception) { metadata } // Optional metadata never rejects readable source audio.
     }
 
-    private suspend fun importGroup(sources: List<Source>, key: String, folderUri: String?, folderName: String?, explicit: Boolean = false, folderCover: Uri? = null, index: AudioIndex? = null): Pair<String, Boolean>? {
+    private suspend fun importGroup(sources: List<Source>, key: String, folderUri: String?, folderName: String?, explicit: Boolean = false, folderCover: Uri? = null, index: AudioIndex? = null, prepareReading: Boolean = true): Pair<String, Boolean>? {
         importLock.lock()
         try {
             val excluded = database.withTransaction {
@@ -439,11 +443,11 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
                 LibraryExclusions.excluded(books, key, sources.map { it.uri })
             }
             if (excluded) return null
-            return importGroupLocked(sources, key, folderUri, folderName, folderCover, index)
+            return importGroupLocked(sources, key, folderUri, folderName, folderCover, index, prepareReading)
         } finally { importLock.unlock() }
     }
 
-    private suspend fun importGroupLocked(sources: List<Source>, key: String, folderUri: String?, folderName: String?, folderCover: Uri? = null, index: AudioIndex? = null): Pair<String, Boolean>? {
+    private suspend fun importGroupLocked(sources: List<Source>, key: String, folderUri: String?, folderName: String?, folderCover: Uri? = null, index: AudioIndex? = null, prepareReading: Boolean = true): Pair<String, Boolean>? {
         val bySource = index?.get() ?: audioBySource()
         val known = sources.mapNotNull { bySource[sourceIdentity(it.uri)] }.distinctBy { it.id }
         // A persisted document ID is stable across direct-file and tree selections. Reuse
@@ -516,9 +520,11 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         if (!committed) return null
         index?.added(media.audioFiles(id))
         // Optional readable-version preparation cannot turn a successful audio import into a failure.
-        try { onImported(id) }
-        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: Exception) { /* The player offers a retry without changing the imported book. */ }
+        if (prepareReading) {
+            try { onImported(id) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { /* The player offers a retry without changing the imported book. */ }
+        }
         return id to (old == null)
     }
 
