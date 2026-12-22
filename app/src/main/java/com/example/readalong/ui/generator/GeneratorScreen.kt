@@ -1301,6 +1301,27 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         },
                                     ) { Text("Save to Downloads") }
                                     TextButton(
+                                        enabled = !loading && export.exportScope == "FULL",
+                                        onClick = {
+                                            loading = true
+                                            qwenProgress = "Verifying generated audio and connecting EPUB word timings…"
+                                            scope.launch {
+                                                try {
+                                                    val count = app.generatorPlaybackSyncCoordinator.apply(export.id)
+                                                    message = "Connected $count generated word timings to the source EPUB. Word highlighting and sentence navigation now use the generated M4B timeline."
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
+                                                } catch (failure: Exception) {
+                                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-sync-error", "Could not apply generated word timings.", failure)
+                                                    message = failure.message ?: "Could not sync generated audiobook timings."
+                                                } finally {
+                                                    loading = false
+                                                    qwenProgress = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Sync EPUB timings") }
+                                    TextButton(
                                         enabled = !loading,
                                         onClick = {
                                             scope.launch {
