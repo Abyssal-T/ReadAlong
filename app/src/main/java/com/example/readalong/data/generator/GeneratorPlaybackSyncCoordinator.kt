@@ -36,8 +36,16 @@ class GeneratorPlaybackSyncCoordinator(
         require(sourceEpub.isFile && sourceEpub.length() > 0L) {
             "The source EPUB is no longer available on this phone. Re-import it before creating the generated audiobook."
         }
-        val fingerprint = MessageDigest.getInstance("SHA-256").digest(sourceEpub.readBytes())
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val digest = MessageDigest.getInstance("SHA-256")
+        sourceEpub.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val fingerprint = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
         require(fingerprint.equals(project.sourceFingerprint, ignoreCase = true)) {
             "The source EPUB changed after this project was created. Re-index the EPUB before syncing."
         }
