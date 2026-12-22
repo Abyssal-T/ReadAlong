@@ -29,7 +29,7 @@ class WorkerTests(unittest.TestCase):
         audio = b"fake generated audio bytes"
         audio_sha = hashlib.sha256(audio).hexdigest()
         manifest = {
-            "schema_version": 1,
+            "schema_version": 2,
             "project_id": project_id,
             "export_scope": "CURRENT_PROGRESS",
             "source_chapter_count": 2,
@@ -43,7 +43,24 @@ class WorkerTests(unittest.TestCase):
                 "chapter_title": "Chapter 1",
                 "chapter_ordinal": 0,
                 "segment_ordinal": 0,
+                "timeline_start_ms": 0,
+                "duration_ms": 1000,
+                "source_block_ordinal": 12,
+                "source_char_start": 0,
+                "source_char_end": 8,
             }],
+            "word_timings": [{
+                "segment_id": "segment-1",
+                "chapter_id": "chapter-1",
+                "source_block_ordinal": 12,
+                "word": "Hello",
+                "start_ms": 100,
+                "end_ms": 500,
+                "source_char_start": 0,
+                "source_char_end": 5,
+                "confidence": 0.98,
+            }],
+            "timeline_duration_ms": 1000,
         }
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
@@ -103,7 +120,18 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(result["export"]["source_chapter_count"], 2)
             self.assertEqual(result["export"]["source_segment_count"], 3)
             self.assertEqual(result["export"]["segment_count"], 1)
-            self.assertEqual(result["export"]["segment_manifest"], [{"id": "segment-1", "sha256": audio_sha, "chapter_id": "chapter-1"}])
+            self.assertEqual(result["export"]["segment_manifest"], [{
+                "id": "segment-1", "sha256": audio_sha, "chapter_id": "chapter-1",
+                "timeline_start_ms": 0, "duration_ms": 1000, "source_block_ordinal": 12,
+                "source_char_start": 0, "source_char_end": 8,
+            }])
+            self.assertEqual(result["export"]["word_timing_manifest"], [{
+                "segment_id": "segment-1", "chapter_id": "chapter-1",
+                "source_block_ordinal": 12, "word": "Hello", "start_ms": 100,
+                "end_ms": 500, "source_char_start": 0, "source_char_end": 5,
+                "confidence": 0.98,
+            }])
+            self.assertEqual(result["export"]["timeline_duration_ms"], 1000)
             self.assertEqual(json.loads(result_path.read_text())["job_id"], job_id)
 
     def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
