@@ -231,6 +231,7 @@ class GeneratorJobMonitor(
                 chapterCount = chapterCount,
                 exportScope = exportScope,
                 segmentIds = selectedIds,
+                wordTimingManifestJson = export.optJSONArray("word_timing_manifest")?.toString(),
             )
             log("cloud-export", "Verified M4B artifact saved locally; job=$jobId; bytes=$bytes; chapters=$chapterCount; segments=$segmentCount; scope=$exportScope", null)
             withContext(NonCancellable) {
