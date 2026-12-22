@@ -183,14 +183,16 @@ class ImportedEpubRepository(private val context: Context, private val database:
             database.bookDao().putMetadata(LibraryMetadataEntity(
                 "epub_alignment_version:$bookId", "$editionId:$ALIGNMENT_FORMAT_VERSION",
             ))
+            val coverage = if (totalSourceWords == 0) 0f else saved.toFloat() / totalSourceWords
+            val alignmentState = if (coverage >= .85f && (grouped.size >= 2 || saved >= 12)) "ALIGNED" else "PARTIAL"
             dao.put(edition.copy(
                 preference = "EPUB",
-                state = "ALIGNED",
-                message = "Generated audiobook word timings are connected to this EPUB.",
+                state = alignmentState,
+                message = "${(coverage * 100).toInt()}% of source EPUB words have verified generated-audio timings · $saved/$totalSourceWords words. Unmatched words remain unhighlighted.",
                 alignedRevision = database.readingDao().findVersion(bookId)?.transcriptRevision ?: 0L,
                 matchedSegments = grouped.size,
                 totalSegments = blockCount,
-                matchedTokens = saved,
+                matchedTokens = saved.coerceAtMost(totalSourceWords),
                 totalTokens = totalSourceWords,
                 updatedAt = System.currentTimeMillis(),
             ))
