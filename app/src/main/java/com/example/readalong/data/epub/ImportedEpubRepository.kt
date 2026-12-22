@@ -123,6 +123,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
             val grouped = timings.groupBy { it.sourceBlockOrdinal }
             require(grouped.keys.all { it in blocks }) { "Generated word timings refer to a missing EPUB paragraph." }
             var saved = 0
+            val totalSourceWords = blocks.values.sumOf { Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*").findAll(it.text).count() }
             grouped.forEach { (ordinal, entries) ->
                 val block = requireNotNull(blocks[ordinal])
                 val ordered = entries.sortedBy { it.startMs }
@@ -181,7 +182,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 matchedSegments = grouped.size,
                 totalSegments = blocks.size,
                 matchedTokens = saved,
-                totalTokens = saved,
+                totalTokens = totalSourceWords,
                 updatedAt = System.currentTimeMillis(),
             ))
             saved
