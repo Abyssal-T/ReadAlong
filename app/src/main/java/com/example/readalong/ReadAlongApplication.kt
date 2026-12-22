@@ -230,7 +230,7 @@ class ReadAlongApplication : Application() {
     val generatorM4BExportStore by lazy { com.example.readalong.data.generator.GeneratorM4BExportStore(this, generatorRepository) }
     val generatorPlaybackSyncCoordinator by lazy {
         com.example.readalong.data.generator.GeneratorPlaybackSyncCoordinator(
-            database, generatorRepository, generatorM4BExportStore, importedEpub,
+            this, database, generatorRepository, generatorM4BExportStore, importedEpub, audioImporter,
         )
     }
     val generatorGitHubTokenVault by lazy { com.example.readalong.data.generator.GitHubTokenVault(this) }
