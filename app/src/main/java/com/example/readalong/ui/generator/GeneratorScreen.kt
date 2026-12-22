@@ -1307,13 +1307,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             qwenProgress = "Verifying generated audio and connecting EPUB word timings…"
                                             scope.launch {
                                                 try {
-                                                    val count = app.generatorPlaybackSyncCoordinator.apply(export.id)
-                                                    message = "Connected $count generated word timings to the source EPUB. Word highlighting and sentence navigation now use the generated M4B timeline."
+                                                    val result = app.generatorPlaybackSyncCoordinator.createPlayableBook(export.id)
+                                                    message = "Added the generated audiobook to your library with its source EPUB and ${result.wordCount} word timings. Open the new book to read along; the original audiobook is unchanged."
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
                                                 } catch (failure: Exception) {
-                                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-sync-error", "Could not apply generated word timings.", failure)
-                                                    message = failure.message ?: "Could not sync generated audiobook timings."
+                                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-sync-error", "Could not publish generated audiobook with synchronized EPUB timings.", failure)
+                                                    message = failure.message ?: "Could not add the generated audiobook to your library."
                                                 } finally {
                                                     loading = false
                                                     qwenProgress = null
