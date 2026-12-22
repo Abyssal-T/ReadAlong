@@ -105,6 +105,82 @@ class ImportedEpubRepository(private val context: Context, private val database:
         com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import", "EPUB import completed; source blocks=${dao.blockCount(bookId, id)}")
     } }
 
+    /**
+     * Installs word timings from a generated audiobook into the matching source EPUB edition.
+     * Word times are stored on the imported block itself, so the reader does not need to
+     * interpolate timing from paragraph length or depend on a cloud artifact remaining alive.
+     */
+    suspend fun applyGeneratedWordTimings(
+        bookId: String,
+        editionId: String,
+        timings: List<GeneratedEpubWordTiming>,
+    ): Int = withContext(Dispatchers.IO) {
+        require(timings.isNotEmpty()) { "The generated audiobook contains no word timings." }
+        database.withTransaction {
+            val edition = requireNotNull(dao.find(bookId)) { "The source EPUB is no longer attached to this book." }
+            require(edition.editionId == editionId) { "The source EPUB edition changed. Reopen the generator project and try again." }
+            val blocks = dao.blocks(bookId, editionId).associateBy { it.ordinal }
+            val grouped = timings.groupBy { it.sourceBlockOrdinal }
+            require(grouped.keys.all { it in blocks }) { "Generated word timings refer to a missing EPUB paragraph." }
+            var saved = 0
+            grouped.forEach { (ordinal, entries) ->
+                val block = requireNotNull(blocks[ordinal])
+                val ordered = entries.sortedBy { it.startMs }
+                var previousEnd = -1L
+                ordered.forEach { timing ->
+                    require(timing.startMs >= 0 && timing.endMs > timing.startMs &&
+                        timing.charStart >= 0 && timing.charEnd > timing.charStart && timing.charEnd <= block.text.length) {
+                        "Generated word timing falls outside its EPUB paragraph."
+                    }
+                    require(timing.startMs >= previousEnd) { "Generated word timings overlap or run backwards." }
+                    val visible = block.text.substring(timing.charStart, timing.charEnd)
+                    fun key(value: String) = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKC)
+                        .filter { it.isLetterOrDigit() }.lowercase(java.util.Locale.ROOT)
+                    require(key(visible) == key(timing.word) && key(visible).isNotBlank()) {
+                        "Generated word timing does not match the source EPUB text. Rebuild the audiobook alignment."
+                    }
+                    previousEnd = timing.endMs
+                }
+                val markerJson = JSONArray().put(JSONObject().apply {
+                    put("id", "GENERATOR_WORD_TIMINGS:$editionId:$ordinal")
+                    put("startMs", ordered.first().startMs)
+                    put("endMs", ordered.last().endMs)
+                    put("start", 0)
+                    put("end", block.text.length)
+                    put("generator_words", JSONArray().apply {
+                        ordered.forEach { word -> put(JSONObject().apply {
+                            put("word", word.word)
+                            put("startMs", word.startMs)
+                            put("endMs", word.endMs)
+                            put("confidence", word.confidence.coerceIn(0.0, 1.0))
+                        }) }
+                    })
+                }).toString()
+                dao.putBlocks(listOf(block.copy(
+                    anchorsJson = markerJson,
+                    startMs = ordered.first().startMs,
+                    endMs = ordered.last().endMs,
+                    confidence = ordered.map { it.confidence }.average().toFloat().coerceIn(0f, 1f),
+                    automaticAnchorsJson = block.automaticAnchorsJson ?: block.anchorsJson,
+                    automaticConfidence = block.automaticConfidence ?: block.confidence,
+                )))
+                saved += ordered.size
+            }
+            dao.put(edition.copy(
+                preference = "EPUB",
+                state = "ALIGNED",
+                message = "Generated audiobook word timings are connected to this EPUB.",
+                alignedRevision = database.readingDao().findVersion(bookId)?.transcriptRevision ?: 0L,
+                matchedSegments = grouped.size,
+                totalSegments = blocks.size,
+                matchedTokens = saved,
+                totalTokens = saved,
+                updatedAt = System.currentTimeMillis(),
+            ))
+            saved
+        }
+    }
+
     suspend fun preference(bookId: String, value: String) {
         require(value in setOf("EPUB", "GENERATED", "AUTO"))
         database.withTransaction { dao.find(bookId)?.let { dao.put(it.copy(preference = value)) } }
@@ -557,9 +633,27 @@ class EpubAlignmentWorker(context: Context, parameters: WorkerParameters) : Coro
 
 fun ImportedEpubEntity.useForReading(): Boolean = preference != "GENERATED"
 
+data class GeneratedEpubWordTiming(val sourceBlockOrdinal: Int, val charStart: Int, val charEnd: Int, val word: String, val startMs: Long, val endMs: Long, val confidence: Double = 0.0)
+
 fun ImportedEpubBlockEntity.toBlock() = EpubBlock(ordinal, spine, href, text, kind, decodeStyles(stylesJson), centered)
-fun ImportedEpubBlockEntity.toReadingSegment(): TranscriptSegment = TranscriptEntity("epub:$editionId:$ordinal", bookId, "epub:$spine", startMs, endMs, text, confidence, null, anchorsJson).toSegment().copy(
-    formatting = PassageFormatting(kind, decodeStyles(stylesJson), centered), imported = true)
+fun ImportedEpubBlockEntity.toReadingSegment(): TranscriptSegment {
+    val base = TranscriptEntity("epub:$editionId:$ordinal", bookId, "epub:$spine", startMs, endMs, text, confidence, null, anchorsJson).toSegment()
+    val directWords = runCatching {
+        val array = JSONArray(anchorsJson)
+        (0 until array.length()).firstNotNullOfOrNull { index -> array.optJSONObject(index)?.optJSONArray("generator_words") }?.let { words ->
+            (0 until words.length()).map { index -> words.getJSONObject(index).let { word ->
+                com.example.readalong.domain.model.TranscriptWord(word.getString("word"), word.getLong("startMs"), word.getLong("endMs"), word.optDouble("confidence").toFloat())
+            } }
+        }.orEmpty()
+    }.getOrDefault(emptyList())
+    val direct = directWords.isNotEmpty()
+    return base.copy(
+        startMs = if (direct) directWords.first().startMs else startMs,
+        endMs = if (direct) directWords.last().endMs else endMs,
+        words = directWords,
+        anchors = if (direct) emptyList() else base.anchors,
+        formatting = PassageFormatting(kind, decodeStyles(stylesJson), centered), imported = true)
+}
 private fun encodeStyles(styles: List<EpubTextStyle>) = JSONArray().apply { styles.forEach { s -> put(JSONObject().apply {
     put("start", s.start); put("end", s.end); put("bold", s.bold); put("italic", s.italic); put("underline", s.underline); s.fontFamily?.let { put("fontFamily", it) }
 }) } }.toString()
