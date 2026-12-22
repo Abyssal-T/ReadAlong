@@ -131,6 +131,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
                 pageOffset += page.size
             }
             var saved = 0
+            val updates = mutableListOf<ImportedEpubBlockEntity>()
             grouped.forEach { (ordinal, entries) ->
                 val block = requireNotNull(dao.block(bookId, editionId, ordinal)) { "Generated word timings refer to a missing EPUB paragraph." }
                 val ordered = entries.sortedBy { it.startMs }
@@ -168,16 +169,17 @@ class ImportedEpubRepository(private val context: Context, private val database:
                         }) }
                     })
                 }).toString()
-                dao.putBlocks(listOf(block.copy(
+                updates += block.copy(
                     anchorsJson = markerJson,
                     startMs = ordered.first().startMs,
                     endMs = ordered.last().endMs,
                     confidence = ordered.map { it.confidence }.average().toFloat().coerceIn(0f, 1f),
                     automaticAnchorsJson = markerJson,
                     automaticConfidence = ordered.map { it.confidence }.average().toFloat().coerceIn(0f, 1f),
-                )))
+                )
                 saved += ordered.size
             }
+            updates.chunked(200).forEach { dao.putBlocks(it) }
             database.bookDao().putMetadata(LibraryMetadataEntity(
                 "epub_alignment_version:$bookId", "$editionId:$ALIGNMENT_FORMAT_VERSION",
             ))
