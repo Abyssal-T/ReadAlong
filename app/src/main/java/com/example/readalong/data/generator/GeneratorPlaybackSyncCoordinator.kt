@@ -1,7 +1,6 @@
 package com.example.readalong.data.generator
 
 import android.content.Context
-import android.net.Uri
 import androidx.core.content.FileProvider
 import com.example.readalong.data.epub.GeneratedEpubWordTiming
 import com.example.readalong.data.epub.ImportedEpubRepository
@@ -84,7 +83,7 @@ class GeneratorPlaybackSyncCoordinator(
         val authority = "\${context.packageName}.files"
         val audioUri = FileProvider.getUriForFile(context, authority, m4b)
         val epubUri = FileProvider.getUriForFile(context, authority, sourceEpub)
-        val import = audioImporter.importFiles(listOf(audioUri), persistAccess = false)
+        val import = audioImporter.importFiles(listOf(audioUri), persistAccess = false, prepareReading = false)
         val bookId = import.bookIds.singleOrNull() ?: error("ReadAlong could not create one library entry for the generated M4B.")
         val existingEdition = database.importedEpubDao().find(bookId)
         val edition = existingEdition ?: run {
