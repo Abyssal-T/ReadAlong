@@ -30,6 +30,26 @@ private val sentenceWords = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
 private val abbreviations = setOf("mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e")
 private fun wordKey(value: String) = value.filter { it.isLetterOrDigit() }.lowercase(Locale.ROOT)
 
+/** Fast linear mapping for verified generated words; unlike fuzzy transcript matching it has no paragraph-size cap. */
+private fun directWordMapping(text: String, source: List<TranscriptWord>): List<Pair<IntRange, TranscriptWord>> {
+    val shown = sentenceWords.findAll(text).toList()
+    val result = mutableListOf<Pair<IntRange, TranscriptWord>>()
+    var shownIndex = 0
+    var sourceIndex = 0
+    while (shownIndex < shown.size && sourceIndex < source.size) {
+        val displayed = shown[shownIndex]
+        val spoken = source[sourceIndex]
+        if (wordKey(displayed.value) == wordKey(spoken.word)) {
+            result += displayed.range to spoken
+        }
+        // Generated timings are already aligned to this exact source text. Advance both sides
+        // together on a mismatch rather than shifting later words onto the wrong text.
+        shownIndex++
+        sourceIndex++
+    }
+    return result
+}
+
 /** Character ranges only; publisher text, punctuation and whitespace are never rewritten. */
 fun sentenceRanges(text: String): List<IntRange> {
     val result = mutableListOf<IntRange>()
@@ -109,7 +129,7 @@ fun timedAnchorWords(text: String, anchor: TranscriptAnchor, source: TranscriptS
 fun timedParagraphWords(paragraph: TranscriptSegment, sources: Map<String, TranscriptSegment> = emptyMap()): List<Pair<IntRange, TranscriptWord>> {
     // Generated M4B word times are stored directly on imported EPUB passages. They already
     // use the final audiobook timeline, so do not route them through transcript-anchor matching.
-    if (paragraph.imported && paragraph.words.isNotEmpty()) return wordMapping(paragraph.text, paragraph.words)
+    if (paragraph.imported && paragraph.words.isNotEmpty()) return directWordMapping(paragraph.text, paragraph.words)
     val anchors = paragraph.anchors.ifEmpty {
         if (!paragraph.imported && paragraph.startMs >= 0 && paragraph.endMs > paragraph.startMs)
             listOf(TranscriptAnchor(paragraph.id, paragraph.startMs, paragraph.endMs, 0, paragraph.text.length))
@@ -128,7 +148,7 @@ fun sentenceCues(paragraph: TranscriptSegment, sources: Map<String, TranscriptSe
     }
     val confirmed = anchors.filterNot { it.estimated }
     val mapped = if (paragraph.imported && paragraph.words.isNotEmpty()) {
-        wordMapping(paragraph.text, paragraph.words)
+        directWordMapping(paragraph.text, paragraph.words)
     } else confirmed.flatMap { anchor ->
         val source = sources[anchor.id] ?: paragraph.takeIf { it.id == anchor.id && it.anchors.isEmpty() }
         timedAnchorWords(paragraph.text, anchor, source)
