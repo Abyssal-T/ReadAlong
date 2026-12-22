@@ -228,6 +228,11 @@ class ReadAlongApplication : Application() {
     val generatorLocalAnalysisEngine by lazy { com.example.readalong.data.generator.GeneratorLocalAnalysisEngine(generatorAnalysisModelStore) }
     val generatorLocalAnalysisVerifier by lazy { com.example.readalong.data.generator.GeneratorLocalAnalysisVerifier(this) }
     val generatorM4BExportStore by lazy { com.example.readalong.data.generator.GeneratorM4BExportStore(this, generatorRepository) }
+    val generatorPlaybackSyncCoordinator by lazy {
+        com.example.readalong.data.generator.GeneratorPlaybackSyncCoordinator(
+            database, generatorRepository, generatorM4BExportStore, importedEpub,
+        )
+    }
     val generatorGitHubTokenVault by lazy { com.example.readalong.data.generator.GitHubTokenVault(this) }
     val generatorGitHubActions by lazy { com.example.readalong.data.generator.GitHubActionsClient(generatorGitHubTokenVault) }
     val generatorPayloadKeyVault by lazy { com.example.readalong.data.generator.GeneratorPayloadKeyVault(this) }
