@@ -21,6 +21,9 @@ data class ImportedEpubBlockEntity(val bookId: String, val editionId: String, va
     @ColumnInfo(defaultValue = "-1") val manualStartMs: Long = -1,
     @ColumnInfo(defaultValue = "-1") val manualEndMs: Long = -1)
 
+data class ImportedEpubTimedBlockStart(val ordinal: Int, val startMs: Long)
+data class ImportedEpubChapterSummaryBlock(val ordinal: Int, val spine: Int, val text: String, val kind: String, val startMs: Long)
+
 @Dao
 interface ImportedEpubDao {
     @Query("SELECT * FROM imported_epubs WHERE bookId = :bookId") fun observe(bookId: String): Flow<ImportedEpubEntity?>
@@ -33,6 +36,16 @@ interface ImportedEpubDao {
     @Query("SELECT COUNT(*) FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId") suspend fun blockCount(bookId: String, editionId: String): Int
     @Query("SELECT * FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId ORDER BY ordinal LIMIT :limit OFFSET :offset") suspend fun blockPage(bookId: String, editionId: String, limit: Int, offset: Int): List<ImportedEpubBlockEntity>
     @Query("SELECT * FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId ORDER BY ordinal") suspend fun blocks(bookId: String, editionId: String): List<ImportedEpubBlockEntity>
+    @Query("SELECT ordinal, startMs FROM imported_epub_blocks WHERE bookId = :bookId AND editionId = :editionId AND startMs >= 0 ORDER BY ordinal")
+    suspend fun timedBlockStarts(bookId: String, editionId: String): List<ImportedEpubTimedBlockStart>
+    @Query("""SELECT ordinal, spine, substr(text, 1, 100) AS text, kind, startMs FROM imported_epub_blocks
+        WHERE bookId = :bookId AND editionId = :editionId
+        AND (kind LIKE 'H%' OR ordinal IN (
+            SELECT MIN(ordinal) FROM imported_epub_blocks
+            WHERE bookId = :bookId AND editionId = :editionId GROUP BY spine
+        ))
+        ORDER BY ordinal""")
+    suspend fun chapterSummaryBlocks(bookId: String, editionId: String): List<ImportedEpubChapterSummaryBlock>
     @Query("SELECT b.* FROM imported_epub_blocks b INNER JOIN imported_epubs e ON e.bookId = b.bookId AND e.editionId = b.editionId WHERE b.bookId = :bookId AND b.startMs <= :position AND b.endMs > :position ORDER BY b.ordinal")
     fun at(bookId: String, position: Long): Flow<List<ImportedEpubBlockEntity>>
     @Query("SELECT b.ordinal FROM imported_epub_blocks b INNER JOIN imported_epubs e ON e.bookId = b.bookId AND e.editionId = b.editionId WHERE b.bookId = :bookId AND b.startMs >= 0 AND b.startMs <= :position AND b.endMs > :position ORDER BY CASE WHEN b.manualStartMs >= 0 THEN 0 ELSE 1 END, b.ordinal LIMIT 1")

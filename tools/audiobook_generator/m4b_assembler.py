@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import wave
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
@@ -65,6 +66,18 @@ def _duration_ms(path: Path, ffprobe: str) -> int:
 
 
 def _audio_stream_info(path: Path, ffprobe: str) -> tuple[tuple[str, int, int], int]:
+    # Qwen writes mono PCM16 WAVs. Read their RIFF headers directly so a 10k-segment
+    # audiobook does not spawn 10k ffprobe processes.
+    try:
+        with wave.open(str(path), "rb") as wav:
+            if wav.getcomptype() == "NONE" and wav.getsampwidth() == 2:
+                rate = wav.getframerate()
+                channels = wav.getnchannels()
+                frames = wav.getnframes()
+                if rate > 0 and channels > 0 and frames > 0:
+                    return ("pcm_s16le", rate, channels), round(frames * 1000 / rate)
+    except (wave.Error, EOFError, OSError):
+        pass
     probe = json.loads(_run([
         ffprobe, "-v", "error", "-select_streams", "a:0",
         "-show_entries", "format=duration:stream=codec_name,sample_rate,channels",

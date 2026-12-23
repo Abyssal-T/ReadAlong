@@ -56,13 +56,13 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
             return GeneratorLocalVerificationResult(0, 0, 0, 0, 0, "The local analysis model or required memory is not ready.")
         }
 
-        val chapters = if (chapterId == null) {
-            app.generatorRepository.getChapters(projectId)
-        } else {
-            listOfNotNull(app.generatorRepository.getChapter(chapterId)).also {
-                require(it.all { chapter -> chapter.projectId == projectId }) { "Verification chapter does not belong to this project." }
-            }
+        val singleChapter = chapterId?.let { app.generatorRepository.getChapter(it) }
+        if (singleChapter != null) require(singleChapter.projectId == projectId) {
+            "Verification chapter does not belong to this project."
         }
+        val chapterCount = if (chapterId == null) app.generatorRepository.getChapterCount(projectId)
+            else if (singleChapter == null) 0 else 1
+        var chapterOffset = 0
         var verified = 0
         var pendingTotal = 0
         var skipped = 0
@@ -71,7 +71,14 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
         var lastMessage = "No cloud chunks are waiting for local verification."
 
         try {
-            for (chapter in chapters) {
+            while (chapterOffset < chapterCount) {
+                val chapters = if (chapterId == null) {
+                    app.generatorRepository.getChapterPage(projectId, chapterOffset)
+                } else {
+                    listOfNotNull(singleChapter)
+                }
+                require(chapters.isNotEmpty()) { "Chapter paging ended unexpectedly during local verification." }
+                for (chapter in chapters) {
                 val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
                 val chunks = analysis.optJSONArray("chunks") ?: continue
                 val comparison = analysis.optJSONObject("provider_comparison")
@@ -203,6 +210,9 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                     )
                 }
                 if (verified >= maxChunks) break
+                }
+                if (verified >= maxChunks) break
+                chapterOffset += chapters.size
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
