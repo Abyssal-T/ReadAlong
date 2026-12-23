@@ -27,6 +27,8 @@ class GeneratorM4BExportStore(
         exportScope: String = GeneratorM4BExportScope.FULL.wireValue,
         segmentIds: List<String> = emptyList(),
         wordTimingManifestJson: String? = null,
+        wordTimingManifestFile: File? = null,
+        wordTimingManifestSha256: String? = null,
     ): GeneratorExportEntity = withContext(Dispatchers.IO) {
         com.example.readalong.data.diagnostics.DebugLog.record(appContext, "export", "Starting M4B export commit; bytes=${sourceFile.length()}; chapters=$chapterCount; scope=$exportScope")
         require(sourceFile.isFile && sourceFile.length() > 0) { "M4B source file is missing or empty." }
@@ -39,10 +41,19 @@ class GeneratorM4BExportStore(
         if (exportScope != GeneratorM4BExportScope.FULL.wireValue) {
             require(segmentIds.isNotEmpty()) { "Partial M4B export must record its included segment identities." }
         }
+        require(wordTimingManifestJson == null || wordTimingManifestFile == null) {
+            "Provide either a legacy in-memory timing manifest or a streamed timing file, not both."
+        }
         wordTimingManifestJson?.let { raw ->
-            require(raw.toByteArray(Charsets.UTF_8).size <= MAX_WORD_TIMING_BYTES) { "Word-timing manifest exceeds the local storage limit." }
+            require(raw.toByteArray(Charsets.UTF_8).size <= MAX_LEGACY_WORD_TIMING_BYTES) { "Legacy word-timing manifest exceeds the compatibility limit." }
             val parsed = org.json.JSONArray(raw)
             require(parsed.length() > 0) { "Word-timing manifest is empty." }
+        }
+        wordTimingManifestFile?.let { file ->
+            require(file.isFile && file.length() in 2L..MAX_WORD_TIMING_BYTES) { "Streamed word-timing manifest is missing or too large." }
+            require(wordTimingManifestSha256?.matches(Regex("[a-fA-F0-9]{64}")) == true) {
+                "Streamed word-timing manifest checksum is missing or invalid."
+            }
         }
         require(root.mkdirs() || root.isDirectory) { "Could not create private M4B export storage." }
 
@@ -70,7 +81,27 @@ class GeneratorM4BExportStore(
             }
             val actualSha = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             require(actualSha.equals(expectedSha256, ignoreCase = true)) { "M4B export failed SHA-256 verification." }
-            if (wordTimingManifestJson != null) {
+            if (wordTimingManifestFile != null) {
+                val digestTiming = MessageDigest.getInstance("SHA-256")
+                FileInputStream(wordTimingManifestFile).use { input ->
+                    FileOutputStream(timingTemporary).use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            digestTiming.update(buffer, 0, count)
+                            output.write(buffer, 0, count)
+                        }
+                        output.flush()
+                        output.fd.sync()
+                    }
+                }
+                val timingSha = digestTiming.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                require(timingSha.equals(wordTimingManifestSha256, ignoreCase = true)) {
+                    "Word-timing manifest failed SHA-256 verification."
+                }
+                check(timingTemporary.renameTo(timingDestination)) { "Could not atomically publish generated word timings." }
+            } else if (wordTimingManifestJson != null) {
                 timingTemporary.writeText(wordTimingManifestJson, Charsets.UTF_8)
                 check(timingTemporary.renameTo(timingDestination)) { "Could not atomically publish generated word timings." }
             }
@@ -132,12 +163,19 @@ class GeneratorM4BExportStore(
         deleted
     }
 
-    /** Returns the exact generated word-time map used to synchronize this M4B with its source EPUB. */
+    /** Returns the verified file-backed word-time map without loading a large book into memory. */
+    suspend fun wordTimingManifestFile(exportId: String): File? = withContext(Dispatchers.IO) {
+        val export = repository.getExport(exportId) ?: return@withContext null
+        if (!verifyExport(exportId)) return@withContext null
+        timingFile(exportId).takeIf { it.isFile && it.length() in 2L..MAX_WORD_TIMING_BYTES }
+    }
+
+    /** Legacy convenience accessor; large timing maps should use wordTimingManifestFile. */
     suspend fun wordTimingManifest(exportId: String): String? = withContext(Dispatchers.IO) {
         val export = repository.getExport(exportId) ?: return@withContext null
         if (!verifyExport(exportId)) return@withContext null
         val file = timingFile(exportId)
-        if (!file.isFile || file.length() !in 2L..MAX_WORD_TIMING_BYTES.toLong()) return@withContext null
+        if (!file.isFile || file.length() !in 2L..MAX_LEGACY_WORD_TIMING_BYTES.toLong()) return@withContext null
         runCatching {
             val raw = file.readText(Charsets.UTF_8)
             org.json.JSONArray(raw)
@@ -152,7 +190,10 @@ class GeneratorM4BExportStore(
         }
     }
 
-    companion object { private const val MAX_WORD_TIMING_BYTES = 64 * 1024 * 1024 }
+    companion object {
+        private const val MAX_WORD_TIMING_BYTES = 8L * 1024L * 1024L * 1024L
+        private const val MAX_LEGACY_WORD_TIMING_BYTES = 64 * 1024 * 1024
+    }
 
     fun resolve(export: GeneratorExportEntity): File {
         val file = File(export.filePath).canonicalFile
