@@ -38,7 +38,7 @@ class EpubParser {
                 entryCount++
                 require(entryCount <= MAX_ZIP_ENTRIES) { "This EPUB has too many files (limit $MAX_ZIP_ENTRIES)." }
                 require(entryNames.add(entry.name)) { "This EPUB contains duplicate file paths." }
-                require(!entry.name.startsWith('/') && '\\' !in entry.name && '\u0000' !in entry.name && entry.name.split('/').none { it == "..' }) { "This EPUB contains unsafe file paths." }
+                require(!entry.name.startsWith('/') && '\\' !in entry.name && '\u0000' !in entry.name && entry.name.split('/').none { it == ".." }) { "This EPUB contains unsafe file paths." }
             }
             var readBytes = 0L
             fun readBinary(path: String, textBudget: Boolean = true): ByteArray {
