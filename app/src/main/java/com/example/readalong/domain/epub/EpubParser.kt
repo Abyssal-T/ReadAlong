@@ -10,6 +10,8 @@ import java.net.URI
 import java.util.zip.ZipFile
 
 /** A bounded, offline reflowable EPUB text reader. No ZIP extraction, external fetches or executable content. */
+private const val MAX_ZIP_ENTRIES = 50_000
+
 class EpubParser {
     /** Compatibility collector for small callers. Production imports use [parseStreaming]. */
     fun parse(file: File, checkpoint: () -> Unit = {}): ParsedEpub = kotlinx.coroutines.runBlocking {
@@ -26,11 +28,17 @@ class EpubParser {
     ): ParsedEpubMetadata {
         require(file.length() <= 512L * 1024 * 1024) { "This EPUB is too large (limit 512 MB)." }
         return ZipFile(file).use { zip ->
-            val entries = zip.entries().asSequence().toList()
-            require(entries.size <= 10_000) { "This EPUB has too many files." }
-            require(entries.map { it.name }.toSet().size == entries.size) { "This EPUB contains duplicate file paths." }
-            entries.forEach { entry ->
-                require(!entry.name.startsWith('/') && '\\' !in entry.name && '\u0000' !in entry.name && entry.name.split('/').none { it == ".." }) { "This EPUB contains unsafe file paths." }
+            // Count and validate ZIP entries without materializing the entire enumeration as a list.
+            // Large novels commonly contain thousands of XHTML chapters plus thousands of images/fonts.
+            val entryNames = HashSet<String>()
+            val zipEntries = zip.entries()
+            var entryCount = 0
+            while (zipEntries.hasMoreElements()) {
+                val entry = zipEntries.nextElement()
+                entryCount++
+                require(entryCount <= MAX_ZIP_ENTRIES) { "This EPUB has too many files (limit $MAX_ZIP_ENTRIES)." }
+                require(entryNames.add(entry.name)) { "This EPUB contains duplicate file paths." }
+                require(!entry.name.startsWith('/') && '\\' !in entry.name && '\u0000' !in entry.name && entry.name.split('/').none { it == "..' }) { "This EPUB contains unsafe file paths." }
             }
             var readBytes = 0L
             fun readBinary(path: String, textBudget: Boolean = true): ByteArray {
