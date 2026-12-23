@@ -27,21 +27,38 @@ class GeneratorChapterSegmentPlanner(
         require(maxSegmentCharacters in 200..2_000)
     }
 
-    suspend fun planProject(projectId: String): List<GeneratorChapterPlanResult> {
+    /**
+     * Plans every analyzed chapter while emitting each result immediately. Large books can use
+     * this API to update progress or persist summaries without retaining 10,000 result objects.
+     */
+    suspend fun planProjectEach(
+        projectId: String,
+        onChapterPlanned: suspend (GeneratorChapterPlanResult) -> Unit,
+    ): Int {
         val chapterCount = repository.getChapterCount(projectId)
         require(chapterCount > 0) { "This project has no indexed chapters." }
-        val results = ArrayList<GeneratorChapterPlanResult>()
+        var plannedCount = 0
         var offset = 0
         while (offset < chapterCount) {
             val page = repository.getChapterPage(projectId, offset)
             require(page.isNotEmpty()) { "Indexed chapter page is unexpectedly empty." }
             for (chapter in page) {
                 val complete = chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true
-                if (complete) results += planChapter(projectId, chapter.id)
+                if (complete) {
+                    onChapterPlanned(planChapter(projectId, chapter.id))
+                    plannedCount++
+                }
             }
             offset += page.size
         }
-        require(results.isNotEmpty()) { "Analyze at least one chapter before planning speech." }
+        require(plannedCount > 0) { "Analyze at least one chapter before planning speech." }
+        return plannedCount
+    }
+
+    /** Compatibility collector for callers that explicitly need the complete result list. */
+    suspend fun planProject(projectId: String): List<GeneratorChapterPlanResult> {
+        val results = ArrayList<GeneratorChapterPlanResult>()
+        planProjectEach(projectId) { results += it }
         return results
     }
 

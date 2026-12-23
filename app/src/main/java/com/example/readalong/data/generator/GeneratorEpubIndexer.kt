@@ -21,6 +21,22 @@ class GeneratorEpubIndexer(
         editionId: String,
         onProgress: (Int, Int) -> Unit = { _, _ -> },
     ): List<GeneratorChapterEntity> {
+        val chapters = ArrayList<GeneratorChapterEntity>()
+        indexEach(projectId, bookId, editionId, onProgress) { chapters += it }
+        return chapters
+    }
+
+    /**
+     * Indexes and emits chapter rows incrementally. The list-returning API remains available for
+     * existing callers, while large-book flows can avoid retaining every Room entity.
+     */
+    suspend fun indexEach(
+        projectId: String,
+        bookId: String,
+        editionId: String,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+        onChapterIndexed: suspend (GeneratorChapterEntity) -> Unit,
+    ): Int {
         val epubDao: ImportedEpubDao = libraryDatabase.importedEpubDao()
         val totalBlocks = epubDao.blockCount(bookId, editionId)
         require(totalBlocks > 0) { "The imported EPUB has no readable text blocks." }
@@ -39,17 +55,19 @@ class GeneratorEpubIndexer(
             deriveSpineRanges(epubDao, bookId, editionId, totalBlocks, onProgress)
         }
 
-        val chapters = ArrayList<GeneratorChapterEntity>(ranges.size)
+        var indexedCount = 0
         ranges.forEachIndexed { index, range ->
-            chapters += generatorRepository.ensureChapter(
+            val chapter = generatorRepository.ensureChapter(
                 projectId = projectId,
                 ordinal = index,
                 title = range.first,
                 sourceStart = range.second,
                 sourceEnd = range.third,
             )
+            onChapterIndexed(chapter)
+            indexedCount++
         }
-        return chapters
+        return indexedCount
     }
 
     private fun parseNavigation(json: String?, totalBlocks: Int): List<Pair<String, Int>> {
