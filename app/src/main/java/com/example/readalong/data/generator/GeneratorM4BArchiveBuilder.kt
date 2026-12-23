@@ -245,17 +245,15 @@ class GeneratorM4BArchiveBuilder(
                 .put("comment", "Generated with ReadAlong · $exportDescription")
             BufferedWriter(FileWriter(manifestFile, Charsets.UTF_8)).use { writer ->
                 writer.write("{")
-                writer.write("\"schema_version\":2,")
+                writer.write("\"schema_version\":3,")
                 writer.write("\"project_id\":${JSONObject.quote(projectId)},")
                 writer.write("\"export_scope\":${JSONObject.quote(scope.wireValue)},")
                 writer.write("\"source_chapter_count\":$sourceChapterCount,")
                 writer.write("\"source_segment_count\":$sourceSegmentCount,")
                 writer.write("\"metadata\":${metadata},")
-                writer.write("\"segments\":")
-                segmentJson.inputStream().buffered().use { input -> InputStreamReader(input, Charsets.UTF_8).use { it.copyTo(writer) } }
-                writer.write(",\"word_timings\":")
-                timingJson.inputStream().buffered().use { input -> InputStreamReader(input, Charsets.UTF_8).use { it.copyTo(writer) } }
-                writer.write(",\"timeline_duration_ms\":$timelineCursorMs}")
+                writer.write("\"segments_entry\":\"segments.json\",")
+                writer.write("\"word_timings_entry\":\"word-timings.json\",")
+                writer.write("\"timeline_duration_ms\":$timelineCursorMs}")
             }
 
             val keyBase64 = keyVault.read() ?: error("Generate and save the AES-256 payload key before exporting.")
@@ -275,6 +273,12 @@ class GeneratorM4BArchiveBuilder(
                         zip.setLevel(Deflater.BEST_SPEED)
                         zip.putNextEntry(ZipEntry("manifest.json"))
                         manifestFile.inputStream().buffered().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                        zip.putNextEntry(ZipEntry("segments.json"))
+                        segmentJson.inputStream().buffered().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                        zip.putNextEntry(ZipEntry("word-timings.json"))
+                        timingJson.inputStream().buffered().use { it.copyTo(zip) }
                         zip.closeEntry()
                         var globalIndex = 0
                         var chapterOffset = 0
