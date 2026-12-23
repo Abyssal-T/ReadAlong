@@ -147,41 +147,67 @@ class GeneratorJobMonitor(
             val durationMs = export.optLong("duration_ms")
             val chapterCount = export.optInt("chapter_count")
             val exportScope = export.optString("export_scope", GeneratorM4BExportScope.FULL.wireValue)
-            val expectedChapters = repository.getChapters(job.projectId).sortedBy { it.ordinal }
-            val sourceChapterCount = export.optInt("source_chapter_count", expectedChapters.size)
-            val chapterOrder = expectedChapters.associate { it.id to it.ordinal }
-            val currentSegments = repository.getSegments(job.projectId).sortedWith(
-                compareBy<GeneratorSegmentEntity> { chapterOrder[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
-            )
-            val segmentCount = export.optInt("segment_count", currentSegments.size)
-            val sourceSegmentCount = export.optInt("source_segment_count", currentSegments.size)
+            val sourceChapterCount = repository.getChapterCount(job.projectId)
+            val sourceSegmentCount = repository.getProjectSegmentCount(job.projectId)
+            val chapterOrder = HashMap<String, Int>(sourceChapterCount)
+            var chapterOffset = 0
+            while (chapterOffset < sourceChapterCount) {
+                val page = repository.getChapterPage(job.projectId, chapterOffset)
+                require(page.isNotEmpty()) { "Indexed chapter page is unexpectedly empty." }
+                page.forEach { chapterOrder[it.id] = it.ordinal }
+                chapterOffset += page.size
+            }
+            val segmentCount = export.optInt("segment_count", sourceSegmentCount)
+            val manifestSourceSegmentCount = export.optInt("source_segment_count", sourceSegmentCount)
             require(sha.matches(Regex("[a-fA-F0-9]{64}")) && bytes > 0 && durationMs > 0 &&
-                chapterCount > 0 && segmentCount > 0 && sourceSegmentCount == currentSegments.size && segmentCount <= sourceSegmentCount &&
+                chapterCount > 0 && segmentCount > 0 && manifestSourceSegmentCount == sourceSegmentCount &&
+                segmentCount <= sourceSegmentCount &&
                 exportScope in GeneratorM4BExportScope.entries.map { it.wireValue }
             ) {
                 "M4B result manifest contains invalid verification metadata."
             }
             require(m4bFile.length() == bytes) { "Downloaded M4B size does not match its verification manifest." }
-            require(sourceChapterCount == expectedChapters.size && chapterCount <= sourceChapterCount) {
+            require(sourceChapterCount == export.optInt("source_chapter_count", sourceChapterCount) &&
+                chapterCount <= sourceChapterCount
+            ) {
                 "Downloaded M4B chapter count does not match the phone's indexed EPUB."
             }
             if (exportScope == GeneratorM4BExportScope.FULL.wireValue) {
-                require(chapterCount == sourceChapterCount && segmentCount == currentSegments.size) {
+                require(chapterCount == sourceChapterCount && segmentCount == sourceSegmentCount) {
                     "Full M4B export does not contain the complete source project."
                 }
             }
 
             val segmentManifest = export.optJSONArray("segment_manifest") ?: JSONArray()
-            val currentById = currentSegments.associateBy { it.id }
-            val selectedIds = mutableListOf<String>()
+            val selectedIds = ArrayList<String>(segmentCount)
+            val selectedIdSet = HashSet<String>(segmentCount)
             val selectedChapters = linkedSetOf<String>()
             if (segmentManifest.length() == 0 && exportScope == GeneratorM4BExportScope.FULL.wireValue) {
-                // Backward compatibility for a full export job dispatched by an older app build.
-                currentSegments.forEach { segment ->
-                    selectedIds += segment.id
-                    selectedChapters += segment.chapterId
+                // Backward compatibility for full exports from older app builds. Read the project
+                // in bounded chapter/segment pages instead of materializing every segment row.
+                var offset = 0
+                while (offset < sourceChapterCount) {
+                    val chapters = repository.getChapterPage(job.projectId, offset)
+                    require(chapters.isNotEmpty()) { "Indexed chapter page is unexpectedly empty." }
+                    for (chapter in chapters) {
+                        val chapterSegmentCount = repository.getChapterSegmentCount(job.projectId, chapter.id)
+                        var segmentOffset = 0
+                        while (segmentOffset < chapterSegmentCount) {
+                            val page = repository.getChapterSegmentPage(job.projectId, chapter.id, segmentOffset)
+                            require(page.isNotEmpty()) { "Indexed segment page is unexpectedly empty." }
+                            page.forEach { segment ->
+                                require(selectedIdSet.add(segment.id)) { "Project contains duplicate segment identities." }
+                                selectedIds += segment.id
+                                selectedChapters += segment.chapterId
+                            }
+                            segmentOffset += page.size
+                        }
+                    }
+                    offset += chapters.size
                 }
             } else {
+                var currentChapterOrdinal = -1
+                var expectedSegmentOrdinal = 0
                 for (index in 0 until segmentManifest.length()) {
                     val item = segmentManifest.optJSONObject(index) ?: error("M4B segment manifest entry is invalid.")
                     val segmentId = item.optString("id")
@@ -190,39 +216,41 @@ class GeneratorJobMonitor(
                     require(segmentId.isNotBlank() && segmentSha.matches(Regex("[a-fA-F0-9]{64}")) && chapterId.isNotBlank()) {
                         "M4B segment manifest entry is missing identity or checksum evidence."
                     }
-                    val local = currentById[segmentId] ?: error("M4B export references a segment that is no longer in this project.")
-                    require(local.chapterId == chapterId && local.audioSha256.equals(segmentSha, ignoreCase = true) &&
+                    require(selectedIdSet.add(segmentId)) { "M4B export contains a duplicate segment identity." }
+                    val local = repository.getSegment(segmentId)
+                        ?: error("M4B export references a segment that is no longer in this project.")
+                    val chapterOrdinal = chapterOrder[chapterId]
+                        ?: error("M4B export contains a chapter that is not part of the indexed EPUB.")
+                    require(local.chapterId == chapterId && local.projectId == job.projectId &&
+                        local.audioSha256.equals(segmentSha, ignoreCase = true) &&
                         !local.audioPath.isNullOrBlank()
                     ) {
                         "M4B export segment evidence no longer matches the phone's saved project."
                     }
+                    if (chapterOrdinal != currentChapterOrdinal) {
+                        require(chapterOrdinal == currentChapterOrdinal + 1 && local.ordinal == 0) {
+                            "M4B export skips a chapter or its first speech segment."
+                        }
+                        currentChapterOrdinal = chapterOrdinal
+                        expectedSegmentOrdinal = 0
+                        selectedChapters += chapterId
+                    }
+                    require(local.ordinal == expectedSegmentOrdinal) {
+                        "M4B export skips a speech segment within an included chapter."
+                    }
+                    expectedSegmentOrdinal++
                     selectedIds += segmentId
-                    selectedChapters += chapterId
                 }
             }
-            require(selectedIds.size == segmentCount && selectedIds.distinct().size == selectedIds.size &&
+            require(selectedIds.size == segmentCount && selectedIdSet.size == selectedIds.size &&
                 selectedChapters.size == chapterCount
             ) {
                 "M4B segment manifest counts do not match the assembled audiobook."
             }
-            val projectChapterIds = expectedChapters.map { it.id }.toSet()
-            require(selectedChapters.all { it in projectChapterIds }) {
-                "M4B export contains a chapter that is not part of the indexed EPUB."
-            }
-            val selectedChapterOrdinals = expectedChapters.filter { it.id in selectedChapters }.map { it.ordinal }
+            val selectedChapterOrdinals = selectedChapters.mapNotNull(chapterOrder::get).sorted()
             require(selectedChapterOrdinals == selectedChapterOrdinals.indices.toList()) {
                 "M4B export skips a chapter before its last included chapter."
             }
-            selectedIds.mapNotNull(currentById::get).groupBy { it.chapterId }.values.forEach { chapterSegments ->
-                val ordinals = chapterSegments.map { it.ordinal }.sorted()
-                require(ordinals == ordinals.indices.toList()) {
-                    "M4B export skips a speech segment within an included chapter."
-                }
-            }
-            val selectedIdSet = selectedIds.toSet()
-            val projectOrder = currentSegments.map { it.id }.filter { it in selectedIdSet }
-            require(projectOrder == selectedIds) { "M4B export segments are not in the phone's original story order." }
-
             val saved = exportStore.commitExport(
                 projectId = job.projectId,
                 sourceFile = m4bFile,
