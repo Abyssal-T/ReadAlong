@@ -134,6 +134,100 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(result["export"]["timeline_duration_ms"], 1000)
             self.assertEqual(json.loads(result_path.read_text())["job_id"], job_id)
 
+    def test_m4b_schema_three_streams_word_timings_to_sidecar_file(self):
+        key = bytes(range(32))
+        key_b64 = base64.b64encode(key).decode("ascii")
+        job_id = "m4b-job-stream"
+        project_id = "book-stream"
+        audio = b"streamed audio"
+        audio_sha = hashlib.sha256(audio).hexdigest()
+        segment = {
+            "segment_id": "segment-stream",
+            "path": "segments/segment-0000000.audio",
+            "sha256": audio_sha,
+            "chapter_id": "chapter-1",
+            "chapter_title": "Chapter 1",
+            "chapter_ordinal": 0,
+            "segment_ordinal": 0,
+            "timeline_start_ms": 0,
+            "duration_ms": 1000,
+            "source_block_ordinal": 2,
+            "source_char_start": 0,
+            "source_char_end": 5,
+        }
+        timing = {
+            "segment_id": "segment-stream",
+            "chapter_id": "chapter-1",
+            "source_block_ordinal": 2,
+            "word": "Hello",
+            "start_ms": 100,
+            "end_ms": 500,
+            "source_char_start": 0,
+            "source_char_end": 5,
+            "confidence": 0.9,
+        }
+        manifest = {
+            "schema_version": 3,
+            "project_id": project_id,
+            "export_scope": "FULL",
+            "source_chapter_count": 1,
+            "source_segment_count": 1,
+            "metadata": {"title": "Stream test"},
+            "segments_entry": "segments.json",
+            "word_timings_entry": "word-timings.json",
+            "timeline_duration_ms": 1000,
+        }
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            bundle.writestr("manifest.json", json.dumps(manifest))
+            bundle.writestr("segments.json", json.dumps([segment]))
+            bundle.writestr("word-timings.json", json.dumps([timing]))
+            bundle.writestr(segment["path"], audio)
+        nonce = bytes(range(12))
+        encrypted = ASSET_MAGIC + nonce + AESGCM(key).encrypt(nonce, zip_buffer.getvalue(), ASSET_AAD)
+        encrypted_sha = hashlib.sha256(encrypted).hexdigest()
+        tag = "readalong-export-" + hashlib.sha256(job_id.encode()).hexdigest()[:20]
+        payload = {"archive": {
+            "format": "zip", "encryption": "AES-256-GCM", "magic": "RLA1",
+            "aad": "readalong-audiobook-generator:asset:v1", "sha256": encrypted_sha,
+            "bytes": len(encrypted), "release_id": 42, "release_tag": tag,
+            "chapter_count": 1, "segment_count": 1, "source_chapter_count": 1,
+            "source_segment_count": 1, "export_scope": "FULL",
+            "chunks": [{
+                "name": "archive-000.enc",
+                "url": f"https://github.com/Abyssal-T/ReadAlong/releases/download/{tag}/archive-000.enc",
+                "sha256": encrypted_sha, "bytes": len(encrypted),
+            }],
+        }}
+        with tempfile.TemporaryDirectory() as directory:
+            result_path = Path(directory) / "generator-result.json"
+            args = type("Args", (), {
+                "job_id": job_id, "project_id": project_id, "result_file": str(result_path),
+            })()
+            def copy_encrypted_chunk(url, destination, expected_sha, expected_bytes):
+                with destination.open("ab") as output:
+                    output.write(encrypted)
+            fake_assembly = {
+                "path": str(Path(directory) / "audiobook.m4b"),
+                "sha256": "d" * 64, "bytes": 15, "duration_ms": 1000, "chapter_count": 1,
+            }
+            with patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \
+                 patch("worker._download_release_chunk", side_effect=copy_encrypted_chunk), \
+                 patch("worker.assemble_m4b", return_value=fake_assembly):
+                result = _assemble_export(payload, args)
+            export = result["export"]
+            self.assertNotIn("word_timing_manifest", export)
+            sidecar = Path(export["word_timing_manifest_file"])
+            self.assertEqual(sidecar.name, "word-timing-manifest.json")
+            self.assertEqual(export["word_timing_manifest_bytes"], sidecar.stat().st_size)
+            self.assertEqual(export["word_timing_manifest_sha256"], hashlib.sha256(sidecar.read_bytes()).hexdigest())
+            self.assertEqual(json.loads(sidecar.read_text()), [{
+                "segment_id": "segment-stream", "chapter_id": "chapter-1",
+                "source_block_ordinal": 2, "word": "Hello", "start_ms": 100,
+                "end_ms": 500, "source_char_start": 0, "source_char_end": 5,
+                "confidence": 0.9,
+            }])
+
     def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
         key = bytes(range(32))
         key_b64 = base64.b64encode(key).decode("ascii")
