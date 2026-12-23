@@ -28,13 +28,21 @@ class GeneratorChapterSegmentPlanner(
     }
 
     suspend fun planProject(projectId: String): List<GeneratorChapterPlanResult> {
-        val chapters = repository.getChapters(projectId).sortedBy { it.ordinal }
-        require(chapters.isNotEmpty()) { "This project has no indexed chapters." }
-        val complete = chapters.filter { chapter ->
-            chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true
+        val chapterCount = repository.getChapterCount(projectId)
+        require(chapterCount > 0) { "This project has no indexed chapters." }
+        val results = ArrayList<GeneratorChapterPlanResult>()
+        var offset = 0
+        while (offset < chapterCount) {
+            val page = repository.getChapterPage(projectId, offset)
+            require(page.isNotEmpty()) { "Indexed chapter page is unexpectedly empty." }
+            for (chapter in page) {
+                val complete = chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true
+                if (complete) results += planChapter(projectId, chapter.id)
+            }
+            offset += page.size
         }
-        require(complete.isNotEmpty()) { "Analyze at least one chapter before planning speech." }
-        return complete.map { chapter -> planChapter(projectId, chapter.id) }
+        require(results.isNotEmpty()) { "Analyze at least one chapter before planning speech." }
+        return results
     }
 
     suspend fun planChapter(projectId: String, chapterId: String): GeneratorChapterPlanResult {
