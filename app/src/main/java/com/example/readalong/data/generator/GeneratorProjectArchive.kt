@@ -102,7 +102,15 @@ class GeneratorProjectArchive(
                     sha256(file).equals(export.sha256, ignoreCase = true)) {
                     "M4B export is missing, corrupt, or outside private export storage: ${export.id}."
                 }
-                assets["assets/exports/${safeId(export.id)}.m4b"] = file
+                val exportId = safeId(export.id)
+                assets["assets/exports/$exportId.m4b"] = file
+                val timings = File(exportRoot, "$exportId.timings.json")
+                if (timings.isFile) {
+                    require(timings.length() in 2L..MAX_ASSET_BYTES) {
+                        "Word-timing manifest exceeds the portable archive asset limit: $exportId."
+                    }
+                    assets["assets/exports/$exportId.timings.json"] = timings
+                }
             }
             require(assets.size <= MAX_ASSETS) { "Project contains too many files to archive safely." }
 
@@ -382,13 +390,20 @@ class GeneratorProjectArchive(
                 }
             }
             val importedExports = exports.map { export ->
-                val path = "assets/exports/${safeId(export.id)}.m4b"
+                val exportId = safeId(export.id)
+                val path = "assets/exports/$exportId.m4b"
                 val sourceFile = verifiedAssets[path] ?: error("Archive is missing M4B export ${export.id}.")
                 require(sha256(sourceFile).equals(export.sha256, ignoreCase = true) && sourceFile.length() == export.bytes) {
                     "M4B export checksum does not match its database record: ${export.id}."
                 }
-                val destination = File(exportRoot, "${safeId(export.id)}.m4b")
+                val destination = File(exportRoot, "$exportId.m4b")
                 installAsset(sourceFile, destination, installed)
+                verifiedAssets["assets/exports/$exportId.timings.json"]?.let { timingSource ->
+                    require(timingSource.length() in 2L..MAX_ASSET_BYTES) {
+                        "Imported word-timing manifest exceeds the supported size."
+                    }
+                    installAsset(timingSource, File(exportRoot, "$exportId.timings.json"), installed)
+                }
                 export.copy(filePath = destination.absolutePath)
             }
 
