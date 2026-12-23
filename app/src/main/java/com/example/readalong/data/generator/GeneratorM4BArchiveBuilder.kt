@@ -65,6 +65,7 @@ class GeneratorM4BArchiveBuilder(
         var includedChapters = 0
         var includedSegments = 0
         var audioBytes = 0L
+        var countedSourceSegments = 0
         var timelineCursorMs = 0L
         var firstSegment = true
         var firstWord = true
@@ -91,6 +92,7 @@ class GeneratorM4BArchiveBuilder(
                                 "Chapter order is incomplete. Re-index the EPUB before exporting."
                             }
                             val sourceCount = repository.getChapterSegmentCount(projectId, chapter.id)
+                            countedSourceSegments = Math.addExact(countedSourceSegments, sourceCount)
                             if (sourceCount == 0) {
                                 when (scope) {
                                     GeneratorM4BExportScope.FULL -> error("Full audiobook export requires every chapter to be analyzed and planned.")
@@ -222,6 +224,9 @@ class GeneratorM4BArchiveBuilder(
                     timingWriter.write("]")
                 }
             }
+            require(countedSourceSegments == sourceSegmentCount) {
+                "Some speech segments refer to chapters that are no longer in this project. Re-index the EPUB before exporting."
+            }
             require(includedSegments > 0 && includedChapters > 0) {
                 when (scope) {
                     GeneratorM4BExportScope.COMPLETED_CHAPTERS -> "No completed chapters are ready yet. Generate and verify a chapter first."
@@ -286,6 +291,7 @@ class GeneratorM4BArchiveBuilder(
                                         projectId, chapter.id, segmentOffset,
                                         minOf(GeneratorRepository.DEFAULT_PAGE_SIZE, count - segmentOffset)
                                     )
+                                    require(page.isNotEmpty()) { "Selected segment page unexpectedly became empty during archive assembly." }
                                     page.forEach { segment ->
                                         val file = audioStore.resolve(segment.audioPath ?: error("Missing segment audio path."))
                                         val expectedSha = segment.audioSha256 ?: error("Missing segment checksum.")
