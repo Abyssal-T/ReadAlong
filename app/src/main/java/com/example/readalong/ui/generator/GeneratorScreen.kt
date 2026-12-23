@@ -1398,7 +1398,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 reviewChapterIndexByProject = reviewChapterIndexByProject + (project.id to (reviewIndex - 1))
                                             } else {
                                                 scope.launch {
-                                                    loadProjectChapterPage(project.id, chapterPage - 1, GENERATOR_CHAPTER_PAGE_SIZE - 1)
+                                                    loading = true
+                                                    try {
+                                                        loadProjectChapterPage(project.id, chapterPage - 1, GENERATOR_CHAPTER_PAGE_SIZE - 1)
+                                                    } finally {
+                                                        loading = false
+                                                    }
                                                 }
                                             }
                                         }) { Text("Previous") }
@@ -1406,7 +1411,14 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             if (reviewIndex < reviewChapters.lastIndex) {
                                                 reviewChapterIndexByProject = reviewChapterIndexByProject + (project.id to (reviewIndex + 1))
                                             } else {
-                                                scope.launch { loadProjectChapterPage(project.id, chapterPage + 1, 0) }
+                                                scope.launch {
+                                                    loading = true
+                                                    try {
+                                                        loadProjectChapterPage(project.id, chapterPage + 1, 0)
+                                                    } finally {
+                                                        loading = false
+                                                    }
+                                                }
                                             }
                                         }) { Text("Next") }
                                     }
@@ -1534,7 +1546,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     val result = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
                                                         app.generatorRepository, app.generatorChapterReader
                                                     ).planChapter(project.id, chapter.id)
-                                                    segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                    segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegmentPage(
+                                                        project.id, chapter.id, 0,
+                                                        com.example.readalong.data.generator.GeneratorRepository.DEFAULT_PAGE_SIZE,
+                                                    ))
                                                     message = "Planned ${result.createdOrReusedSegments} segments: ${result.narratorSegments} narrator, ${result.dialogueSegments} character dialogue, and ${result.unresolvedDialogueQuotes} unassigned dialogue passages to review."
                                                 } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
@@ -1553,7 +1568,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     val count = app.generatorQwenSpeechGenerator.generateChapterSegments(project.id, chapter.id) { done, total, segmentId ->
                                                         scope.launch { qwenProgress = "Generated segment $done of $total · ${segmentId.take(16)}" }
                                                     }
-                                                    segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                    segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegmentPage(
+                                                        project.id, chapter.id, 0,
+                                                        com.example.readalong.data.generator.GeneratorRepository.DEFAULT_PAGE_SIZE,
+                                                    ))
                                                     message = "Generated or verified $count chapter speech segments on this phone."
                                                 } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
@@ -1589,7 +1607,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     }
                                                     qwenProgress = "Aligned $aligned of ${index + 1} · ${unalignedSegments.size} pending"
                                                 }
-                                                segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id))
+                                                segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegmentPage(
+                                                        project.id, chapter.id, 0,
+                                                        com.example.readalong.data.generator.GeneratorRepository.DEFAULT_PAGE_SIZE,
+                                                    ))
                                                 message = "Saved real word-level timestamps for $aligned segments. ${if (failed > 0) "$failed segments need an alignment retry." else ""}"
                                             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)

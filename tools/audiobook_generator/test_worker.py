@@ -150,20 +150,20 @@ class WorkerTests(unittest.TestCase):
             "chapter_ordinal": 0,
             "segment_ordinal": 0,
             "timeline_start_ms": 0,
-            "duration_ms": 1000,
+            "duration_ms": 20_000,
             "source_block_ordinal": 2,
             "source_char_start": 0,
-            "source_char_end": 5,
+            "source_char_end": 50_000,
         }
         timing = {
             "segment_id": "segment-stream",
             "chapter_id": "chapter-1",
             "source_block_ordinal": 2,
-            "word": "Hello",
-            "start_ms": 100,
-            "end_ms": 500,
+            "word": "a",
+            "start_ms": 0,
+            "end_ms": 1,
             "source_char_start": 0,
-            "source_char_end": 5,
+            "source_char_end": 1,
             "confidence": 0.9,
         }
         manifest = {
@@ -175,13 +175,23 @@ class WorkerTests(unittest.TestCase):
             "metadata": {"title": "Stream test"},
             "segments_entry": "segments.json",
             "word_timings_entry": "word-timings.json",
-            "timeline_duration_ms": 1000,
+            "timeline_duration_ms": 20_000,
         }
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
             bundle.writestr("manifest.json", json.dumps(manifest))
             bundle.writestr("segments.json", json.dumps([segment]))
-            bundle.writestr("word-timings.json", json.dumps([timing]))
+            timings = [
+                {
+                    **timing,
+                    "start_ms": index * 2,
+                    "end_ms": index * 2 + 1,
+                    "source_char_start": index * 5,
+                    "source_char_end": index * 5 + 1,
+                }
+                for index in range(10_000)
+            ]
+            bundle.writestr("word-timings.json", json.dumps(timings))
             bundle.writestr(segment["path"], audio)
         nonce = bytes(range(12))
         encrypted = ASSET_MAGIC + nonce + AESGCM(key).encrypt(nonce, zip_buffer.getvalue(), ASSET_AAD)
@@ -209,7 +219,7 @@ class WorkerTests(unittest.TestCase):
                     output.write(encrypted)
             fake_assembly = {
                 "path": str(Path(directory) / "audiobook.m4b"),
-                "sha256": "d" * 64, "bytes": 15, "duration_ms": 1000, "chapter_count": 1,
+                "sha256": "d" * 64, "bytes": 15, "duration_ms": 20_000, "chapter_count": 1,
             }
             with patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \
                  patch("worker._download_release_chunk", side_effect=copy_encrypted_chunk), \
@@ -221,12 +231,11 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(sidecar.name, "word-timing-manifest.json")
             self.assertEqual(export["word_timing_manifest_bytes"], sidecar.stat().st_size)
             self.assertEqual(export["word_timing_manifest_sha256"], hashlib.sha256(sidecar.read_bytes()).hexdigest())
-            self.assertEqual(json.loads(sidecar.read_text()), [{
-                "segment_id": "segment-stream", "chapter_id": "chapter-1",
-                "source_block_ordinal": 2, "word": "Hello", "start_ms": 100,
-                "end_ms": 500, "source_char_start": 0, "source_char_end": 5,
-                "confidence": 0.9,
-            }])
+            saved_timings = json.loads(sidecar.read_text())
+            self.assertEqual(len(saved_timings), 10_000)
+            self.assertEqual(saved_timings[0]["word"], "a")
+            self.assertEqual(saved_timings[-1]["source_char_start"], 49_995)
+            self.assertEqual(saved_timings[-1]["end_ms"], 19_999)
 
     def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
         key = bytes(range(32))

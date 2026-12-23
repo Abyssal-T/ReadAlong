@@ -204,9 +204,9 @@ class EpubParserTest {
         try { assertTrue(EpubParser().parse(file).blocks.any { it.text == "♪ ♫\n♬" }) } finally { file.delete() }
     }
 
-    @Test fun streamingParserAcceptsThreeThousandChaptersAndMoreThanTenThousandZipEntries() = runBlocking {
-        val file = File.createTempFile("readalong-3000-chapter", ".epub")
-        val chapterCount = 3_000
+    @Test fun streamingParserAcceptsTenThousandChaptersAndMoreThanFiftyThousandZipEntries() = runBlocking {
+        val file = File.createTempFile("readalong-10000-chapter", ".epub")
+        val chapterCount = 10_000
         ZipOutputStream(file.outputStream().buffered()).use { zip ->
             fun entry(path: String, value: String) {
                 zip.putNextEntry(ZipEntry(path))
@@ -215,7 +215,7 @@ class EpubParserTest {
             }
             entry("mimetype", "application/epub+zip")
             entry("META-INF/container.xml", """<container><rootfiles><rootfile full-path="OPS/package.opf"/></rootfiles></container>""")
-            val manifest = StringBuilder("<package><metadata><title>Three thousand chapter fixture</title></metadata><manifest>")
+            val manifest = StringBuilder("<package><metadata><title>Ten thousand chapter fixture</title></metadata><manifest>")
             manifest.append("<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>")
             val spine = StringBuilder("<spine>")
             val nav = StringBuilder("<html><body><nav epub:type='toc'>")
@@ -236,7 +236,7 @@ class EpubParserTest {
                 val href = "OPS/chapter" + number.toString().padStart(4, '0') + ".xhtml"
                 entry(href, "<html><body><h1 id='chapter-$number'>Chapter $number</h1><p>Chapter $number begins with a short sentence.</p></body></html>")
             }
-            repeat(7_001) { index -> entry("OPS/assets/image-$index.bin", "x") }
+            repeat(50_001) { index -> entry("OPS/assets/image-$index.bin", "x") }
         }
         try {
             var blocks = 0

@@ -604,7 +604,6 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         drafts.forEach { require(it.sourceStart >= 0 && it.sourceEnd > it.sourceStart) }
         val endOrdinal = Math.addExact(firstOrdinal, drafts.size)
         val existing = dao.chapterRange(projectId, firstOrdinal, endOrdinal).associateBy { it.ordinal }
-        val now = System.currentTimeMillis()
         val missing = drafts.mapIndexedNotNull { index, draft ->
             val ordinal = firstOrdinal + index
             if (ordinal in existing) null else GeneratorChapterEntity(
@@ -614,7 +613,6 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
                 title = draft.title.take(500),
                 sourceStart = draft.sourceStart,
                 sourceEnd = draft.sourceEnd,
-                updatedAt = now,
             )
         }
         if (missing.isNotEmpty()) dao.insertChaptersIfAbsent(missing)

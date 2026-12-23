@@ -336,6 +336,9 @@ class ImportedEpubRepository(private val context: Context, private val database:
             flushBlock()
             require(saved > 0 && matchedBlocks > 0) { "The generated audiobook has no word-level timing entries." }
             if (updates.isNotEmpty()) dao.putBlocks(updates)
+            database.bookDao().putMetadata(LibraryMetadataEntity(
+                "epub_alignment_version:$bookId", "$editionId:$ALIGNMENT_FORMAT_VERSION",
+            ))
             val coverage = if (totalSourceWords == 0) 0f else saved.toFloat() / totalSourceWords
             val alignmentState = if (coverage >= .85f && (matchedBlocks >= 2 || saved >= 12)) "ALIGNED" else "PARTIAL"
             dao.put(edition.copy(

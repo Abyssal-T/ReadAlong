@@ -85,7 +85,7 @@ def _audio_stream_info(path: Path, ffprobe: str) -> tuple[tuple[str, int, int], 
     if signature[1] <= 0 or signature[2] <= 0:
         raise M4BAssemblyError("Audio segment has invalid sample rate or channel count.")
     try:
-        duration_ms = int(float(probe.get("format", {}).get("duration", 0)) * 1000)
+        duration_ms = round(float(probe.get("format", {}).get("duration", 0)) * 1000)
     except (TypeError, ValueError) as exc:
         raise M4BAssemblyError("Audio segment has invalid duration metadata.") from exc
     if duration_ms <= 0:
