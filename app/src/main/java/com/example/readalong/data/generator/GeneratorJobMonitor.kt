@@ -112,10 +112,12 @@ class GeneratorJobMonitor(
         check(workDir.exists() || workDir.mkdirs()) { "Could not create temporary export folder." }
         val m4bFile = File(workDir, "audiobook.m4b")
         val resultFile = File(workDir, "generator-result.json")
+        val timingFile = File(workDir, "word-timing-manifest.json")
         try {
             artifactSource.downloadArtifactZipToFile(artifact.id, destinationZip, MAX_EXPORT_ARTIFACT_BYTES)
             var foundM4b = false
             var foundResult = false
+            var foundTiming = false
             ZipInputStream(FileInputStream(destinationZip)).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
@@ -130,6 +132,11 @@ class GeneratorJobMonitor(
                             check(!foundResult) { "Artifact contains multiple export result files." }
                             copyZipEntry(zip, resultFile, MAX_RESULT_BYTES.toLong())
                             foundResult = true
+                        }
+                        "word-timing-manifest.json" -> {
+                            check(!foundTiming) { "Artifact contains multiple word-timing manifests." }
+                            copyZipEntry(zip, timingFile, MAX_WORD_TIMING_BYTES)
+                            foundTiming = true
                         }
                     }
                     zip.closeEntry()
@@ -251,6 +258,18 @@ class GeneratorJobMonitor(
             require(selectedChapterOrdinals == selectedChapterOrdinals.indices.toList()) {
                 "M4B export skips a chapter before its last included chapter."
             }
+            val timingSha = export.optString("word_timing_manifest_sha256").takeIf { it.isNotBlank() }
+            val timingBytes = export.optLong("word_timing_manifest_bytes", -1L)
+            if (timingSha != null) {
+                require(foundTiming && timingFile.isFile && timingFile.length() == timingBytes) {
+                    "M4B artifact is missing its streamed word-timing manifest."
+                }
+                require(sha256File(timingFile).equals(timingSha, ignoreCase = true)) {
+                    "Downloaded word-timing manifest failed SHA-256 verification."
+                }
+            } else {
+                require(!foundTiming) { "M4B artifact contains an unreferenced word-timing manifest." }
+            }
             val saved = exportStore.commitExport(
                 projectId = job.projectId,
                 sourceFile = m4bFile,
@@ -260,6 +279,8 @@ class GeneratorJobMonitor(
                 exportScope = exportScope,
                 segmentIds = selectedIds,
                 wordTimingManifestJson = export.optJSONArray("word_timing_manifest")?.toString(),
+                wordTimingManifestFile = timingFile.takeIf { timingSha != null },
+                wordTimingManifestSha256 = timingSha,
             )
             log("cloud-export", "Verified M4B artifact saved locally; job=$jobId; bytes=$bytes; chapters=$chapterCount; segments=$segmentCount; scope=$exportScope", null)
             withContext(NonCancellable) {
@@ -271,6 +292,19 @@ class GeneratorJobMonitor(
             destinationZip.delete()
             workDir.deleteRecursively()
         }
+    }
+
+    private fun sha256File(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     private fun copyZipEntry(zip: ZipInputStream, destination: File, maxBytes: Long) {
@@ -330,6 +364,7 @@ class GeneratorJobMonitor(
         private const val MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
         private const val MAX_EXPORT_ARTIFACT_BYTES = 4L * 1024L * 1024L * 1024L
         private const val MAX_M4B_BYTES = 3L * 1024L * 1024L * 1024L
+        private const val MAX_WORD_TIMING_BYTES = 3L * 1024L * 1024L * 1024L
         private val CHAPTER_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
     }
 }

@@ -275,6 +275,7 @@ jobs:
           path: |
             ${{ runner.temp }}/audiobook.m4b
             ${{ runner.temp }}/generator-result.json
+            ${{ runner.temp }}/word-timing-manifest.json
           retention-days: 7
           if-no-files-found: error
 
