@@ -1,0 +1,242 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+
+> Configure project :
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:21:28: 'fun <U : Task> RegisteringDomainObjectDelegateProviderWithTypeAndAction<out TaskContainer, U>.provideDelegate(receiver: Any?, property: KProperty<*>): ExistingDomainObjectDelegate<TaskProvider<U>>' is deprecated. Use 'val task = tasks.register<Type>(name) { }' instead. See the Gradle 9.6 upgrading guide.
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:21:28: 'fun <T : Any, C : PolymorphicDomainObjectContainer<T>, U : T> C.registering(type: KClass<U>, action: U.() -> Unit): RegisteringDomainObjectDelegateProviderWithTypeAndAction<out C, U>' is deprecated. Use 'val element = register<Type>(name) { }' instead. See the Gradle 9.6 upgrading guide.
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:21:28: 'fun <T> ExistingDomainObjectDelegate<out T>.getValue(receiver: Any?, property: KProperty<*>): T' is deprecated. Use the named() API instead. See the Gradle 9.6 upgrading guide.
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:34:30: 'fun <U : Task> RegisteringDomainObjectDelegateProviderWithTypeAndAction<out TaskContainer, U>.provideDelegate(receiver: Any?, property: KProperty<*>): ExistingDomainObjectDelegate<TaskProvider<U>>' is deprecated. Use 'val task = tasks.register<Type>(name) { }' instead. See the Gradle 9.6 upgrading guide.
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:34:30: 'fun <T : Any, C : PolymorphicDomainObjectContainer<T>, U : T> C.registering(type: KClass<U>, action: U.() -> Unit): RegisteringDomainObjectDelegateProviderWithTypeAndAction<out C, U>' is deprecated. Use 'val element = register<Type>(name) { }' instead. See the Gradle 9.6 upgrading guide.
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:34:30: 'fun <T> ExistingDomainObjectDelegate<out T>.getValue(receiver: Any?, property: KProperty<*>): T' is deprecated. Use the named() API instead. See the Gradle 9.6 upgrading guide.
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:44:30: 'fun RegisteringDomainObjectDelegateProviderWithAction<out TaskContainer, Task>.provideDelegate(receiver: Any?, property: KProperty<*>): ExistingDomainObjectDelegate<TaskProvider<Task>>' is deprecated. Use 'val task = tasks.register(name) { }' instead. See the Gradle 9.6 upgrading guide.
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:44:30: 'fun <T : Any, C : NamedDomainObjectContainer<T>> C.registering(action: T.() -> Unit): RegisteringDomainObjectDelegateProviderWithAction<out C, T>' is deprecated. Use 'val element = register(name) { }' instead. See the Gradle 9.6 upgrading guide.
+w: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build.gradle.kts:44:30: 'fun <T> ExistingDomainObjectDelegate<out T>.getValue(receiver: Any?, property: KProperty<*>): T' is deprecated. Use the named() API instead. See the Gradle 9.6 upgrading guide.
+
+> Task :checkRuntime
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :convertXmlValueResourcesForMain NO-SOURCE
+> Task :copyNonXmlValueResourcesForMain NO-SOURCE
+> Task :prepareComposeResourcesTaskForMain NO-SOURCE
+> Task :generateResourceAccessorsForMain SKIPPED
+> Task :generateActualResourceCollectorsForMain SKIPPED
+> Task :generateComposeResClass SKIPPED
+> Task :sharedSources
+> Task :assembleMainResources
+> Task :sharedResources
+> Task :versionResource
+> Task :processResources
+> Task :createRuntimeImage
+> Task :prepareAppResources
+> Task :unpackDefaultComposeDesktopJvmApplicationResources
+> Task :compileKotlin
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:3:42 Unresolved reference 'EpubBlock'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:18:28 Unresolved reference 'EpubBlock'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:22:37 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:22:62 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:22:66 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:22:76 Unresolved reference 'ordinal'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:22:84 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:23:14 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:23:31 Unresolved reference 'second'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:24:19 Unresolved reference 'second'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:25:31 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:25:31 Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:
+fun <T> List<T>.indexOfFirst(predicate: (T) -> Boolean): Int
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:25:44 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:25:49 Unresolved reference 'ordinal'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:25:66 Function invocation 'first()' expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:26:69 Unresolved reference 'second'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:28:35 Argument type mismatch: actual type is 'List<uninferred T (of fun <T> Iterable<T>.take)>', but 'List<ERROR CLASS: Symbol not found for EpubBlock>' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:28:42 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:28:42 Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:
+fun <T> Iterable<T>.take(n: Int): List<T>
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:28:62 Argument type mismatch: actual type is 'List<TranscriptSegment>', but 'List<TranscriptSegment>' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:28:97 Argument type mismatch: actual type is 'Function0<Unit>', but 'Function0<Unit>' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:28:126 Argument type mismatch: actual type is 'Boolean', but 'Boolean' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:33:17 Unresolved reference 'not' for operator '!'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:33:30 Unresolved reference 'kind'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:33:67 Unresolved reference 'text'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:34:48 Unresolved reference 'second'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:35:65 Unresolved reference 'second'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:39:44 Unresolved reference 'second'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:40:65 Unresolved reference 'second'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:53:40 Unresolved reference 'EpubBlock'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:57:27 Argument type mismatch: actual type is 'List<uninferred R (of fun <T, R> Iterable<T>.map)>', but 'List<String>' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:57:34 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:57:34 Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:
+fun <T, R> Iterable<T>.map(transform: (T) -> R): List<R>
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:57:38 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:57:43 Unresolved reference 'text'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:57:51 Argument type mismatch: actual type is 'HashMap<String, String>', but 'HashMap<String, String>' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:57:58 Argument type mismatch: actual type is 'Function0<Unit>', but 'Function0<Unit>' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:167:96 Unresolved reference 'spine'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:167:130 Unresolved reference 'spine'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:178:98 Unresolved reference 'text'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:184:69 Unresolved reference 'text'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:199:62 Unresolved reference 'text'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:214:32 Argument type mismatch: actual type is 'List<uninferred R (of fun <T, R> Iterable<T>.mapIndexed)>', but 'List<AlignedBlock>' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:214:39 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:214:39 Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:
+fun <T, R> Iterable<T>.mapIndexed(transform: (@ParameterName(...) Int, T) -> R): List<R>
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:214:59 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:220:13 Argument type mismatch: actual type is 'Int', but 'Int' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:220:30 Argument type mismatch: actual type is 'Int', but 'Int' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:220:45 Argument type mismatch: actual type is 'Int', but 'Int' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:220:60 Argument type mismatch: actual type is 'Int', but 'Int' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/alignment/EpubAligner.kt:330:16 Unresolved reference 'EpubBlock'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:36:13 Return type mismatch: expected 'EpubParser.ParsedEpubMetadata', actual 'Unit'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:41:152 Unresolved reference 'This'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:41:152 Literals must be surrounded by whitespace.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:41:157 Unresolved reference 'EPUB'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:41:171 Unresolved reference 'unsafe'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:41:178 Unresolved reference 'file'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:41:183 Unresolved reference 'paths'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:41:189 The expression cannot be a selector (cannot occur after a dot).
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:41:192 Syntax error: Expecting '"'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:43:13 Syntax error: Expecting ')'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:43:17 Unresolved reference 'readBytes'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:43:27 Syntax error: Expecting an element.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:43:29 Syntax error: Unexpected tokens (use ';' to separate expressions on the same line).
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:53:41 Unresolved reference 'readBytes'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:54:95 Unresolved reference 'readBytes'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:79:60 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:79:60 Argument type mismatch: actual type is 'R? (of fun <T, R> T.let)', but 'K (of fun <K> WHEN_CALL)' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:79:74 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:79:107 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:79:107 Unresolved reference. None of the following candidates is applicable because of a receiver type mismatch:
+fun <T, R> T.let(block: (T) -> R): R
+    [R|Contract description]
+     <
+        CallsInPlace(block, EXACTLY_ONCE)
+    >
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:79:111 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:85:40 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:97:33 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:107:38 Unresolved reference 'family'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:108:79 Unresolved reference 'property'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:109:48 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:109:54 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:109:68 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:111:64 Unresolved reference 'property'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:111:105 Unresolved reference 'property'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:116:57 Argument type mismatch: actual type is 'Any', but 'String!' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:119:56 Argument type mismatch: actual type is 'Any', but 'String' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:133:41 Unresolved reference 'validSfnt'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:134:42 Argument type mismatch: actual type is 'Any', but 'String' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:134:50 Unresolved reference 'property'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:135:44 Unresolved reference 'property'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:136:37 Unresolved reference 'property'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:151:32 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:156:28 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:164:28 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:174:18 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:174:31 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:174:45 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:174:95 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:174:95 Not enough information to infer type argument for 'T'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:177:125 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:178:17 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:178:17 Not enough information to infer type argument for 'R'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:178:91 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:178:91 Not enough information to infer type argument for 'R'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:178:97 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:178:132 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:178:132 Not enough information to infer type argument for 'B'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:181:113 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:181:119 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:200:28 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:202:95 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:202:109 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:32 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:32 Not enough information to infer type argument for 'T'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:39 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:44 Function invocation 'first()' expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:60 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:60 Not enough information to infer type argument for 'T'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:70 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:70 Function 'component1()' is ambiguous for this expression: 
+fun <T> Array<out T>.component1(): T
+fun ByteArray.component1(): Byte
+fun ShortArray.component1(): Short
+fun IntArray.component1(): Int
+fun LongArray.component1(): Long
+fun FloatArray.component1(): Float
+fun DoubleArray.component1(): Double
+fun BooleanArray.component1(): Boolean
+fun CharArray.component1(): Char
+fun <T> List<T>.component1(): T
+fun <K, V> Map.Entry<K, V>.component1(): K
+fun UIntArray.component1(): UInt
+fun ULongArray.component1(): ULong
+fun UByteArray.component1(): UByte
+fun UShortArray.component1(): UShort.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:203:70 Function 'component2()' is ambiguous for this expression: 
+fun <T> Array<out T>.component2(): T
+fun ByteArray.component2(): Byte
+fun ShortArray.component2(): Short
+fun IntArray.component2(): Int
+fun LongArray.component2(): Long
+fun FloatArray.component2(): Float
+fun DoubleArray.component2(): Double
+fun BooleanArray.component2(): Boolean
+fun CharArray.component2(): Char
+fun <T> List<T>.component2(): T
+fun <K, V> Map.Entry<K, V>.component2(): V
+fun UIntArray.component2(): UInt
+fun ULongArray.component2(): ULong
+fun UByteArray.component2(): UByte
+fun UShortArray.component2(): UShort.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:211:35 Unresolved reference 'resolve'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:260:44 Unresolved reference 'family'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:271:74 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:271:97 Unresolved reference 'family'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:329:5 Modifier 'private' is not applicable to 'local function'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:332:5 Modifier 'private' is not applicable to 'local function'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:336:5 Modifier 'private' is not applicable to 'local function'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:349:5 Modifier 'private' is not applicable to 'local function'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/epub/EpubParser.kt:361:175 Syntax error: Missing '}.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/domain/model/Transcript.kt:7:99 Unresolved reference 'EpubTextStyle'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:14:45 Unresolved reference 'com.example.readalong.domain.epub.EpubTextStyle'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:15:18 Unresolved reference 'start'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:15:37 Unresolved reference 'end'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:15:59 Unresolved reference 'end'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:15:70 Unresolved reference 'start'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:15:86 Cannot access 'constructor(textForegroundStyle: TextForegroundStyle, fontSize: TextUnit = ..., fontWeight: FontWeight? = ..., fontStyle: FontStyle? = ..., fontSynthesis: FontSynthesis? = ..., fontFamily: FontFamily? = ..., fontFeatureSettings: String? = ..., letterSpacing: TextUnit = ..., baselineShift: BaselineShift? = ..., textGeometricTransform: TextGeometricTransform? = ..., localeList: LocaleList? = ..., background: Color = ..., textDecoration: TextDecoration? = ..., shadow: Shadow? = ..., platformStyle: PlatformSpanStyle? = ..., drawStyle: DrawStyle? = ...): SpanStyle': it is internal in 'androidx/compose/ui/text/SpanStyle'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:16:86 Argument type mismatch: actual type is 'R? (of fun <T, R> T.let)', but 'K (of fun <K> WHEN_CALL)' was expected.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:16:91 Unresolved reference 'fontFamily'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:16:103 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:16:109 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:18:22 Null cannot be a value of a non-null type 'uninferred K (of fun <K> WHEN_CALL)'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:19:35 Unresolved reference 'bold'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:20:34 Unresolved reference 'italic'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:21:39 Unresolved reference 'underline'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:21:92 Unresolved reference 'start'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/shared/com/example/readalong/ui/reading/ParagraphText.kt:21:104 Unresolved reference 'end'.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/src/main/kotlin/com/example/readalong/desktop/reading/BookText.kt:51:129 Cannot infer type for this parameter. Specify it explicitly.
+e: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/src/main/kotlin/com/example/readalong/desktop/reading/BookText.kt:51:129 Argument type mismatch: actual type is 'List<uninferred T (of fun <T> emptyList)>', but 'List<ERROR CLASS: Symbol not found for com.example.readalong.domain.epub.EpubTextStyle>' was expected.
+
+> Task :compileKotlin FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1798010218039.json
+
+[Incubating] Problems report is available at: file:///home/runner/work/ReadAlong/ReadAlong/desktop-app/build/reports/problems/problems-report.html
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.6.0/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD FAILED in 1m 19s
+10 actionable tasks: 10 executed
