@@ -606,10 +606,10 @@ class GeneratorProjectArchive(
     companion object {
         const val FORMAT = "readalong-audiobook-project"
         const val SCHEMA_VERSION = 1
-        private const val MAX_ASSETS = 20_000
+        private const val MAX_ASSETS = 250_000
         private const val MAX_ASSET_BYTES = 4L * 1024 * 1024 * 1024
         private const val MAX_TOTAL_BYTES = 8L * 1024 * 1024 * 1024
-        private const val MAX_METADATA_BYTES = 128 * 1024 * 1024
+        private const val MAX_METADATA_BYTES = 512 * 1024 * 1024
         private const val DISK_CHECK_INTERVAL = 8L * 1024 * 1024
         private const val MIN_IMPORT_RESERVE_BYTES = 256L * 1024 * 1024
         private const val SOURCE_REINDEX_RESERVE_BYTES = 512L * 1024 * 1024

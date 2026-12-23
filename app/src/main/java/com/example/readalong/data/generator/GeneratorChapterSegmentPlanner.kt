@@ -132,6 +132,12 @@ class GeneratorChapterSegmentPlanner(
         var ordinal = 0
         var narratorCount = 0
         var dialogueCount = 0
+        val pendingSegments = ArrayList<GeneratorSegmentDraft>(GeneratorRepository.DEFAULT_PAGE_SIZE)
+        suspend fun flushPendingSegments() {
+            if (pendingSegments.isEmpty()) return
+            repository.ensureSegmentsBatch(projectId, chapterId, pendingSegments)
+            pendingSegments.clear()
+        }
         while (pageOffset < blockCount) {
             val page = chapterReader.readPage(projectId, chapterId, pageOffset, pageSize)
             if (page.isEmpty()) break
@@ -144,15 +150,14 @@ class GeneratorChapterSegmentPlanner(
                     for (piece in pieces) {
                         if (piece.text.isBlank()) continue
                         val stableKey = "${chapterId}:${block.ordinal}:${piece.start}:${piece.end}"
-                        repository.ensureSegment(
-                            projectId = projectId,
-                            chapterId = chapterId,
+                        pendingSegments += GeneratorSegmentDraft(
                             stableKey = stableKey,
                             ordinal = ordinal++,
                             sourceText = piece.text,
                             speakerId = castMember?.id,
                             voiceProfileId = castMember?.voiceProfileId,
                         )
+                        if (pendingSegments.size >= GeneratorRepository.DEFAULT_PAGE_SIZE) flushPendingSegments()
                         if (castMember?.id == narrator.id) narratorCount++
                         else if (castMember != null) dialogueCount++
                     }
@@ -160,6 +165,7 @@ class GeneratorChapterSegmentPlanner(
             }
             pageOffset += page.size
         }
+        flushPendingSegments()
         return GeneratorChapterPlanResult(
             chapterId = chapterId,
             createdOrReusedSegments = ordinal,

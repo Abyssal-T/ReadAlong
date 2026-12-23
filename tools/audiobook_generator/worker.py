@@ -118,7 +118,7 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         decrypt_asset_file(encrypted_path, zip_path, key, str(archive.get("sha256", "")))
         with zipfile.ZipFile(zip_path, "r") as bundle:
             infos = bundle.infolist()
-            if "manifest.json" not in bundle.namelist() or len(infos) > 100_001:
+            if "manifest.json" not in bundle.namelist() or len(infos) > 250_003:
                 raise JobContractError("M4B export ZIP is missing its manifest or has too many entries")
             uncompressed_bytes = sum(info.file_size for info in infos)
             if uncompressed_bytes > 8 * 1024 * 1024 * 1024:

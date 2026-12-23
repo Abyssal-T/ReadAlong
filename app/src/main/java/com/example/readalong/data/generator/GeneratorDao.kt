@@ -10,10 +10,12 @@ import kotlinx.coroutines.flow.Flow
 interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putProject(value: GeneratorProjectEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertChapterIfAbsent(value: GeneratorChapterEntity): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertChaptersIfAbsent(values: List<GeneratorChapterEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putChapter(value: GeneratorChapterEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putCastMember(value: GeneratorCastEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putVoiceProfile(value: GeneratorVoiceProfileEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertSegmentIfAbsent(value: GeneratorSegmentEntity): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertSegmentsIfAbsent(values: List<GeneratorSegmentEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSegment(value: GeneratorSegmentEntity)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertJobIfAbsent(value: GeneratorJobEntity): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJob(value: GeneratorJobEntity)
@@ -63,6 +65,9 @@ interface GeneratorDao {
     /** Bounded chapter window for large books. */
     @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal LIMIT :limit OFFSET :offset")
     suspend fun chapterPage(projectId: String, offset: Int, limit: Int): List<GeneratorChapterEntity>
+
+    @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId AND ordinal >= :startOrdinal AND ordinal < :endOrdinal ORDER BY ordinal")
+    suspend fun chapterRange(projectId: String, startOrdinal: Int, endOrdinal: Int): List<GeneratorChapterEntity>
 
     @Query("SELECT COUNT(*) FROM generator_chapters WHERE projectId = :projectId")
     suspend fun chapterCount(projectId: String): Int
@@ -148,6 +153,9 @@ interface GeneratorDao {
 
     @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId")
     suspend fun projectSegmentCount(projectId: String): Int
+
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal LIMIT :limit OFFSET :offset")
+    suspend fun projectSegmentPage(projectId: String, offset: Int, limit: Int): List<GeneratorSegmentEntity>
 
     @Query("SELECT COUNT(*) FROM generator_segments WHERE chapterId = :chapterId")
     suspend fun countSegmentsForChapter(chapterId: String): Int

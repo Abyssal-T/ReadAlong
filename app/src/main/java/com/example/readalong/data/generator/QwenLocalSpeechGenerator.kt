@@ -262,17 +262,33 @@ class QwenLocalSpeechGenerator(
         onSegment: (completed: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
     ): Int {
         repository.recoverInterruptedSegmentGeneration(projectId)
-        val segments = repository.getChapterSegments(projectId, chapterId)
-        require(segments.isNotEmpty()) { "Plan this chapter's segments before generating speech." }
-        requireReadyVoices(segments, "chapter")
+        val total = repository.getChapterSegmentCount(projectId, chapterId)
+        require(total > 0) { "Plan this chapter's segments before generating speech." }
+
+        // Validate the complete chapter before generating any audio, but retain only one page.
+        var offset = 0
+        while (offset < total) {
+            val page = repository.getChapterSegmentPage(projectId, chapterId, offset)
+            require(page.isNotEmpty()) { "Chapter segment paging ended unexpectedly." }
+            requireReadyVoices(page, "chapter")
+            offset += page.size
+        }
+
         beginProjectGeneration()
         var completed = 0
-        segments.forEachIndexed { index, segment ->
-            awaitProjectGenerationPermission()
-            generateSegment(segment.id)
-            completed++
-            onSegment(completed, segments.size, segment.id)
+        offset = 0
+        while (offset < total) {
+            val page = repository.getChapterSegmentPage(projectId, chapterId, offset)
+            require(page.isNotEmpty()) { "Chapter segment paging ended unexpectedly during generation." }
+            page.forEach { segment ->
+                awaitProjectGenerationPermission()
+                generateSegment(segment.id)
+                completed++
+                onSegment(completed, total, segment.id)
+            }
+            offset += page.size
         }
+        require(completed == total) { "Chapter segment count changed while speech was being generated." }
         return completed
     }
 
@@ -281,20 +297,57 @@ class QwenLocalSpeechGenerator(
         onSegment: (completed: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
     ): Int {
         repository.recoverInterruptedSegmentGeneration(projectId)
-        val chapters = repository.getChapters(projectId).associate { it.id to it.ordinal }
-        val segments = repository.getSegments(projectId).sortedWith(
-            compareBy<GeneratorSegmentEntity> { chapters[it.chapterId] ?: Int.MAX_VALUE }.thenBy { it.ordinal }
-        )
-        require(segments.isNotEmpty()) { "Plan speech segments for the analyzed chapters first." }
-        requireReadyVoices(segments, "project")
+        val total = repository.getProjectSegmentCount(projectId)
+        val chapterCount = repository.getChapterCount(projectId)
+        require(total > 0 && chapterCount > 0) { "Plan speech segments for the analyzed chapters first." }
+
+        // Preflight every page first so an unassigned voice in a later chapter cannot leave an
+        // unexpectedly half-generated book. Neither pass materializes the full chapter/segment set.
+        var validatedSegments = 0
+        var chapterOffset = 0
+        while (chapterOffset < chapterCount) {
+            val chapters = repository.getChapterPage(projectId, chapterOffset)
+            require(chapters.isNotEmpty()) { "Chapter paging ended unexpectedly during generation preflight." }
+            for (chapter in chapters) {
+                val chapterSegments = repository.getChapterSegmentCount(projectId, chapter.id)
+                var segmentOffset = 0
+                while (segmentOffset < chapterSegments) {
+                    val page = repository.getChapterSegmentPage(projectId, chapter.id, segmentOffset)
+                    require(page.isNotEmpty()) { "Segment paging ended unexpectedly during generation preflight." }
+                    requireReadyVoices(page, "project")
+                    validatedSegments += page.size
+                    segmentOffset += page.size
+                }
+            }
+            chapterOffset += chapters.size
+        }
+        require(validatedSegments == total) { "Project segment count changed during generation preflight." }
+
         beginProjectGeneration()
         var completed = 0
-        segments.forEach { segment ->
-            awaitProjectGenerationPermission()
-            generateSegment(segment.id)
-            completed++
-            onSegment(completed, segments.size, segment.id)
+        chapterOffset = 0
+        while (chapterOffset < chapterCount) {
+            val chapters = repository.getChapterPage(projectId, chapterOffset)
+            require(chapters.isNotEmpty()) { "Chapter paging ended unexpectedly during generation." }
+            for (chapter in chapters) {
+                val chapterSegments = repository.getChapterSegmentCount(projectId, chapter.id)
+                var segmentOffset = 0
+                while (segmentOffset < chapterSegments) {
+                    val page = repository.getChapterSegmentPage(projectId, chapter.id, segmentOffset)
+                    require(page.isNotEmpty()) { "Segment paging ended unexpectedly during generation." }
+
+                    page.forEach { segment ->
+                        awaitProjectGenerationPermission()
+                        generateSegment(segment.id)
+                        completed++
+                        onSegment(completed, total, segment.id)
+                    }
+                    segmentOffset += page.size
+                }
+            }
+            chapterOffset += chapters.size
         }
+        require(completed == total) { "Project segment count changed while speech was being generated." }
         return completed
     }
 

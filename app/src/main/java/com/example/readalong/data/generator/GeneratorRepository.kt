@@ -8,6 +8,16 @@ import java.text.Normalizer
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
+data class GeneratorChapterDraft(val title: String, val sourceStart: Int, val sourceEnd: Int)
+
+data class GeneratorSegmentDraft(
+    val stableKey: String,
+    val ordinal: Int,
+    val sourceText: String,
+    val speakerId: String?,
+    val voiceProfileId: String?,
+)
+
 /**
  * Small domain boundary for the phone-owned production state. Stable source keys make parsing
  * and retries idempotent; existing completed audio is never replaced by a newly planned segment.
@@ -32,6 +42,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         return dao.chapterSegmentPage(projectId, chapterId, offset, limit)
     }
     suspend fun getProjectSegmentCount(projectId: String): Int = dao.projectSegmentCount(projectId)
+    suspend fun getProjectSegmentPage(projectId: String, offset: Int, limit: Int = DEFAULT_PAGE_SIZE): List<GeneratorSegmentEntity> {
+        require(offset >= 0 && limit in 1..MAX_PAGE_SIZE) { "Invalid project segment page window." }
+        return dao.projectSegmentPage(projectId, offset, limit)
+    }
 
     companion object {
         const val DEFAULT_PAGE_SIZE = 200
@@ -577,6 +591,40 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         dao.chapterByOrdinal(projectId, ordinal) ?: error("Could not persist chapter checkpoint")
     }
 
+    /** Inserts or reuses a bounded chapter batch in one Room transaction. */
+    suspend fun ensureChapterBatch(
+        projectId: String,
+        firstOrdinal: Int,
+        drafts: List<GeneratorChapterDraft>,
+    ): List<GeneratorChapterEntity> = database.withTransaction {
+        require(firstOrdinal >= 0 && drafts.isNotEmpty() && drafts.size <= DEFAULT_PAGE_SIZE) {
+            "Invalid chapter batch."
+        }
+        require(dao.project(projectId) != null) { "Unknown project" }
+        drafts.forEach { require(it.sourceStart >= 0 && it.sourceEnd > it.sourceStart) }
+        val endOrdinal = Math.addExact(firstOrdinal, drafts.size)
+        val existing = dao.chapterRange(projectId, firstOrdinal, endOrdinal).associateBy { it.ordinal }
+        val now = System.currentTimeMillis()
+        val missing = drafts.mapIndexedNotNull { index, draft ->
+            val ordinal = firstOrdinal + index
+            if (ordinal in existing) null else GeneratorChapterEntity(
+                id = stableId("$projectId:chapter:$ordinal"),
+                projectId = projectId,
+                ordinal = ordinal,
+                title = draft.title.take(500),
+                sourceStart = draft.sourceStart,
+                sourceEnd = draft.sourceEnd,
+                updatedAt = now,
+            )
+        }
+        if (missing.isNotEmpty()) dao.insertChaptersIfAbsent(missing)
+        val persisted = dao.chapterRange(projectId, firstOrdinal, endOrdinal)
+        require(persisted.size == drafts.size && persisted.map { it.ordinal } == (firstOrdinal until endOrdinal).toList()) {
+            "Could not persist the complete chapter batch."
+        }
+        persisted
+    }
+
     suspend fun saveChapter(chapter: GeneratorChapterEntity) = database.withTransaction {
         require(dao.project(chapter.projectId) != null) { "Unknown project" }
         dao.putChapter(chapter)
@@ -949,6 +997,64 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         )
         dao.insertSegmentIfAbsent(planned)
         dao.segmentByStableKey(projectId, stableKey) ?: error("Could not create segment checkpoint")
+    }
+
+    /** Persists up to 200 planned speech segments in one transaction without replacing completed audio. */
+    suspend fun ensureSegmentsBatch(
+        projectId: String,
+        chapterId: String,
+        drafts: List<GeneratorSegmentDraft>,
+    ): List<GeneratorSegmentEntity> = database.withTransaction {
+        require(drafts.isNotEmpty() && drafts.size <= DEFAULT_PAGE_SIZE) { "Invalid speech segment batch." }
+        require(dao.project(projectId) != null) { "Unknown project" }
+        require(dao.chapter(chapterId)?.projectId == projectId) { "Chapter belongs to another project." }
+        require(drafts.map { it.stableKey }.distinct().size == drafts.size) { "Speech segment batch contains duplicate source identities." }
+        require(drafts.all { it.stableKey.isNotBlank() && it.sourceText.isNotBlank() && it.ordinal >= 0 }) {
+            "Speech segment batch contains invalid source text or coordinates."
+        }
+        val now = System.currentTimeMillis()
+        val resolved = LinkedHashMap<String, GeneratorSegmentEntity>()
+        val missing = ArrayList<GeneratorSegmentEntity>()
+        drafts.forEach { draft ->
+            val exact = dao.segmentByStableKey(projectId, draft.stableKey)
+            val existing = exact ?: dao.segmentByLegacyStableKeyPrefix(projectId, draft.stableKey)?.also { legacy ->
+                check(dao.updateSegmentStableKey(legacy.id, draft.stableKey, now) == 1) {
+                    "Could not upgrade the legacy segment checkpoint key."
+                }
+            }
+            if (existing == null) {
+                missing += GeneratorSegmentEntity(
+                    id = stableId(projectId + ":" + draft.stableKey),
+                    projectId = projectId,
+                    chapterId = chapterId,
+                    stableKey = draft.stableKey,
+                    ordinal = draft.ordinal,
+                    sourceText = draft.sourceText,
+                    speakerId = draft.speakerId,
+                    voiceProfileId = draft.voiceProfileId,
+                    updatedAt = now,
+                )
+            } else {
+                var value = if (existing.stableKey == draft.stableKey) existing else existing.copy(stableKey = draft.stableKey, updatedAt = now)
+                if (value.audioPath == null &&
+                    (value.speakerId != draft.speakerId || value.voiceProfileId != draft.voiceProfileId)
+                ) {
+                    check(dao.updateSegmentVoiceAssignment(value.id, draft.speakerId, draft.voiceProfileId, now) == 1) {
+                        "Could not update the planned segment voice assignment."
+                    }
+                    value = value.copy(speakerId = draft.speakerId, voiceProfileId = draft.voiceProfileId, updatedAt = now)
+                }
+                resolved[draft.stableKey] = value
+            }
+        }
+        if (missing.isNotEmpty()) dao.insertSegmentsIfAbsent(missing)
+        drafts.forEach { draft ->
+            if (draft.stableKey !in resolved) {
+                resolved[draft.stableKey] = dao.segmentByStableKey(projectId, draft.stableKey)
+                    ?: error("Could not persist speech segment checkpoint.")
+            }
+        }
+        drafts.map { resolved.getValue(it.stableKey) }
     }
 
     suspend fun enqueueJob(job: GeneratorJobEntity): GeneratorJobEntity = database.withTransaction {

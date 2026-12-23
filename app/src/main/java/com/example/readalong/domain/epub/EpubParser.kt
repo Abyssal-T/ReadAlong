@@ -10,7 +10,7 @@ import java.net.URI
 import java.util.zip.ZipFile
 
 /** A bounded, offline reflowable EPUB text reader. No ZIP extraction, external fetches or executable content. */
-private const val MAX_ZIP_ENTRIES = 50_000
+private const val MAX_ZIP_ENTRIES = 250_000
 
 class EpubParser {
     /** Compatibility collector for small callers. Production imports use [parseStreaming]. */

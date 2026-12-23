@@ -56,16 +56,16 @@ class GeneratorEpubIndexer(
         }
 
         var indexedCount = 0
-        ranges.forEachIndexed { index, range ->
-            val chapter = generatorRepository.ensureChapter(
-                projectId = projectId,
-                ordinal = index,
-                title = range.first,
-                sourceStart = range.second,
-                sourceEnd = range.third,
-            )
-            onChapterIndexed(chapter)
-            indexedCount++
+        var rangeOffset = 0
+        while (rangeOffset < ranges.size) {
+            val end = minOf(rangeOffset + GeneratorRepository.DEFAULT_PAGE_SIZE, ranges.size)
+            val batch = ranges.subList(rangeOffset, end).map { range ->
+                GeneratorChapterDraft(range.first, range.second, range.third)
+            }
+            val persisted = generatorRepository.ensureChapterBatch(projectId, rangeOffset, batch)
+            for (chapter in persisted) onChapterIndexed(chapter)
+            indexedCount += persisted.size
+            rangeOffset = end
         }
         return indexedCount
     }

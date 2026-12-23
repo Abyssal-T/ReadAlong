@@ -64,6 +64,39 @@ def _duration_ms(path: Path, ffprobe: str) -> int:
     return result
 
 
+def _audio_stream_info(path: Path, ffprobe: str) -> tuple[tuple[str, int, int], int]:
+    probe = json.loads(_run([
+        ffprobe, "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "format=duration:stream=codec_name,sample_rate,channels",
+        "-of", "json", str(path),
+    ], timeout=60))
+    streams = probe.get("streams", [])
+    if not streams:
+        raise M4BAssemblyError("Audio segment has no readable audio stream.")
+    stream = streams[0]
+    try:
+        signature = (
+            str(stream["codec_name"]),
+            int(stream["sample_rate"]),
+            int(stream["channels"]),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise M4BAssemblyError("Audio segment has incomplete stream metadata.") from exc
+    if signature[1] <= 0 or signature[2] <= 0:
+        raise M4BAssemblyError("Audio segment has invalid sample rate or channel count.")
+    try:
+        duration_ms = int(float(probe.get("format", {}).get("duration", 0)) * 1000)
+    except (TypeError, ValueError) as exc:
+        raise M4BAssemblyError("Audio segment has invalid duration metadata.") from exc
+    if duration_ms <= 0:
+        raise M4BAssemblyError("Audio segment has invalid duration.")
+    return signature, duration_ms
+
+
+def _escape_concat_path(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("'", "'\\''")
+
+
 def assemble_m4b(
     segments: list[dict[str, Any]],
     metadata: dict[str, str],
@@ -118,31 +151,27 @@ def assemble_m4b(
 
     with tempfile.TemporaryDirectory(prefix="readalong-m4b-") as temp_dir:
         work = Path(temp_dir)
-        normalized: list[Path] = []
         segment_durations: list[int] = []
+        stream_signature: tuple[str, int, int] | None = None
+        concat_file = work / "concat.txt"
+        concat_lines: list[str] = []
         for index, item in enumerate(ordered):
-            source = Path(str(item.get("path", "")))
+            source = Path(str(item.get("path", ""))).resolve()
             if not source.is_file():
                 raise M4BAssemblyError(f"Audio segment {index + 1} is missing.")
             expected = str(item.get("sha256", "")).lower()
             if len(expected) != 64 or _sha256(source) != expected:
                 raise M4BAssemblyError(f"Audio segment {index + 1} failed SHA-256 verification.")
-            normalized_path = work / f"segment-{index:06d}.wav"
-            _run([
-                ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                "-i", str(source), "-vn", "-ac", "1", "-ar", "24000",
-                "-c:a", "pcm_s16le", str(normalized_path),
-            ])
-            if not normalized_path.is_file() or normalized_path.stat().st_size == 0:
-                raise M4BAssemblyError(f"Audio segment {index + 1} normalization produced no audio.")
-            normalized.append(normalized_path)
-            segment_durations.append(_duration_ms(normalized_path, ffprobe))
-
-        concat_file = work / "concat.txt"
-        concat_file.write_text(
-            "".join(f"file '{path.name}'\n" for path in normalized),
-            encoding="utf-8",
-        )
+            current_signature, duration_ms = _audio_stream_info(source, ffprobe)
+            if stream_signature is None:
+                stream_signature = current_signature
+            elif current_signature != stream_signature:
+                raise M4BAssemblyError(
+                    "All generated audio segments must use the same codec, sample rate, and channel layout."
+                )
+            segment_durations.append(duration_ms)
+            concat_lines.append(f"file '{_escape_concat_path(str(source))}'")
+        concat_file.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
 
         metadata_file = work / "chapters.ffmeta"
         lines = [";FFMETADATA1"]
@@ -176,7 +205,7 @@ def assemble_m4b(
                 "-f", "concat", "-safe", "0", "-i", str(concat_file),
                 "-i", str(metadata_file),
                 "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
-                "-c:a", "aac", "-b:a", bitrate, "-movflags", "+faststart",
+                "-ac", "1", "-ar", "24000", "-c:a", "aac", "-b:a", bitrate, "-movflags", "+faststart",
                 "-f", "ipod", str(temporary_output),
             ], timeout=1800)
         except Exception:

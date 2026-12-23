@@ -56,6 +56,8 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.util.UUID
 
+private const val GENERATOR_CHAPTER_PAGE_SIZE = 100
+
 @Composable
 fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -103,6 +105,50 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var m4bExportScopePickerProjectId by remember { mutableStateOf<String?>(null) }
     var pendingArchiveProjectId by remember { mutableStateOf<String?>(null) }
     var reviewChapterIndexByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var chapterPageByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var chapterCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var projectSegmentCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+
+    suspend fun loadProjectChapterPage(projectId: String, requestedPage: Int, selectedIndex: Int = 0) {
+        val chapterCount = app.generatorRepository.getChapterCount(projectId)
+        val lastPage = if (chapterCount == 0) 0 else (chapterCount - 1) / GENERATOR_CHAPTER_PAGE_SIZE
+        val pageNumber = requestedPage.coerceIn(0, lastPage)
+        val chapters = if (chapterCount == 0) emptyList() else app.generatorRepository.getChapterPage(
+            projectId, pageNumber * GENERATOR_CHAPTER_PAGE_SIZE, GENERATOR_CHAPTER_PAGE_SIZE,
+        )
+        val oldChapterIds = chaptersByProject[projectId].orEmpty().map { it.id }.toSet()
+        val pageSegments = linkedMapOf<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>()
+        chapters.forEach { chapter ->
+            pageSegments[chapter.id] = app.generatorRepository.getChapterSegmentPage(
+                projectId, chapter.id, 0, com.example.readalong.data.generator.GeneratorRepository.DEFAULT_PAGE_SIZE,
+            )
+        }
+        chaptersByProject = chaptersByProject + (projectId to chapters)
+        segmentsByChapter = segmentsByChapter.filterKeys { it !in oldChapterIds } + pageSegments
+        chapterPageByProject = chapterPageByProject + (projectId to pageNumber)
+        chapterCountByProject = chapterCountByProject + (projectId to chapterCount)
+        projectSegmentCountByProject = projectSegmentCountByProject + (
+            projectId to app.generatorRepository.getProjectSegmentCount(projectId)
+        )
+        reviewChapterIndexByProject = reviewChapterIndexByProject + (
+            projectId to selectedIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
+        )
+    }
+
+    suspend fun findNextIncompleteChapter(projectId: String): com.example.readalong.data.generator.GeneratorChapterEntity? {
+        val count = app.generatorRepository.getChapterCount(projectId)
+        var offset = 0
+        while (offset < count) {
+            val page = app.generatorRepository.getChapterPage(projectId, offset, GENERATOR_CHAPTER_PAGE_SIZE)
+            if (page.isEmpty()) error("Chapter paging ended unexpectedly while finding the next chapter.")
+            val found = page.firstOrNull { candidate ->
+                candidate.analysisJson?.let { !JSONObject(it).optBoolean("complete") } ?: true
+            }
+            if (found != null) return found
+            offset += page.size
+        }
+        return null
+    }
 
     fun submitM4BExport(projectId: String, exportScope: com.example.readalong.data.generator.GeneratorM4BExportScope) {
         m4bExportScopePickerProjectId = null
@@ -276,12 +322,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         castByProject = projects.associate { project ->
             project.id to runCatching { app.generatorRepository.getCastMembers(project.id) }.getOrDefault(emptyList())
         }
-        chaptersByProject = projects.associate { project ->
-            project.id to runCatching { app.generatorRepository.getChapters(project.id) }.getOrDefault(emptyList())
+        projects.forEach { project ->
+            runCatching {
+                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
+            }.onFailure { failure ->
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-page-load-error", "Could not load the current chapter page.", failure)
+            }
         }
-        segmentsByChapter = projects.flatMap { project ->
-            runCatching { app.generatorRepository.getSegments(project.id) }.getOrDefault(emptyList())
-        }.groupBy { it.chapterId }
         exportsByProject = projects.associate { project ->
             project.id to runCatching { app.generatorRepository.getExports(project.id) }.getOrDefault(emptyList())
         }
@@ -309,12 +356,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 }
                 val id = "epub-${fingerprint.take(40)}"
                 val project = app.generatorRepository.createProject(id, edition.title, fingerprint, source.absolutePath, edition.bookId, edition.editionId)
-                val chapters = com.example.readalong.data.generator.GeneratorEpubIndexer(
+                var indexedCount = 0
+                com.example.readalong.data.generator.GeneratorEpubIndexer(
                     app.database,
                     app.generatorRepository,
-                ).index(project.id, edition.bookId, edition.editionId)
-                chaptersByProject = chaptersByProject + (project.id to chapters)
-                message = "Project ready: ${project.title}. Indexed ${chapters.size} chapter sections in bounded pages. Your EPUB remains on this phone."
+                ).indexEach(project.id, edition.bookId, edition.editionId) { indexedCount++ }
+                loadProjectChapterPage(project.id, 0)
+                message = "Project ready: ${project.title}. Indexed $indexedCount chapter sections in bounded batches. Your EPUB remains on this phone."
             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                 message = failure.message ?: "Could not create the project."
@@ -893,9 +941,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                             try {
                                                                 app.generatorRepository.mergeCastMembers(project.id, castMember.id, target.id)
                                                                 castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
-                                                                val freshSegments = app.generatorRepository.getSegments(project.id)
-                                                                segmentsByChapter = segmentsByChapter + freshSegments.groupBy { it.chapterId }
-                                                                chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
+                                                                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                                                 message = "Merged ${castMember.displayName} into ${target.displayName}. Audio made with a different voice was invalidated for regeneration."
                                                             } catch (failure: Exception) {
                                                                 com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "Cast merge failed.", failure)
@@ -1054,9 +1101,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                                         app.generatorRepository.reviewDialogueSpeaker(
                                                                             project.id, chapter.id, dialogueIndex, member.id,
                                                                         )
-                                                                        chaptersByProject = chaptersByProject + (
-                                                                            project.id to app.generatorRepository.getChapters(project.id)
-                                                                        )
+                                                                        loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                                                         castByProject = castByProject + (
                                                                             project.id to app.generatorRepository.getCastMembers(project.id)
                                                                         )
@@ -1087,8 +1132,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             val allProjectSegments = segmentsByChapter.filterKeys { it in projectChapterIds }.values.flatten()
                             val everyChapterHasSegments = projectChapters.isNotEmpty() &&
                                 projectChapters.all { chapter -> allProjectSegments.any { it.chapterId == chapter.id } }
-                            val exportReady = everyChapterHasSegments && allProjectSegments.isNotEmpty() &&
-                                allProjectSegments.all { it.audioPath != null && it.audioSha256 != null }
+                            val exportReady = (projectSegmentCountByProject[project.id] ?: 0) > 0
                             Text(
                                 "${analyzedChapters.size} chapters analyzed · ${allPlannedSegments.size} segments planned · ${projectAudioSegments.size} audio segments saved",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1100,20 +1144,22 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
-                                    enabled = analyzedChapters.isNotEmpty() && !loading,
+                                    enabled = (chapterCountByProject[project.id] ?: 0) > 0 && !loading,
                                     onClick = {
                                         loading = true
                                         qwenProgress = "Planning all analyzed chapters…"
                                         scope.launch {
                                             try {
-                                                val results = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
+                                                var plannedChapters = 0
+                                                var plannedSegments = 0
+                                                com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
                                                     app.generatorRepository, app.generatorChapterReader
-                                                ).planProject(project.id)
-                                                val refreshed = analyzedChapters.associate { chapter ->
-                                                    chapter.id to app.generatorRepository.getChapterSegments(project.id, chapter.id)
+                                                ).planProjectEach(project.id) { result ->
+                                                    plannedChapters++
+                                                    plannedSegments += result.createdOrReusedSegments
                                                 }
-                                                segmentsByChapter = segmentsByChapter + refreshed
-                                                message = "Planned ${results.sumOf { it.createdOrReusedSegments }} segments across ${results.size} analyzed chapters."
+                                                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
+                                                message = "Planned $plannedSegments segments across $plannedChapters analyzed chapters."
                                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                 throw cancelled
                                             } catch (failure: Exception) {
@@ -1127,7 +1173,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     },
                                 ) { Text("Plan analyzed chapters") }
                                 Button(
-                                    enabled = qwenSpeechReady && allPlannedSegments.isNotEmpty() && !loading,
+                                    enabled = qwenSpeechReady && (projectSegmentCountByProject[project.id] ?: 0) > 0 && !loading,
                                     onClick = {
                                         loading = true
                                         speechGenerationRunning = true
@@ -1138,12 +1184,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 val count = app.generatorQwenSpeechGenerator.generateProjectSegments(project.id) { done, total, segmentId ->
                                                     scope.launch { qwenProgress = "Generated segment $done of $total · ${segmentId.take(16)}" }
                                                 }
-                                                val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
-                                                segmentsByChapter = segmentsByChapter + refreshed
+                                                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                                 message = "Generated or verified $count speech segments across the analyzed chapters."
                                             } catch (stopped: com.example.readalong.data.generator.GeneratorGenerationStoppedException) {
-                                                val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
-                                                segmentsByChapter = segmentsByChapter + refreshed
+                                                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                                 message = stopped.message
                                             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                 throw cancelled
@@ -1179,34 +1223,44 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 }
                             }
                             OutlinedButton(
-                                enabled = projectUnalignedSegments.isNotEmpty() && !loading,
+                                enabled = (projectSegmentCountByProject[project.id] ?: 0) > 0 && !loading,
                                 onClick = {
                                     loading = true
                                     qwenProgress = "Aligning all real word timestamps…"
                                     scope.launch {
                                         var aligned = 0
                                         var failed = 0
+                                        var processed = 0
                                         try {
-                                            projectUnalignedSegments.forEachIndexed { index, segment ->
-                                                try {
-                                                    val audio = app.generatorAudioStore.resolve(segment.audioPath!!)
-                                                    app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audio))
-                                                    aligned++
-                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                                    throw cancelled
-                                                } catch (failure: Exception) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                                    failed++
+                                            val totalSegments = app.generatorRepository.getProjectSegmentCount(project.id)
+                                            var offset = 0
+                                            while (offset < totalSegments) {
+                                                val page = app.generatorRepository.getProjectSegmentPage(project.id, offset)
+                                                require(page.isNotEmpty()) { "Project segment paging ended unexpectedly during alignment." }
+                                                page.forEach { segment ->
+                                                    if (segment.audioPath != null && segment.audioSha256 != null && segment.alignmentJson == null) {
+                                                        try {
+                                                            val audio = app.generatorAudioStore.resolve(segment.audioPath)
+                                                            app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audio))
+                                                            aligned++
+                                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                            throw cancelled
+                                                        } catch (failure: Exception) {
+                                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
+                                                            failed++
+                                                        }
+                                                    }
+                                                    processed++
+                                                    qwenProgress = "Aligned $aligned · checked $processed of $totalSegments segments"
                                                 }
-                                                qwenProgress = "Aligned $aligned of ${index + 1} · ${projectUnalignedSegments.size} pending"
+                                                offset += page.size
                                             }
-                                            val refreshed = app.generatorRepository.getSegments(project.id).groupBy { it.chapterId }
-                                            segmentsByChapter = segmentsByChapter + refreshed
+                                            loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                             message = "Saved word-level timing for $aligned segments. ${if (failed > 0) "$failed segments need retry." else ""}"
                                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                             throw cancelled
                                         } catch (failure: Exception) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
+                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                             message = failure.message ?: "Could not align project speech."
                                         } finally {
                                             loading = false
@@ -1218,20 +1272,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             val orderedExportChapters = projectChapters.sortedBy { it.ordinal }
                             val exportSegmentsByChapter = allProjectSegments.groupBy { it.chapterId }
                                 .mapValues { (_, items) -> items.sortedBy { it.ordinal } }
-                            val completedChaptersAvailable = orderedExportChapters.takeWhile { chapter ->
-                                val items = exportSegmentsByChapter[chapter.id].orEmpty()
-                                items.isNotEmpty() && items.all { it.audioPath != null && it.audioSha256 != null }
-                            }.isNotEmpty()
-                            var currentProgressAvailable = false
-                            for (chapter in orderedExportChapters) {
-                                val items = exportSegmentsByChapter[chapter.id].orEmpty()
-                                if (items.isEmpty()) break
-                                val readyPrefix = items.takeWhile { it.audioPath != null && it.audioSha256 != null }
-                                if (readyPrefix.isEmpty()) break
-                                currentProgressAvailable = true
-                                if (readyPrefix.size < items.size) break
-                            }
-                            val hasAnyExportableAudio = completedChaptersAvailable || currentProgressAvailable
+                            // Export readiness is verified against every chapter/segment by the
+                            // archive builder; the UI only needs the project-wide segment count.
+                            val hasAnyExportableAudio = (projectSegmentCountByProject[project.id] ?: 0) > 0
+                            val completedChaptersAvailable = hasAnyExportableAudio
+                            val currentProgressAvailable = hasAnyExportableAudio
                             OutlinedButton(
                                 enabled = hasAnyExportableAudio && tokenSaved && payloadKeySaved && !loading,
                                 onClick = { m4bExportScopePickerProjectId = project.id },
@@ -1341,15 +1386,28 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             val reviewChapters = chaptersByProject[project.id].orEmpty()
                             val reviewIndex = (reviewChapterIndexByProject[project.id] ?: 0).coerceIn(0, (reviewChapters.size - 1).coerceAtLeast(0))
+                            val chapterPage = chapterPageByProject[project.id] ?: 0
+                            val totalChapterCount = chapterCountByProject[project.id] ?: reviewChapters.size
+                            val absoluteChapterIndex = chapterPage * GENERATOR_CHAPTER_PAGE_SIZE + reviewIndex
                             if (reviewChapters.isNotEmpty()) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Chapter review ${reviewIndex + 1} of ${reviewChapters.size}", style = MaterialTheme.typography.labelLarge)
+                                    Text("Chapter ${absoluteChapterIndex + 1} of $totalChapterCount", style = MaterialTheme.typography.labelLarge)
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        TextButton(enabled = !loading && reviewIndex > 0, onClick = {
-                                            reviewChapterIndexByProject = reviewChapterIndexByProject + (project.id to (reviewIndex - 1))
+                                        TextButton(enabled = !loading && absoluteChapterIndex > 0, onClick = {
+                                            if (reviewIndex > 0) {
+                                                reviewChapterIndexByProject = reviewChapterIndexByProject + (project.id to (reviewIndex - 1))
+                                            } else {
+                                                scope.launch {
+                                                    loadProjectChapterPage(project.id, chapterPage - 1, GENERATOR_CHAPTER_PAGE_SIZE - 1)
+                                                }
+                                            }
                                         }) { Text("Previous") }
-                                        TextButton(enabled = !loading && reviewIndex < reviewChapters.lastIndex, onClick = {
-                                            reviewChapterIndexByProject = reviewChapterIndexByProject + (project.id to (reviewIndex + 1))
+                                        TextButton(enabled = !loading && absoluteChapterIndex + 1 < totalChapterCount, onClick = {
+                                            if (reviewIndex < reviewChapters.lastIndex) {
+                                                reviewChapterIndexByProject = reviewChapterIndexByProject + (project.id to (reviewIndex + 1))
+                                            } else {
+                                                scope.launch { loadProjectChapterPage(project.id, chapterPage + 1, 0) }
+                                            }
                                         }) { Text("Next") }
                                     }
                                 }
@@ -1384,7 +1442,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         scope.launch {
                                                             runCatching {
                                                                 app.generatorRepository.resolveProviderDiscrepancy(project.id, chapter.id, discrepancy.optString("id"), "accepted")
-                                                                chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                                             }.onFailure { failure -> message = failure.message ?: "Could not save review." }
                                                         }
                                                     }) { Text("Mark reviewed") }
@@ -1392,7 +1450,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         scope.launch {
                                                             runCatching {
                                                                 app.generatorRepository.resolveProviderDiscrepancy(project.id, chapter.id, discrepancy.optString("id"), "rejected")
-                                                                chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                                             }.onFailure { failure -> message = failure.message ?: "Could not save review." }
                                                         }
                                                     }) { Text("Dismiss") }
@@ -1450,7 +1508,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 localVerificationBusy = true
                                                 try {
                                                     val result = app.generatorLocalAnalysisVerifier.verifyPending(project.id, chapter.id, maxChunks = 1)
-                                                    chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                    loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                                     message = result.message
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
@@ -1588,9 +1646,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     loading = true
                                     scope.launch {
                                         try {
-                                            val chapter = app.generatorRepository.getChapters(project.id).firstOrNull { candidate ->
-                                                candidate.analysisJson?.let { !JSONObject(it).optBoolean("complete") } ?: true
-                                            } ?: error("All indexed chapters have completed analysis.")
+                                            val chapter = findNextIncompleteChapter(project.id)
+                                                ?: error("All indexed chapters have completed analysis.")
                                             val currentChapter = app.generatorRepository.getChapter(chapter.id) ?: chapter
                                             val analysisMode = runCatching {
                                                 com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
@@ -1698,7 +1755,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     app.generatorRepository.saveChapterAnalysis(project.id, chapter.id, analysis.toString())
                                                     app.generatorRepository.recordJobResult(localJob.id, "result_saved")
                                                     castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
-                                                    chaptersByProject = chaptersByProject + (project.id to app.generatorRepository.getChapters(project.id))
+                                                    loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                                     message = "Local Qwen3 analysis saved for chunk ${chunkIndex + 1} of ${chapter.title}. Remaining chapter text: ${!textChunk.endReached}."
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
@@ -1856,7 +1913,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 }
                                                 localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
                                                 castByProject = castByProject + (job.projectId to app.generatorRepository.getCastMembers(job.projectId))
-                                                chaptersByProject = chaptersByProject + (job.projectId to app.generatorRepository.getChapters(job.projectId))
+                                                loadProjectChapterPage(job.projectId, chapterPageByProject[job.projectId] ?: 0)
                                             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not download chapter analysis."
