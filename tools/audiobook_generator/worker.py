@@ -237,7 +237,10 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
                     timing_output.write("[")
                     first_timing = True
                     if manifest_version >= 3:
-                        timing_source = ijson.items((extract_root / "word-timings.json").open("rb"), "item")
+                        def stream_timings():
+                            with (extract_root / "word-timings.json").open("rb") as timing_input:
+                                yield from ijson.items(timing_input, "item")
+                        timing_source = stream_timings()
                     else:
                         word_timings = manifest.get("word_timings")
                         if not isinstance(word_timings, list):
