@@ -93,6 +93,29 @@ class GeneratorM4BExportSelectionTest {
         assertEquals("A chapter has missing or duplicate speech segment ordinals.", segmentFailure.message)
     }
 
+    @Test
+    fun selectionHandlesTenThousandChaptersWithoutAChapterCountCeiling() {
+        val chapters = (0 until 10_000).map { chapter("c$it", it) }
+        val segments = chapters.mapIndexed { index, chapter ->
+            segment("s$index", chapter.id, 0)
+        }
+
+        val selection = runBlocking {
+            GeneratorM4BExportSelectionBuilder.select(
+                chapters,
+                segments,
+                GeneratorM4BExportScope.FULL,
+            ) { true }
+        }
+
+        assertEquals(10_000, selection.sourceChapterCount)
+        assertEquals(10_000, selection.sourceSegmentCount)
+        assertEquals(10_000, selection.chapters.size)
+        assertEquals(10_000, selection.segments.size)
+        assertEquals("c0", selection.chapters.first().id)
+        assertEquals("c9999", selection.chapters.last().id)
+    }
+
     private fun chapter(id: String, ordinal: Int) = GeneratorChapterEntity(
         id = id,
         projectId = "project",

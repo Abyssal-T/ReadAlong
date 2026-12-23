@@ -18,6 +18,25 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     fun observeProjects(): Flow<List<GeneratorProjectEntity>> = dao.observeProjects()
     fun observeChapters(projectId: String) = dao.observeChapters(projectId)
     suspend fun getChapters(projectId: String) = dao.chapters(projectId)
+
+    /** Large-book APIs: prefer bounded pages over materializing the complete project. */
+    suspend fun getChapterCount(projectId: String): Int = dao.chapterCount(projectId)
+    suspend fun getChapterPage(projectId: String, offset: Int, limit: Int = DEFAULT_PAGE_SIZE): List<GeneratorChapterEntity> {
+        require(offset >= 0 && limit in 1..MAX_PAGE_SIZE) { "Invalid chapter page window." }
+        return dao.chapterPage(projectId, offset, limit)
+    }
+    suspend fun getChapterSegmentCount(projectId: String, chapterId: String): Int =
+        dao.chapterSegmentCount(projectId, chapterId)
+    suspend fun getChapterSegmentPage(projectId: String, chapterId: String, offset: Int, limit: Int = DEFAULT_PAGE_SIZE): List<GeneratorSegmentEntity> {
+        require(offset >= 0 && limit in 1..MAX_PAGE_SIZE) { "Invalid segment page window." }
+        return dao.chapterSegmentPage(projectId, chapterId, offset, limit)
+    }
+    suspend fun getProjectSegmentCount(projectId: String): Int = dao.projectSegmentCount(projectId)
+
+    companion object {
+        const val DEFAULT_PAGE_SIZE = 200
+        const val MAX_PAGE_SIZE = 1_000
+    }
     suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
     suspend fun getProject(projectId: String) = dao.project(projectId)
     suspend fun getSegment(segmentId: String) = dao.segment(segmentId)

@@ -60,6 +60,13 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal")
     suspend fun chapters(projectId: String): List<GeneratorChapterEntity>
 
+    /** Bounded chapter window for large books. */
+    @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal LIMIT :limit OFFSET :offset")
+    suspend fun chapterPage(projectId: String, offset: Int, limit: Int): List<GeneratorChapterEntity>
+
+    @Query("SELECT COUNT(*) FROM generator_chapters WHERE projectId = :projectId")
+    suspend fun chapterCount(projectId: String): Int
+
     @Query("SELECT * FROM generator_chapters WHERE projectId = :projectId ORDER BY ordinal")
     suspend fun archiveChapters(projectId: String): List<GeneratorChapterEntity>
 
@@ -131,6 +138,16 @@ interface GeneratorDao {
 
     @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND chapterId = :chapterId ORDER BY ordinal")
     suspend fun segmentsForChapter(projectId: String, chapterId: String): List<GeneratorSegmentEntity>
+
+    /** Bounded segment window for one chapter, ordered for deterministic resume/export. */
+    @Query("SELECT * FROM generator_segments WHERE projectId = :projectId AND chapterId = :chapterId ORDER BY ordinal LIMIT :limit OFFSET :offset")
+    suspend fun chapterSegmentPage(projectId: String, chapterId: String, offset: Int, limit: Int): List<GeneratorSegmentEntity>
+
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId AND chapterId = :chapterId")
+    suspend fun chapterSegmentCount(projectId: String, chapterId: String): Int
+
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId")
+    suspend fun projectSegmentCount(projectId: String): Int
 
     @Query("SELECT COUNT(*) FROM generator_segments WHERE chapterId = :chapterId")
     suspend fun countSegmentsForChapter(chapterId: String): Int
