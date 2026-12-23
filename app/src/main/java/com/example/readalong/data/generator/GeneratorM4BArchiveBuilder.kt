@@ -30,7 +30,6 @@ data class GeneratorM4BArchive(
     val sourceChapterCount: Int,
     val sourceSegmentCount: Int,
     val exportScope: GeneratorM4BExportScope,
-    val segmentIds: List<String>,
 )
 
 /**
@@ -61,7 +60,6 @@ class GeneratorM4BArchiveBuilder(
         val timingJson = File(work, "word-timings.json")
         val manifestFile = File(work, "manifest.json")
         val selectedPerChapter = IntArray(sourceChapterCount)
-        val includedSegmentIds = mutableListOf<String>()
         var includedChapters = 0
         var includedSegments = 0
         var audioBytes = 0L
@@ -187,7 +185,6 @@ class GeneratorM4BArchiveBuilder(
                                     if (!firstSegment) segmentWriter.write(",")
                                     segmentWriter.write(segmentItem.toString())
                                     firstSegment = false
-                                    includedSegmentIds += segment.id
                                     for (wordIndex in 0 until words.length()) {
                                         val word = words.optJSONObject(wordIndex) ?: continue
                                         val localStart = word.optLong("start_ms", -1L)
@@ -336,7 +333,6 @@ class GeneratorM4BArchiveBuilder(
                 sourceChapterCount = sourceChapterCount,
                 sourceSegmentCount = sourceSegmentCount,
                 exportScope = scope,
-                segmentIds = includedSegmentIds,
             )
         } finally {
             work.deleteRecursively()
