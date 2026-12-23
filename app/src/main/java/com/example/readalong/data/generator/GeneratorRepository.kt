@@ -42,6 +42,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         return dao.chapterSegmentPage(projectId, chapterId, offset, limit)
     }
     suspend fun getProjectSegmentCount(projectId: String): Int = dao.projectSegmentCount(projectId)
+    suspend fun getProjectExportReadySegmentCount(projectId: String): Int = dao.projectExportReadySegmentCount(projectId)
+    suspend fun getProjectCompletedExportChapterCount(projectId: String): Int = dao.projectCompletedExportChapterCount(projectId)
+    suspend fun getProjectCurrentProgressReadyCount(projectId: String): Int = dao.projectCurrentProgressReadyCount(projectId)
+    suspend fun getProjectFullyExportReadyChapterCount(projectId: String): Int = dao.projectFullyExportReadyChapterCount(projectId)
     suspend fun getProjectSegmentPage(projectId: String, offset: Int, limit: Int = DEFAULT_PAGE_SIZE): List<GeneratorSegmentEntity> {
         require(offset >= 0 && limit in 1..MAX_PAGE_SIZE) { "Invalid project segment page window." }
         return dao.projectSegmentPage(projectId, offset, limit)

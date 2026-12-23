@@ -108,6 +108,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var chapterPageByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var chapterCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var projectSegmentCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var projectExportReadySegmentCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var projectCompletedExportChapterCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var projectCurrentProgressReadyCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var projectFullyExportReadyChapterCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
 
     suspend fun loadProjectChapterPage(projectId: String, requestedPage: Int, selectedIndex: Int = 0) {
         val chapterCount = app.generatorRepository.getChapterCount(projectId)
@@ -129,6 +133,18 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         chapterCountByProject = chapterCountByProject + (projectId to chapterCount)
         projectSegmentCountByProject = projectSegmentCountByProject + (
             projectId to app.generatorRepository.getProjectSegmentCount(projectId)
+        )
+        projectExportReadySegmentCountByProject = projectExportReadySegmentCountByProject + (
+            projectId to app.generatorRepository.getProjectExportReadySegmentCount(projectId)
+        )
+        projectCompletedExportChapterCountByProject = projectCompletedExportChapterCountByProject + (
+            projectId to app.generatorRepository.getProjectCompletedExportChapterCount(projectId)
+        )
+        projectCurrentProgressReadyCountByProject = projectCurrentProgressReadyCountByProject + (
+            projectId to app.generatorRepository.getProjectCurrentProgressReadyCount(projectId)
+        )
+        projectFullyExportReadyChapterCountByProject = projectFullyExportReadyChapterCountByProject + (
+            projectId to app.generatorRepository.getProjectFullyExportReadyChapterCount(projectId)
         )
         reviewChapterIndexByProject = reviewChapterIndexByProject + (
             projectId to selectedIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
@@ -1132,7 +1148,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             val allProjectSegments = segmentsByChapter.filterKeys { it in projectChapterIds }.values.flatten()
                             val everyChapterHasSegments = projectChapters.isNotEmpty() &&
                                 projectChapters.all { chapter -> allProjectSegments.any { it.chapterId == chapter.id } }
-                            val exportReady = (projectSegmentCountByProject[project.id] ?: 0) > 0
+                            val exportReady = (chapterCountByProject[project.id] ?: 0) > 0 &&
+                                projectFullyExportReadyChapterCountByProject[project.id] == chapterCountByProject[project.id] &&
+                                (projectSegmentCountByProject[project.id] ?: 0) > 0 &&
+                                projectExportReadySegmentCountByProject[project.id] == projectSegmentCountByProject[project.id]
                             Text(
                                 "${analyzedChapters.size} chapters analyzed · ${allPlannedSegments.size} segments planned · ${projectAudioSegments.size} audio segments saved",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1274,9 +1293,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 .mapValues { (_, items) -> items.sortedBy { it.ordinal } }
                             // Export readiness is verified against every chapter/segment by the
                             // archive builder; the UI only needs the project-wide segment count.
-                            val hasAnyExportableAudio = (projectSegmentCountByProject[project.id] ?: 0) > 0
-                            val completedChaptersAvailable = hasAnyExportableAudio
-                            val currentProgressAvailable = hasAnyExportableAudio
+                            val completedChaptersAvailable =
+                                (projectCompletedExportChapterCountByProject[project.id] ?: 0) > 0
+                            val currentProgressAvailable =
+                                (projectCurrentProgressReadyCountByProject[project.id] ?: 0) > 0
+                            val hasAnyExportableAudio = completedChaptersAvailable || currentProgressAvailable
                             OutlinedButton(
                                 enabled = hasAnyExportableAudio && tokenSaved && payloadKeySaved && !loading,
                                 onClick = { m4bExportScopePickerProjectId = project.id },

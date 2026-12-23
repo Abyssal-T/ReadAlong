@@ -154,6 +154,29 @@ interface GeneratorDao {
     @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId")
     suspend fun projectSegmentCount(projectId: String): Int
 
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId AND audioPath IS NOT NULL AND audioSha256 IS NOT NULL AND alignmentJson IS NOT NULL")
+    suspend fun projectExportReadySegmentCount(projectId: String): Int
+
+    @Query("""SELECT COUNT(*) FROM generator_chapters c
+        WHERE c.projectId = :projectId AND c.ordinal = 0
+        AND EXISTS (SELECT 1 FROM generator_segments s WHERE s.chapterId = c.id)
+        AND NOT EXISTS (SELECT 1 FROM generator_segments s WHERE s.chapterId = c.id
+            AND (s.audioPath IS NULL OR s.audioSha256 IS NULL OR s.alignmentJson IS NULL))""")
+    suspend fun projectCompletedExportChapterCount(projectId: String): Int
+
+    @Query("""SELECT COUNT(*) FROM generator_segments s
+        INNER JOIN generator_chapters c ON c.id = s.chapterId
+        WHERE c.projectId = :projectId AND c.ordinal = 0 AND s.ordinal = 0
+        AND s.audioPath IS NOT NULL AND s.audioSha256 IS NOT NULL AND s.alignmentJson IS NOT NULL""")
+    suspend fun projectCurrentProgressReadyCount(projectId: String): Int
+
+    @Query("""SELECT COUNT(*) FROM generator_chapters c
+        WHERE c.projectId = :projectId
+        AND EXISTS (SELECT 1 FROM generator_segments s WHERE s.chapterId = c.id)
+        AND NOT EXISTS (SELECT 1 FROM generator_segments s WHERE s.chapterId = c.id
+            AND (s.audioPath IS NULL OR s.audioSha256 IS NULL OR s.alignmentJson IS NULL))""")
+    suspend fun projectFullyExportReadyChapterCount(projectId: String): Int
+
     @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal LIMIT :limit OFFSET :offset")
     suspend fun projectSegmentPage(projectId: String, offset: Int, limit: Int): List<GeneratorSegmentEntity>
 
