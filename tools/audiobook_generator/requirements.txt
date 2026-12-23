@@ -1,1 +1,2 @@
 cryptography>=42,<47
+ijson>=3.2.3,<4

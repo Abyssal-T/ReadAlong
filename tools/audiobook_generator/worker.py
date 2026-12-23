@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import ijson
 import os
 from pathlib import Path, PurePosixPath
 import shutil
@@ -126,8 +127,14 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
                 if info.is_dir():
                     continue
                 if info.filename == "manifest.json":
-                    if info.file_size > 4 * 1024 * 1024:
+                    if info.file_size > 1024 * 1024:
                         raise JobContractError("M4B export manifest is too large")
+                elif info.filename == "segments.json":
+                    if info.file_size > 512 * 1024 * 1024:
+                        raise JobContractError("M4B segment index is too large")
+                elif info.filename == "word-timings.json":
+                    if info.file_size > 8 * 1024 * 1024 * 1024:
+                        raise JobContractError("M4B word-timing index is too large")
                 elif not info.filename.startswith("segments/") or info.file_size > 64 * 1024 * 1024:
                     raise JobContractError("M4B export ZIP contains an unexpected or oversized file")
                 target = _safe_archive_path(extract_root, info.filename)
@@ -139,10 +146,15 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         zip_path.unlink(missing_ok=True)
         manifest = json.loads((extract_root / "manifest.json").read_text(encoding="utf-8"))
         manifest_version = manifest.get("schema_version")
-        if manifest_version not in {1, 2} or manifest.get("project_id") != args.project_id:
+        if manifest_version not in {1, 2, 3} or manifest.get("project_id") != args.project_id:
             raise JobContractError("M4B export archive manifest identity does not match the job")
         metadata = manifest.get("metadata")
-        manifest_segments = manifest.get("segments")
+        if manifest_version >= 3:
+            if manifest.get("segments_entry") != "segments.json" or manifest.get("word_timings_entry") != "word-timings.json":
+                raise JobContractError("M4B export archive references unsupported manifest entries")
+            manifest_segments = json.loads((extract_root / "segments.json").read_text(encoding="utf-8"))
+        else:
+            manifest_segments = manifest.get("segments")
         if not isinstance(metadata, dict) or not isinstance(manifest_segments, list) or not manifest_segments:
             raise JobContractError("M4B export manifest is missing metadata or audio segments")
         if len(manifest_segments) != int(archive.get("segment_count", -1)):
@@ -216,39 +228,62 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         assembly["segment_count"] = len(segments)
         assembly["segment_manifest"] = segment_manifest
         if manifest_version >= 2:
-            word_timings = manifest.get("word_timings")
-            if not isinstance(word_timings, list):
-                output_path.unlink(missing_ok=True)
-                raise JobContractError("M4B word-timing manifest is missing")
-            checked_timings: list[dict[str, Any]] = []
             segment_by_id = {item["id"]: item for item in segment_manifest}
-            for timing in word_timings:
-                if not isinstance(timing, dict):
-                    raise JobContractError("M4B word-timing entry is invalid")
-                owner = segment_by_id.get(str(timing.get("segment_id", "")))
-                start_ms = int(timing.get("start_ms", -1))
-                end_ms = int(timing.get("end_ms", -1))
-                block_ordinal = int(timing.get("source_block_ordinal", -1))
-                char_start = int(timing.get("source_char_start", -1))
-                char_end = int(timing.get("source_char_end", -1))
-                if (owner is None or start_ms < owner["timeline_start_ms"] or
-                        end_ms <= start_ms or end_ms > owner["timeline_start_ms"] + owner["duration_ms"] or
-                        block_ordinal != owner["source_block_ordinal"] or char_start < owner["source_char_start"] or
-                        char_end <= char_start or char_end > owner["source_char_end"] or not str(timing.get("word", "")).strip()):
-                    output_path.unlink(missing_ok=True)
-                    raise JobContractError("M4B word-timing entry is outside its source segment")
-                checked_timings.append({
-                    "segment_id": owner["id"],
-                    "chapter_id": owner["chapter_id"],
-                    "source_block_ordinal": block_ordinal,
-                    "word": str(timing["word"]),
-                    "start_ms": start_ms,
-                    "end_ms": end_ms,
-                    "source_char_start": char_start,
-                    "source_char_end": char_end,
-                    "confidence": float(timing.get("confidence", 0.0)),
-                })
-            assembly["word_timing_manifest"] = checked_timings
+            timing_file = result_file.with_name("word-timing-manifest.json")
+            temporary_timing = timing_file.with_suffix(timing_file.suffix + ".partial")
+            timing_count = 0
+            try:
+                with temporary_timing.open("w", encoding="utf-8") as timing_output:
+                    timing_output.write("[")
+                    first_timing = True
+                    if manifest_version >= 3:
+                        timing_source = ijson.items((extract_root / "word-timings.json").open("rb"), "item")
+                    else:
+                        word_timings = manifest.get("word_timings")
+                        if not isinstance(word_timings, list):
+                            raise JobContractError("M4B word-timing manifest is missing")
+                        timing_source = iter(word_timings)
+                    for timing in timing_source:
+                        if not isinstance(timing, dict):
+                            raise JobContractError("M4B word-timing entry is invalid")
+                        owner = segment_by_id.get(str(timing.get("segment_id", "")))
+                        start_ms = int(timing.get("start_ms", -1))
+                        end_ms = int(timing.get("end_ms", -1))
+                        block_ordinal = int(timing.get("source_block_ordinal", -1))
+                        char_start = int(timing.get("source_char_start", -1))
+                        char_end = int(timing.get("source_char_end", -1))
+                        if (owner is None or start_ms < owner["timeline_start_ms"] or
+                                end_ms <= start_ms or end_ms > owner["timeline_start_ms"] + owner["duration_ms"] or
+                                block_ordinal != owner["source_block_ordinal"] or char_start < owner["source_char_start"] or
+                                char_end <= char_start or char_end > owner["source_char_end"] or not str(timing.get("word", "")).strip()):
+                            raise JobContractError("M4B word-timing entry is outside its source segment")
+                        checked = {
+                            "segment_id": owner["id"],
+                            "chapter_id": owner["chapter_id"],
+                            "source_block_ordinal": block_ordinal,
+                            "word": str(timing["word"]),
+                            "start_ms": start_ms,
+                            "end_ms": end_ms,
+                            "source_char_start": char_start,
+                            "source_char_end": char_end,
+                            "confidence": float(timing.get("confidence", 0.0)),
+                        }
+                        if not first_timing:
+                            timing_output.write(",")
+                        timing_output.write(json.dumps(checked, ensure_ascii=False, separators=(",", ":")))
+                        first_timing = False
+                        timing_count += 1
+                    timing_output.write("]")
+                if timing_count == 0:
+                    raise JobContractError("M4B word-timing manifest is empty")
+                os.replace(temporary_timing, timing_file)
+            except Exception:
+                temporary_timing.unlink(missing_ok=True)
+                output_path.unlink(missing_ok=True)
+                raise
+            assembly["word_timing_manifest_file"] = str(timing_file)
+            assembly["word_timing_manifest_bytes"] = timing_file.stat().st_size
+            assembly["word_timing_manifest_sha256"] = _sha256_file(timing_file)
             assembly["timeline_duration_ms"] = int(manifest.get("timeline_duration_ms", 0))
         result = {
             "status": "success",
