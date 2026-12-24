@@ -118,6 +118,7 @@ class GeneratorSourceAudioPipeline(
         val diarizedTurnCount = repository.getSourceSpeakerTurnCount(projectId)
         val detectedSpeakers = repository.getSourceSpeakerIds(projectId).size
 
+        try {
         onProgress("Transcribing source speech locally in resumable 30-second windows…")
         val transcriber = GeneratorSourceTranscriber(
             engine = transcriptionEngine,
@@ -164,5 +165,17 @@ class GeneratorSourceAudioPipeline(
             unresolvedSpeakers = (matches.unresolvedSpeakerIds - recovered.recoveredSpeakerIds.toSet()).size + recovered.skipped.size,
             failures = recovered.failures,
         )
+        } catch (cancelled: CancellationException) {
+            repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "paused")
+            throw cancelled
+        } catch (failure: Exception) {
+            repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "failed")
+            com.example.readalong.data.diagnostics.DebugLog.record(
+                app, "source-audio-pipeline-error",
+                "Source-audio transcription, character matching, or voice recovery failed; completed checkpoints were preserved.",
+                failure,
+            )
+            throw failure
+        }
     }
 }
