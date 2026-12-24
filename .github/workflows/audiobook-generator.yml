@@ -136,9 +136,9 @@ jobs:
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         env:
           READALONG_KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
-          READALONG_KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
-          READALONG_KEY_ALIAS: ${{ secrets.READALONG_KEY_ALIAS || secrets.KEY_ALIAS }}
-          READALONG_KEY_PASSWORD: ${{ secrets.READALONG_KEY_PASSWORD || secrets.KEY_PASSWORD }}
+          READALONG_KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD || 'android' }}
+          READALONG_KEY_ALIAS: ${{ secrets.READALONG_KEY_ALIAS || secrets.KEY_ALIAS || 'androiddebugkey' }}
+          READALONG_KEY_PASSWORD: ${{ secrets.READALONG_KEY_PASSWORD || secrets.KEY_PASSWORD || 'android' }}
         run: |
           if [ -n "${READALONG_KEYSTORE_BASE64:-}" ]; then
             test -n "$READALONG_KEYSTORE_PASSWORD"
