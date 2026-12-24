@@ -79,7 +79,7 @@ class GeneratorSourceTranscriber(
         internal fun nextWindow(cursorMs: Long, durationMs: Long): Pair<Long, Long>? {
             require(durationMs > 0L && cursorMs >= 0L)
             if (cursorMs >= durationMs) return null
-            return cursorMs to minOf(durationMs, cursorMs + WINDOW_MS)
+            return cursorMs to (cursorMs + minOf(WINDOW_MS, durationMs - cursorMs))
         }
     }
 }

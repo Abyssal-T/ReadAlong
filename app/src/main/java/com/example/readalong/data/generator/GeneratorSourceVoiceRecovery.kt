@@ -63,7 +63,7 @@ class GeneratorSourceVoiceRecovery(
         val recoveryState = root.optJSONObject("voice_recovery") ?: JSONObject()
         val completedSpeakerIds = linkedSetOf<String>().apply {
             val values = recoveryState.optJSONArray("completed_speaker_ids")
-            if (values != null) for (index in 0 until values.length()) values.optString(index).takeIf { it.isNotBlank() }?.let(::add)
+            if (values != null) for (index in 0 until values.length()) values.optString(index).takeIf { it.isNotBlank() }?.let { add(it) }
         }
         val completedCastProfiles = recoveryState.optJSONObject("completed_cast_profiles") ?: JSONObject()
         val skipped = mutableListOf<String>()
@@ -158,7 +158,7 @@ class GeneratorSourceVoiceRecovery(
                     val savedProfileId = savedCastMember.voiceProfileId
                         ?: error("Cloned voice was saved but was not assigned to its character.")
                     completedCastProfiles.put(castMemberId, savedProfileId)
-                    recoveryState.put("completed_speaker_ids", org.json.JSONArray().apply { completedSpeakerIds.forEach(::put) })
+                    recoveryState.put("completed_speaker_ids", org.json.JSONArray().apply { completedSpeakerIds.forEach { put(it) } })
                     recoveryState.put("completed_cast_profiles", completedCastProfiles)
                     root.put("voice_recovery", recoveryState)
                     onCheckpoint(root.toString())
