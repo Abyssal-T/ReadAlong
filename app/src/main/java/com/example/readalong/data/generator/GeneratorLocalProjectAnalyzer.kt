@@ -59,8 +59,33 @@ class GeneratorLocalProjectAnalyzer(
                             charOffset = charOffset,
                             maxChars = MAX_CHARS_PER_CHUNK,
                         )
-                        require(excerpt.text.isNotBlank()) {
-                            "Chapter ${chapter.title} has no readable text at its saved continuation point."
+                        if (excerpt.text.isBlank()) {
+                            require(
+                                excerpt.endReached || excerpt.nextBlockOffset > blockOffset ||
+                                    excerpt.nextCharOffset > charOffset,
+                            ) { "Chapter ${chapter.title} has no readable text and did not advance its EPUB cursor." }
+                            val emptyChunk = JSONObject()
+                                .put("chunk_index", chunkIndex)
+                                .put("block_offset", blockOffset)
+                                .put("char_offset", charOffset)
+                                .put("next_block_offset", excerpt.nextBlockOffset)
+                                .put("next_char_offset", excerpt.nextCharOffset)
+                                .put("end_reached", excerpt.endReached)
+                            val emptyAnalysis = JSONObject()
+                                .put("chapter_id", chapter.id)
+                                .put("chunk", emptyChunk)
+                                .put("entities", JSONArray())
+                                .put("dialogue", JSONArray())
+                                .put("unresolved_references", JSONArray())
+                            repository.saveChapterAnalysis(
+                                projectId, chapter.id,
+                                GeneratorLocalAnalysisPrompts.attachProvenance(emptyAnalysis, buildFingerprint).toString(),
+                            )
+                            chunks++
+                            chapter = repository.getChapter(chapter.id)
+                                ?: error("Chapter disappeared while skipping an empty EPUB section.")
+                            analysis = chapter.analysisJson?.let(::JSONObject)
+                            continue
                         }
                         knownCast = buildKnownCast(projectId)
                         val boundedCast = GeneratorLocalAnalysisPrompts.boundedKnownCast(knownCast, excerpt.text)
