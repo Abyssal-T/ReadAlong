@@ -88,6 +88,14 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var localVerificationBusy by remember { mutableStateOf(false) }
     var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
+    var diarizationModelsReady by remember { mutableStateOf(false) }
+    var diarizationRunningProjectId by remember { mutableStateOf<String?>(null) }
+    var diarizationAudioUriByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var diarizationTurnCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var diarizationSpeakerCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var diarizationProgressByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var pendingDiarizationProjectId by remember { mutableStateOf<String?>(null) }
+    val diarizationModelStore = remember(context) { com.example.readalong.data.generator.SpeakerDiarizationModelStore(context) }
     var speechGenerationRunning by remember { mutableStateOf(false) }
     var speechGenerationPaused by remember { mutableStateOf(false) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -242,6 +250,32 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             }
         }
     }
+    val diarizationAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val projectId = pendingDiarizationProjectId
+        pendingDiarizationProjectId = null
+        if (uri != null && projectId != null) scope.launch {
+            try {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val duration = withContext(Dispatchers.IO) {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    } finally { retriever.release() }
+                } ?: error("Could not read the audiobook duration.")
+                require(duration > 0) { "Selected audio has no playable duration." }
+                diarizationAudioUriByProject = diarizationAudioUriByProject + (projectId to uri.toString())
+                app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
+                val turns = app.generatorRepository.getSourceSpeakerTurns(projectId)
+                diarizationTurnCountByProject = diarizationTurnCountByProject + (projectId to turns.size)
+                diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (projectId to turns.map { it.speakerId }.distinct().size)
+                message = "Audiobook selected. Speaker detection will run locally on this phone."
+            } catch (failure: Exception) {
+                message = failure.message ?: "Could not select the audiobook."
+            }
+        }
+    }
+
     val cloneReferenceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val castMemberId = pendingCloneCastMemberId
         val projectId = pendingCloneProjectId
@@ -372,6 +406,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
+        diarizationModelsReady = withContext(Dispatchers.IO) { diarizationModelStore.status().installed }
         qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
         localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
@@ -407,6 +442,17 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         }
         exportsByProject = projects.associate { project ->
             project.id to runCatching { app.generatorRepository.getExports(project.id) }.getOrDefault(emptyList())
+        }
+        projects.forEach { project ->
+            runCatching {
+                val state = app.generatorRepository.getDiarizationState(project.id)
+                if (state != null) {
+                    diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to state.audioUri)
+                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
+                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
+                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
+                }
+            }
         }
     }
 
@@ -868,6 +914,89 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 val safeName = project.title.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').take(48).ifBlank { "ReadAlong_Project" }
                                 exportProjectLauncher.launch("$safeName.readalong.zip")
                             }) { Text("Export project ZIP") }
+                            OutlinedButton(enabled = !loading, onClick = {
+                                pendingArchiveProjectId = project.id
+                                val safeName = project.title.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').take(48).ifBlank { "ReadAlong_Project" }
+                                exportProjectLauncher.launch("$safeName.readalong.zip")
+                            }) { Text("Export project ZIP") }
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Local audiobook speaker detection", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "Choose the original audiobook. ReadAlong will detect speech turns and keep speaker identities consistent across the entire recording. Audio is processed in bounded 30-second windows on this phone.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    Text(
+                                        "Speaker models: ${if (diarizationModelsReady) "installed and verified" else "not installed"} · detected turns: ${diarizationTurnCountByProject[project.id] ?: 0} · voices: ${diarizationSpeakerCountByProject[project.id] ?: 0}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                    if (!diarizationModelsReady) {
+                                        OutlinedButton(enabled = !loading && diarizationRunningProjectId == null, onClick = {
+                                            loading = true
+                                            scope.launch {
+                                                try {
+                                                    diarizationModelStore.download { progress ->
+                                                        scope.launch {
+                                                            diarizationProgressByProject = diarizationProgressByProject + (project.id to "${progress.model}: ${progress.downloaded / (1024 * 1024)} MB")
+                                                        }
+                                                    }
+                                                    diarizationModelsReady = true
+                                                    message = "Offline speaker models installed and verified."
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Could not install speaker models."
+                                                } finally { loading = false }
+                                            }
+                                        }) { Text("Download local speaker models") }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(enabled = !loading && diarizationRunningProjectId == null, onClick = {
+                                            pendingDiarizationProjectId = project.id
+                                            diarizationAudioLauncher.launch(arrayOf("audio/*"))
+                                        }) { Text(if (diarizationAudioUriByProject[project.id] == null) "Choose audiobook" else "Change audiobook") }
+                                        Button(enabled = diarizationModelsReady && diarizationAudioUriByProject[project.id] != null &&
+                                            diarizationRunningProjectId == null && !loading, onClick = {
+                                            scope.launch {
+                                                val state = app.generatorRepository.getDiarizationState(project.id)
+                                                if (state == null) { message = "Choose the source audiobook first."; return@launch }
+                                                diarizationRunningProjectId = project.id
+                                                try {
+                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, state.checkpointJson, "running")
+                                                    val pending = mutableListOf<com.example.readalong.data.generator.DetectedSpeakerTurn>()
+                                                    val engine = com.example.readalong.data.generator.LocalSpeakerDiarizationEngine(
+                                                        context = context,
+                                                        models = diarizationModelStore,
+                                                        onCheckpoint = { checkpoint ->
+                                                            app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, checkpoint, "running")
+                                                        },
+                                                        onProgress = { progress ->
+                                                            diarizationProgressByProject = diarizationProgressByProject + (project.id to "${progress.processedMs / 1000}s / ${progress.totalMs / 1000}s")
+                                                        },
+                                                    )
+                                                    engine.diarize(Uri.parse(state.audioUri), state.durationMs, state.checkpointJson).collect { turn ->
+                                                        pending += turn
+                                                        if (pending.size >= 100) {
+                                                            app.generatorRepository.saveDiarizationTurns(project.id, pending.toList())
+                                                            pending.clear()
+                                                        }
+                                                    }
+                                                    if (pending.isNotEmpty()) app.generatorRepository.saveDiarizationTurns(project.id, pending)
+                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, state.checkpointJson, "completed")
+                                                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
+                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
+                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
+                                                    message = "Detected ${turns.map { it.speakerId }.distinct().size} voice identities across ${turns.size} speech turns."
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
+                                                } catch (failure: Exception) {
+                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, state.checkpointJson, "failed")
+                                                    message = failure.message ?: "Local speaker detection failed."
+                                                } finally { diarizationRunningProjectId = null }
+                                            }
+                                        }) { Text(if (diarizationRunningProjectId == project.id) "Detecting…" else "Detect speakers") }
+                                    }
+                                    diarizationProgressByProject[project.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                }
+                            }
                             castByProject[project.id].orEmpty().forEach { castMember ->
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(

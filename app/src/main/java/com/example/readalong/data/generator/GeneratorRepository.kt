@@ -57,6 +57,29 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     }
     suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
     suspend fun getProject(projectId: String) = dao.project(projectId)
+
+    suspend fun getDiarizationState(projectId: String) = dao.diarizationState(projectId)
+    suspend fun getSourceSpeakerTurns(projectId: String) = dao.sourceSpeakerTurns(projectId)
+
+    suspend fun saveDiarizationState(projectId: String, audioUri: String, durationMs: Long, checkpointJson: String?, status: String) {
+        require(projectId.isNotBlank() && audioUri.isNotBlank() && durationMs > 0)
+        require(status in setOf("ready", "running", "paused", "completed", "failed"))
+        dao.putDiarizationState(GeneratorDiarizationStateEntity(projectId, audioUri, durationMs, checkpointJson, status, System.currentTimeMillis()))
+    }
+
+    suspend fun saveDiarizationTurns(projectId: String, turns: List<DetectedSpeakerTurn>) {
+        if (turns.isEmpty()) return
+        val now = System.currentTimeMillis()
+        dao.putSourceSpeakerTurns(turns.map { turn ->
+            val stable = "${turn.speakerId}:${turn.startMs}:${turn.endMs}"
+            GeneratorSourceSpeakerTurnEntity(
+                id = UUID.nameUUIDFromBytes("$projectId|$stable".toByteArray()).toString(),
+                projectId = projectId, stableKey = stable, speakerId = turn.speakerId,
+                startMs = turn.startMs, endMs = turn.endMs, confidence = turn.confidence,
+                similarity = turn.similarity, updatedAt = now,
+            )
+        })
+    }
     suspend fun getSegment(segmentId: String) = dao.segment(segmentId)
     suspend fun getSegments(projectId: String) = dao.segments(projectId)
     suspend fun getChapterSegments(projectId: String, chapterId: String) = dao.segmentsForChapter(projectId, chapterId)

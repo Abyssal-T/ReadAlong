@@ -21,6 +21,14 @@ interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putJob(value: GeneratorJobEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun appendEvent(value: GeneratorEventEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putExport(value: GeneratorExportEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDiarizationState(value: GeneratorDiarizationStateEntity)
+    @Query("SELECT * FROM generator_diarization_state WHERE projectId = :projectId LIMIT 1")
+    suspend fun diarizationState(projectId: String): GeneratorDiarizationStateEntity?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSourceSpeakerTurns(values: List<GeneratorSourceSpeakerTurnEntity>)
+    @Query("SELECT * FROM generator_source_speaker_turns WHERE projectId = :projectId ORDER BY startMs, endMs")
+    suspend fun sourceSpeakerTurns(projectId: String): List<GeneratorSourceSpeakerTurnEntity>
+    @Query("DELETE FROM generator_source_speaker_turns WHERE projectId = :projectId")
+    suspend fun clearSourceSpeakerTurns(projectId: String)
 
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importProject(value: GeneratorProjectEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importChapters(values: List<GeneratorChapterEntity>)

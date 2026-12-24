@@ -19,8 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GeneratorEventEntity::class,
         GeneratorExportEntity::class,
         GeneratorSourceBlockEntity::class,
+        GeneratorDiarizationStateEntity::class,
+        GeneratorSourceSpeakerTurnEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class GeneratorDatabase : RoomDatabase() {
@@ -35,8 +37,18 @@ abstract class GeneratorDatabase : RoomDatabase() {
                 GeneratorDatabase::class.java,
                 "audiobook-generator.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build().also { instance = it }
+        }
+
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS generator_diarization_state (projectId TEXT NOT NULL, audioUri TEXT NOT NULL, durationMs INTEGER NOT NULL, checkpointJson TEXT, status TEXT NOT NULL DEFAULT 'ready', updatedAt INTEGER NOT NULL, PRIMARY KEY(projectId))")
+                database.execSQL("CREATE TABLE IF NOT EXISTS generator_source_speaker_turns (id TEXT NOT NULL, projectId TEXT NOT NULL, stableKey TEXT NOT NULL, speakerId TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, confidence REAL NOT NULL, similarity REAL NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_generator_source_speaker_turns_projectId ON generator_source_speaker_turns(projectId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_generator_source_speaker_turns_speakerId ON generator_source_speaker_turns(speakerId)")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_generator_source_speaker_turns_projectId_stableKey ON generator_source_speaker_turns(projectId, stableKey)")
+            }
         }
 
         internal val MIGRATION_5_6 = object : Migration(5, 6) {
