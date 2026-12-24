@@ -1687,8 +1687,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                                                     val dialogue = analysis?.optJSONArray("dialogue") ?: continue
                                                     for (dialogueIndex in 0 until dialogue.length()) {
-                                                        val speakerId = dialogue.optJSONObject(dialogueIndex)
-                                                            ?.optString("resolved_speaker_id").orEmpty()
+                                                        val dialogueEntry = dialogue.optJSONObject(dialogueIndex) ?: continue
+                                                        val speakerId = dialogueEntry.optString("resolved_speaker_id")
+                                                            .ifBlank { dialogueEntry.optString("matched_speaker_id") }
                                                         if (speakerId.isNotBlank()) usedCastIds += speakerId
                                                     }
                                                 }
