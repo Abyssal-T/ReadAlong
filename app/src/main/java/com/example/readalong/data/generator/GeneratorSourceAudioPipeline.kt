@@ -114,8 +114,8 @@ class GeneratorSourceAudioPipeline(
         }
 
         repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "completed")
-        val turns = repository.getSourceSpeakerTurns(projectId)
-        val detectedSpeakers = turns.map { it.speakerId }.distinct().size
+        val diarizedTurnCount = repository.getSourceSpeakerTurnCount(projectId)
+        val detectedSpeakers = repository.getSourceSpeakerIds(projectId).size
 
         onProgress("Transcribing source speech locally in resumable 30-second windows…")
         val transcriber = GeneratorSourceTranscriber(
@@ -156,7 +156,7 @@ class GeneratorSourceAudioPipeline(
         repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "completed")
         return GeneratorSourceAudioPipelineResult(
             detectedSpeakers = detectedSpeakers,
-            diarizedTurns = turns.size,
+            diarizedTurns = diarizedTurnCount,
             transcriptPassages = transcriptCount,
             matchedCharacters = matches.matches.size,
             recoveredVoices = recovered.cloned,

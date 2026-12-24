@@ -280,9 +280,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 } else if (previous == null) {
                     app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
                 }
-                val turns = app.generatorRepository.getSourceSpeakerTurns(projectId)
-                diarizationTurnCountByProject = diarizationTurnCountByProject + (projectId to turns.size)
-                diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (projectId to turns.map { it.speakerId }.distinct().size)
+                diarizationTurnCountByProject = diarizationTurnCountByProject + (projectId to app.generatorRepository.getSourceSpeakerTurnCount(projectId))
+                diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (projectId to app.generatorRepository.getSourceSpeakerIds(projectId).size)
                 message = "Audiobook selected. Speaker detection will run locally on this phone."
             } catch (failure: Exception) {
                 message = failure.message ?: "Could not select the audiobook."
@@ -464,10 +463,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     if (state.audioUri.isNotBlank()) {
                         diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to state.audioUri)
                     }
-                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
                     sourceTranscriptCountByProject = sourceTranscriptCountByProject + (project.id to app.generatorRepository.getSourceTranscriptCount(project.id))
-                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
-                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
+                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to app.generatorRepository.getSourceSpeakerTurnCount(project.id))
+                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to app.generatorRepository.getSourceSpeakerIds(project.id).size)
                 }
             }
         }
@@ -1000,10 +998,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     }
                                                     if (pending.isNotEmpty()) app.generatorRepository.saveDiarizationTurns(project.id, pending)
                                                     app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, latestCheckpoint, "completed")
-                                                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
-                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
-                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
-                                                    message = "Detected ${turns.map { it.speakerId }.distinct().size} voice identities across ${turns.size} speech turns."
+                                                    val turnCount = app.generatorRepository.getSourceSpeakerTurnCount(project.id)
+                                                    val speakerCount = app.generatorRepository.getSourceSpeakerIds(project.id).size
+                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turnCount)
+                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to speakerCount)
+                                                    message = "Detected $speakerCount voice identities across $turnCount speech turns."
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
                                                 } catch (failure: Exception) {
@@ -1035,9 +1034,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     val result = pipeline.prepare(
                                                         projectId = project.id,
                                                         onProgress = { progress ->
-                                                            scope.launch {
-                                                                diarizationProgressByProject = diarizationProgressByProject + (project.id to progress)
-                                                            }
+                                                            diarizationProgressByProject = diarizationProgressByProject + (project.id to progress)
                                                         },
                                                         onDiarizationDownload = { progress ->
                                                             scope.launch {
@@ -1054,9 +1051,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                             }
                                                         },
                                                     )
-                                                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
-                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
-                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
+                                                    val turnCount = app.generatorRepository.getSourceSpeakerTurnCount(project.id)
+                                                    val speakerCount = app.generatorRepository.getSourceSpeakerIds(project.id).size
+                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turnCount)
+                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to speakerCount)
                                                     sourceTranscriptCountByProject = sourceTranscriptCountByProject + (
                                                         project.id to app.generatorRepository.getSourceTranscriptCount(project.id)
                                                     )
