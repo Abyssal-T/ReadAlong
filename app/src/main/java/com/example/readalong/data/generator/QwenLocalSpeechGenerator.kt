@@ -20,7 +20,7 @@ import java.security.MessageDigest
 data class QwenDesignedVoiceRequest(
     val castMemberId: String,
     val designPrompt: String,
-    val sampleText: String = "Hello. This is a sample of my voice.",
+    val sampleText: String = "Hello. I am the voice of this audiobook character. I will speak clearly and consistently.",
 )
 
 data class QwenDesignedVoiceBatchResult(
