@@ -100,8 +100,14 @@ class GeneratorLocalProjectAnalyzer(
                 offset += page.size
             }
             val resolvedDialogueChunks = resolvePendingDialogue(projectId, total)
+            val narratorFallbacks = applyNarratorFallbacks(projectId, total)
+            if (narratorFallbacks > 0) {
+                onProgress("$narratorFallbacks uncertain dialogue lines will use the narrator voice to preserve the complete text.")
+            }
             onProgress("Local analysis complete · $completed chapters · $chunks chunks · $resolvedDialogueChunks uncertain dialogue chunks rechecked")
-            return GeneratorLocalProjectAnalysisResult(completed, chunks + resolvedDialogueChunks, total - completed)
+            return GeneratorLocalProjectAnalysisResult(
+                completed, chunks + resolvedDialogueChunks, total - completed, narratorFallbacks,
+            )
         } finally {
             engine.unload()
         }
@@ -169,6 +175,52 @@ class GeneratorLocalProjectAnalyzer(
             }
         }
         return rechecked
+    }
+
+    private suspend fun applyNarratorFallbacks(projectId: String, total: Int): Int {
+        val narrator = repository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" } ?: return 0
+        var offset = 0
+        var fallbackCount = 0
+        while (offset < total) {
+            val page = repository.getChapterPage(projectId, offset, CHAPTER_PAGE_SIZE)
+            require(page.isNotEmpty()) { "Indexed chapter page ended unexpectedly during narrator fallback." }
+            for (listedChapter in page) {
+                val chapter = repository.getChapter(listedChapter.id) ?: continue
+                val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
+                val chunks = analysis.optJSONArray("chunks") ?: continue
+                for (chunkIndex in 0 until chunks.length()) {
+                    val record = chunks.optJSONObject(chunkIndex) ?: continue
+                    val chunk = record.optJSONObject("chunk") ?: continue
+                    val dialogue = record.optJSONArray("dialogue") ?: continue
+                    var changed = false
+                    for (dialogueIndex in 0 until dialogue.length()) {
+                        val item = dialogue.optJSONObject(dialogueIndex) ?: continue
+                        if (item.optString("resolved_speaker_id").isNotBlank()) continue
+                        item.put("resolved_speaker_id", narrator.id)
+                            .put("matched_speaker_id", narrator.id)
+                            .put("speaker_resolution", "narrator_fallback")
+                            .put("resolution_note", "Speaker identity remained uncertain after local re-analysis; narrated for continuity.")
+                            .put("confidence", 0.0)
+                        changed = true
+                        fallbackCount++
+                    }
+                    if (changed) {
+                        val incoming = JSONObject()
+                            .put("chapter_id", chapter.id)
+                            .put("chunk", chunk)
+                            .put("entities", record.optJSONArray("entities") ?: JSONArray())
+                            .put("dialogue", dialogue)
+                            .put("unresolved_references", record.optJSONArray("unresolved_references") ?: JSONArray())
+                        repository.saveChapterAnalysis(
+                            projectId, chapter.id,
+                            GeneratorLocalAnalysisPrompts.attachProvenance(incoming, buildFingerprint).toString(),
+                        )
+                    }
+                }
+            }
+            offset += page.size
+        }
+        return fallbackCount
     }
 
     private suspend fun buildKnownCast(projectId: String): JSONArray = JSONArray().apply {

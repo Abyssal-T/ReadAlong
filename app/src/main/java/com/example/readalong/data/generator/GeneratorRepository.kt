@@ -216,8 +216,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             val matchedMember = matchedId.takeIf { it.isNotBlank() }?.let { dao.castMember(it) }
             val confidence = dialogue.optDouble("confidence", 0.0)
             val manuallyReviewed = dialogue.optBoolean("manual_reviewed")
+            val narratorFallback = dialogue.optString("speaker_resolution") == "narrator_fallback" &&
+                matchedMember?.castRole == "narrator"
             if (matchedMember != null && matchedMember.projectId == projectId &&
-                (confidence >= 0.75 || manuallyReviewed)
+                (confidence >= 0.75 || manuallyReviewed || narratorFallback)
             ) {
                 dialogue.put("resolved_speaker_id", matchedMember.id)
                 continue

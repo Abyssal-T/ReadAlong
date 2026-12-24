@@ -81,9 +81,13 @@ class GeneratorChapterSegmentPlanner(
                 if (quote.isBlank()) null else {
                     val confidence = item.optDouble("confidence", 0.0)
                     val manuallyReviewed = item.optBoolean("manual_reviewed")
+                    val narratorFallback = item.optString("speaker_resolution") == "narrator_fallback" &&
+                        castById[speakerId]?.castRole == "narrator"
                     val acceptedSpeakerId = speakerId.takeIf {
-                        it in castById && castById[it]?.castRole != "narrator" &&
-                            (confidence >= 0.75 || manuallyReviewed)
+                        it in castById && (
+                            (castById[it]?.castRole != "narrator" && (confidence >= 0.75 || manuallyReviewed)) ||
+                                narratorFallback
+                            )
                     }
                     // A missing or weak attribution is rejected by the guard below, never narrated.
                     DialogueQuote(quote, acceptedSpeakerId)
