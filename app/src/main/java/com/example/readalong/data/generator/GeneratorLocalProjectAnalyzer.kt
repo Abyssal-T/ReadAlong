@@ -35,7 +35,7 @@ class GeneratorLocalProjectAnalyzer(
         }
         val total = repository.getChapterCount(projectId)
         require(total > 0) { "This project has no indexed EPUB chapters." }
-        var knownCast = buildKnownCast(projectId)
+        var knownCast = JSONArray()
         var offset = 0
         var completed = 0
         var chunks = 0
@@ -48,6 +48,7 @@ class GeneratorLocalProjectAnalyzer(
                 for (listedChapter in page) {
                     var chapter = listedChapter
                     var analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    knownCast = buildKnownCast(projectId)
                     while (analysis?.optBoolean("complete") != true) {
                         val blockOffset = analysis?.optInt("next_block_offset") ?: 0
                         val charOffset = analysis?.optInt("next_char_offset") ?: 0
@@ -87,7 +88,6 @@ class GeneratorLocalProjectAnalyzer(
                             analysis = chapter.analysisJson?.let(::JSONObject)
                             continue
                         }
-                        knownCast = buildKnownCast(projectId)
                         val boundedCast = GeneratorLocalAnalysisPrompts.boundedKnownCast(knownCast, excerpt.text)
                         val knownIds = (0 until boundedCast.length()).mapNotNull { index ->
                             boundedCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
@@ -160,6 +160,7 @@ class GeneratorLocalProjectAnalyzer(
                 val chapter = listedChapter
                 val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
                 val chunks = analysis.optJSONArray("chunks") ?: continue
+                val knownCast = buildKnownCast(projectId)
                 for (chunkIndex in 0 until chunks.length()) {
                     val record = chunks.optJSONObject(chunkIndex) ?: continue
                     val chunk = record.optJSONObject("chunk") ?: continue
@@ -176,7 +177,6 @@ class GeneratorLocalProjectAnalyzer(
                         maxChars = MAX_CHARS_PER_CHUNK,
                     )
                     if (excerpt.text.isBlank()) continue
-                    val knownCast = buildKnownCast(projectId)
                     val boundedCast = GeneratorLocalAnalysisPrompts.boundedKnownCast(knownCast, excerpt.text)
                     val knownIds = (0 until boundedCast.length()).mapNotNull { index ->
                         boundedCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
