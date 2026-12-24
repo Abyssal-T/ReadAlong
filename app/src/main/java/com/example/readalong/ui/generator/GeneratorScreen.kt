@@ -1722,8 +1722,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             }
                                             speechGenerationPaused = false
                                             speechGenerationRunning = true
-                                            val generated = app.generatorQwenSpeechGenerator.generateProjectSegments(project.id) { done, total, segmentId ->
-                                                scope.launch { qwenProgress = "Generated speech $done of $total · ${segmentId.take(14)}" }
+                                            val generated = try {
+                                                app.generatorQwenSpeechGenerator.generateProjectSegments(project.id) { done, total, segmentId ->
+                                                    scope.launch { qwenProgress = "Generated speech $done of $total · ${segmentId.take(14)}" }
+                                                }
+                                            } finally {
+                                                speechGenerationRunning = false
                                             }
                                             val totalSegments = app.generatorRepository.getProjectSegmentCount(project.id)
                                             var aligned = 0
