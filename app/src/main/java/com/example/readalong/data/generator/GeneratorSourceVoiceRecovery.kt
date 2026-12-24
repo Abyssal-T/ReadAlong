@@ -44,8 +44,9 @@ class GeneratorSourceVoiceRecovery(
         val narrator = castMembers.firstOrNull { it.castRole == "narrator" }
         val mappedNames = mappings.names()
         val mappedIds = (0 until (mappedNames?.length() ?: 0)).mapNotNull { mappedNames?.optString(it) }.toSet()
-            val likelyNarrator = repository.getSourceSpeakerDurations(projectId)
-                .firstOrNull { it.speakerId !in mappedIds }
+            val likelyNarrator = selectLikelyNarrator(
+                repository.getSourceSpeakerDurations(projectId), mappedIds,
+            )
             if (likelyNarrator != null) {
                 val narratorMember = narrator ?: repository.ensureProvisionalCastMember(
                     projectId, "Narrator", "Automatically identified as the dominant unmatched voice in the source audiobook.",
@@ -84,7 +85,7 @@ class GeneratorSourceVoiceRecovery(
             val profileId = completedCastProfiles.optString(castId)
             val member = repository.getCastMember(castId)
             val profile = profileId.takeIf { it.isNotBlank() }?.let { repository.getVoiceProfile(it) }
-            if (member?.projectId == projectId && member.voiceProfileId == profileId && profile?.status == "ready") {
+            if (member != null && member.projectId == projectId && member.voiceProfileId == profileId && profile?.status == "ready") {
                 processedCastIds += castId
             }
         }
@@ -109,7 +110,7 @@ class GeneratorSourceVoiceRecovery(
             if (castMemberId in processedCastIds) {
                 recoveredSpeakerIds += detectedSpeakerId
                 completedSpeakerIds += detectedSpeakerId
-                recoveryState.put("completed_speaker_ids", org.json.JSONArray().apply { completedSpeakerIds.forEach(::put) })
+                recoveryState.put("completed_speaker_ids", org.json.JSONArray().apply { completedSpeakerIds.forEach { put(it) } })
                 root.put("voice_recovery", recoveryState)
                 onCheckpoint(root.toString())
                 continue
@@ -212,6 +213,23 @@ class GeneratorSourceVoiceRecovery(
     }
 
     companion object {
+        /** Only infer narration from a clearly dominant unmatched speaker; ambiguous voices stay unassigned. */
+        internal fun selectLikelyNarrator(
+            durations: List<GeneratorSpeakerDurationRow>,
+            mappedSpeakerIds: Set<String>,
+        ): GeneratorSpeakerDurationRow? {
+            val ordered = durations.filter { it.durationMs > 0L && it.speakerId !in mappedSpeakerIds }
+                .sortedByDescending { it.durationMs }
+            val candidate = ordered.firstOrNull() ?: return null
+            val total = durations.sumOf { it.durationMs.coerceAtLeast(0L) }
+            if (total <= 0L) return null
+            val share = candidate.durationMs.toDouble() / total.toDouble()
+            val runnerUp = ordered.getOrNull(1)?.durationMs ?: 0L
+            val margin = if (runnerUp <= 0L) Double.POSITIVE_INFINITY
+                else candidate.durationMs.toDouble() / runnerUp.toDouble()
+            return candidate.takeIf { share >= 0.30 && margin >= 1.20 }
+        }
+
         private const val SAMPLE_RATE = 16_000
         private const val PADDING_MS = 100L
         private const val MIN_CLIP_MS = 3_000L

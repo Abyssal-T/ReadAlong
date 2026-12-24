@@ -29,22 +29,24 @@ class GeneratorSourceTranscriber(
         require(projectId.isNotBlank() && audioUri.isNotBlank() && durationMs > 0L)
         return engine.withPersistentSession { sessionEngine ->
             val state = checkpoint?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-            var cursor = state.optLong("transcription_cursor_ms", 0L).coerceIn(0L, durationMs)
+            var cursor = checkpointCursor(state.toString(), durationMs)
             var saved = 0
-            while (cursor < durationMs) {
+            while (true) {
                 currentCoroutineContext().ensureActive()
-                val end = minOf(durationMs, cursor + WINDOW_MS)
-                val turns = repository.getSourceSpeakerTurnsForRange(projectId, cursor, end)
+                val window = nextWindow(cursor, durationMs) ?: break
+                val start = window.first
+                val end = window.second
+                val turns = repository.getSourceSpeakerTurnsForRange(projectId, start, end)
                 val batch = ArrayList<com.example.readalong.domain.model.TranscriptSegment>(64)
                 sessionEngine.transcribe(
                     TranscriptionInput(
                         bookId = projectId,
                         chapterId = SOURCE_AUDIO_CHAPTER,
                         audioUri = audioUri,
-                        startMs = cursor,
+                        startMs = start,
                         endMs = end,
                         isDemo = false,
-                        fileStartMs = cursor,
+                        fileStartMs = start,
                     )
                 ).collect { segment ->
                     if (segment.text.isNotBlank() && segment.endMs > segment.startMs) batch += segment
@@ -65,5 +67,19 @@ class GeneratorSourceTranscriber(
     companion object {
         const val WINDOW_MS = 30_000L
         const val SOURCE_AUDIO_CHAPTER = "source-audio"
+
+        /** Parse and clamp the durable cursor so corrupt or stale checkpoints cannot skip audio. */
+        internal fun checkpointCursor(checkpoint: String?, durationMs: Long): Long {
+            require(durationMs > 0L)
+            val state = checkpoint?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+            return state.optLong("transcription_cursor_ms", 0L).coerceIn(0L, durationMs)
+        }
+
+        /** Returns one bounded half-open audio interval, or null when the source is complete. */
+        internal fun nextWindow(cursorMs: Long, durationMs: Long): Pair<Long, Long>? {
+            require(durationMs > 0L && cursorMs >= 0L)
+            if (cursorMs >= durationMs) return null
+            return cursorMs to minOf(durationMs, cursorMs + WINDOW_MS)
+        }
     }
 }
