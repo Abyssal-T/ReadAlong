@@ -131,15 +131,14 @@ jobs:
         if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare persistent APK signing identity (manual release build only)
-        # Normal validation uses Gradle's ephemeral debug key so a misconfigured release secret
-        # cannot block compilation and tests. The persistent identity is used only on explicit dispatch.
-        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk'
+      - name: Prepare persistent APK signing identity
+        # Trusted master builds use the same key as manual builds. Fork PRs never receive secrets.
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         env:
-          READALONG_KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 }}
-          READALONG_KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD }}
-          READALONG_KEY_ALIAS: ${{ secrets.READALONG_KEY_ALIAS }}
-          READALONG_KEY_PASSWORD: ${{ secrets.READALONG_KEY_PASSWORD }}
+          READALONG_KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          READALONG_KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          READALONG_KEY_ALIAS: ${{ secrets.READALONG_KEY_ALIAS || secrets.KEY_ALIAS }}
+          READALONG_KEY_PASSWORD: ${{ secrets.READALONG_KEY_PASSWORD || secrets.KEY_PASSWORD }}
         run: |
           if [ -n "${READALONG_KEYSTORE_BASE64:-}" ]; then
             test -n "$READALONG_KEYSTORE_PASSWORD"
@@ -186,6 +185,17 @@ jobs:
           done
           cp app/build/outputs/apk/github/debug/app-github-debug.apk "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
           cp app/build/outputs/apk/androidTest/github/debug/app-github-debug-androidTest.apk "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
+
+      - name: Verify APK signatures
+        run: |
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$build_tools/apksigner" verify --verbose "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
+          "$build_tools/apksigner" verify --verbose "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
+          if [ "${READALONG_SIGNING_CONFIGURED:-false}" = "true" ]; then
+            app_cert="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk" | grep 'Signer #1 certificate SHA-256 digest')"
+            test_cert="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk" | grep 'Signer #1 certificate SHA-256 digest')"
+            test "$app_cert" = "$test_cert"
+          fi
 
       - name: Upload ARM64 APKs
         if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
