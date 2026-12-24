@@ -1,11 +1,14 @@
 package com.example.readalong.data.generator
 
 import android.net.Uri
+import com.example.readalong.data.transcription.WhistleTranscriptionEngine
 import com.example.readalong.domain.alignment.EpubAligner
 import com.example.readalong.domain.epub.EpubBlock
 import com.example.readalong.domain.transcription.TranscriptionEngine
 import com.example.readalong.domain.transcription.TranscriptionInput
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.toList
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,6 +17,13 @@ data class GeneratorSegmentAlignmentSummary(
     val totalWords: Int,
     val coverage: Float,
     val durationMs: Long,
+)
+
+data class GeneratorSegmentAlignmentBatchResult(
+    val aligned: Int,
+    val alreadyAligned: Int,
+    val failed: Int,
+    val checked: Int,
 )
 
 /**
@@ -30,6 +40,125 @@ class GeneratorSegmentAligner(
         segmentId: String,
         durationMs: Long,
         minimumCoverage: Float = 0.70f,
+    ): GeneratorSegmentAlignmentSummary = withRecognizer { recognizer ->
+        alignAndSaveUsing(recognizer, segmentId, durationMs, minimumCoverage)
+    }
+
+    suspend fun alignSegments(
+        segmentIds: List<String>,
+        durationMs: (File) -> Long,
+        onProgress: (checked: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
+    ): GeneratorSegmentAlignmentBatchResult {
+        require(segmentIds.distinct().size == segmentIds.size) { "Alignment batch contains duplicate segment IDs." }
+        var aligned = 0
+        var alreadyAligned = 0
+        var failed = 0
+        var checked = 0
+        withRecognizer { recognizer ->
+            for (segmentId in segmentIds) {
+                when (alignOne(recognizer, segmentId, durationMs)) {
+                    ALIGNMENT_SAVED -> aligned++
+                    ALIGNMENT_ALREADY_VALID -> alreadyAligned++
+                    else -> failed++
+                }
+                checked++
+                onProgress(checked, segmentIds.size, segmentId)
+            }
+        }
+        return GeneratorSegmentAlignmentBatchResult(aligned, alreadyAligned, failed, checked)
+    }
+
+    suspend fun alignProject(
+        projectId: String,
+        durationMs: (File) -> Long,
+        onProgress: (checked: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
+    ): GeneratorSegmentAlignmentBatchResult = alignPaged(
+        total = repository.getProjectSegmentCount(projectId),
+        page = { offset -> repository.getProjectSegmentPage(projectId, offset) },
+        durationMs = durationMs,
+        onProgress = onProgress,
+    )
+
+    suspend fun alignChapter(
+        projectId: String,
+        chapterId: String,
+        durationMs: (File) -> Long,
+        onProgress: (checked: Int, total: Int, segmentId: String) -> Unit = { _, _, _ -> },
+    ): GeneratorSegmentAlignmentBatchResult = alignPaged(
+        total = repository.getChapterSegmentCount(projectId, chapterId),
+        page = { offset -> repository.getChapterSegmentPage(projectId, chapterId, offset) },
+        durationMs = durationMs,
+        onProgress = onProgress,
+    )
+
+    private suspend fun alignPaged(
+        total: Int,
+        page: suspend (Int) -> List<GeneratorSegmentEntity>,
+        durationMs: (File) -> Long,
+        onProgress: (Int, Int, String) -> Unit,
+    ): GeneratorSegmentAlignmentBatchResult {
+        require(total > 0) { "There are no speech segments to align." }
+        var aligned = 0
+        var alreadyAligned = 0
+        var failed = 0
+        var checked = 0
+        withRecognizer { recognizer ->
+            var offset = 0
+            while (offset < total) {
+                val items = page(offset)
+                require(items.isNotEmpty()) { "Segment paging ended unexpectedly during word alignment." }
+                for (segment in items) {
+                    when (alignOne(recognizer, segment.id, durationMs)) {
+                        ALIGNMENT_SAVED -> aligned++
+                        ALIGNMENT_ALREADY_VALID -> alreadyAligned++
+                        else -> failed++
+                    }
+                    checked++
+                    onProgress(checked, total, segment.id)
+                }
+                offset += items.size
+            }
+        }
+        return GeneratorSegmentAlignmentBatchResult(aligned, alreadyAligned, failed, checked)
+    }
+
+    private suspend fun alignOne(
+        recognizer: TranscriptionEngine,
+        segmentId: String,
+        durationMs: (File) -> Long,
+    ): Int {
+        return try {
+            val segment = repository.getSegment(segmentId) ?: error("Unknown generator segment.")
+            val audioPath = segment.audioPath
+            val audioSha = segment.audioSha256
+            require(!audioPath.isNullOrBlank() && !audioSha.isNullOrBlank() && audioStore.verifySegment(segmentId)) {
+                "Segment $segmentId has no checksum-verified generated audio."
+            }
+            val existing = segment.alignmentJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (existing?.optString("audio_sha256").equals(audioSha, ignoreCase = true) &&
+                existing?.optLong("duration_ms", 0L)?.let { it > 0L } == true &&
+                existing.optJSONArray("words")?.length()?.let { it > 0 } == true
+            ) return ALIGNMENT_ALREADY_VALID
+            val audioFile = audioStore.resolve(audioPath)
+            alignAndSaveUsing(recognizer, segmentId, durationMs(audioFile))
+            ALIGNMENT_SAVED
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            ALIGNMENT_FAILED
+        }
+    }
+
+    private suspend fun <T> withRecognizer(block: suspend (TranscriptionEngine) -> T): T {
+        val whistle = engine as? WhistleTranscriptionEngine ?: return block(engine)
+        return whistle.withPersistentSession { session -> block(session) }
+    }
+
+    private suspend fun alignAndSaveUsing(
+        recognizer: TranscriptionEngine,
+        segmentId: String,
+        durationMs: Long,
+        minimumCoverage: Float,
     ): GeneratorSegmentAlignmentSummary {
         require(durationMs in 1..(24L * 60 * 60 * 1000)) { "Invalid generated audio duration." }
         require(minimumCoverage in 0f..1f)
@@ -57,7 +186,7 @@ class GeneratorSegmentAligner(
                 isDemo = false,
                 fileStartMs = offsetMs,
             )
-            transcript += engine.transcribe(input).toList()
+            transcript += recognizer.transcribe(input).toList()
             offsetMs = endMs
         }
         if (transcript.isEmpty()) error("Speech recognition returned no usable word timings.")
@@ -104,6 +233,9 @@ class GeneratorSegmentAligner(
     }
 
     companion object {
+        private const val ALIGNMENT_FAILED = 0
+        private const val ALIGNMENT_SAVED = 1
+        private const val ALIGNMENT_ALREADY_VALID = 2
         private const val MAX_TRANSCRIPTION_WINDOW_MS = 30_000L
         private val WORD_PATTERN = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
     }

@@ -1761,29 +1761,14 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             } finally {
                                                 speechGenerationRunning = false
                                             }
-                                            val totalSegments = app.generatorRepository.getProjectSegmentCount(project.id)
-                                            var aligned = 0
-                                            var offset = 0
-                                            while (offset < totalSegments) {
-                                                val page = app.generatorRepository.getProjectSegmentPage(
-                                                    project.id, offset, com.example.readalong.data.generator.GeneratorRepository.DEFAULT_PAGE_SIZE,
-                                                )
-                                                require(page.isNotEmpty()) { "Project segment paging ended unexpectedly during word alignment." }
-                                                for (segment in page) {
-                                                    val audioPath = segment.audioPath ?: error("Generated segment ${segment.id} has no audio.")
-                                                    val alignment = segment.alignmentJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-                                                    val alreadyAligned = alignment?.let {
-                                                        it.optString("audio_sha256") == segment.audioSha256 &&
-                                                            it.optLong("duration_ms", 0L) > 0L
-                                                    } == true
-                                                    if (!alreadyAligned) {
-                                                        val audioFile = app.generatorAudioStore.resolve(audioPath)
-                                                        app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audioFile))
-                                                    }
-                                                    aligned++
-                                                    qwenProgress = "Aligned word timings $aligned of $totalSegments"
-                                                }
-                                                offset += page.size
+                                            val alignment = app.generatorSegmentAligner.alignProject(
+                                                project.id, ::wavDurationMs,
+                                            ) { checked, total, segmentId ->
+                                                qwenProgress = "Aligned word timings $checked of $total · ${segmentId.take(14)}"
+                                            }
+                                            val aligned = alignment.aligned + alignment.alreadyAligned
+                                            check(alignment.failed == 0) {
+                                                "${alignment.failed} generated segments could not be aligned. Their audio is preserved; retry alignment before export."
                                             }
                                             loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                             app.generatorM4BExportCoordinator.submitExport(
@@ -1899,29 +1884,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         var failed = 0
                                         var processed = 0
                                         try {
-                                            val totalSegments = app.generatorRepository.getProjectSegmentCount(project.id)
-                                            var offset = 0
-                                            while (offset < totalSegments) {
-                                                val page = app.generatorRepository.getProjectSegmentPage(project.id, offset)
-                                                require(page.isNotEmpty()) { "Project segment paging ended unexpectedly during alignment." }
-                                                page.forEach { segment ->
-                                                    if (segment.audioPath != null && segment.audioSha256 != null && segment.alignmentJson == null) {
-                                                        try {
-                                                            val audio = app.generatorAudioStore.resolve(segment.audioPath)
-                                                            app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audio))
-                                                            aligned++
-                                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                                            throw cancelled
-                                                        } catch (failure: Exception) {
-                                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                                            failed++
-                                                        }
-                                                    }
-                                                    processed++
-                                                    qwenProgress = "Aligned $aligned · checked $processed of $totalSegments segments"
-                                                }
-                                                offset += page.size
+                                            val alignment = app.generatorSegmentAligner.alignProject(
+                                                project.id, ::wavDurationMs,
+                                            ) { checked, total, segmentId ->
+                                                qwenProgress = "Aligned $checked of $total segments · ${segmentId.take(14)}"
                                             }
+                                            aligned = alignment.aligned + alignment.alreadyAligned
+                                            failed = alignment.failed
                                             loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                             message = "Saved word-level timing for $aligned segments. ${if (failed > 0) "$failed segments need retry." else ""}"
                                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -2264,18 +2233,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             var aligned = 0
                                             var failed = 0
                                             try {
-                                                unalignedSegments.forEachIndexed { index, segment ->
-                                                    try {
-                                                        val audio = app.generatorAudioStore.resolve(segment.audioPath!!)
-                                                        val durationMs = wavDurationMs(audio)
-                                                        app.generatorSegmentAligner.alignAndSave(segment.id, durationMs)
-                                                        aligned++
-                                                    } catch (failure: Exception) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                                        failed++
-                                                    }
-                                                    qwenProgress = "Aligned $aligned of ${index + 1} · ${unalignedSegments.size} pending"
+                                                val alignment = app.generatorSegmentAligner.alignSegments(
+                                                    unalignedSegments.map { it.id }, ::wavDurationMs,
+                                                ) { checked, total, segmentId ->
+                                                    qwenProgress = "Aligned $checked of $total · ${segmentId.take(14)}"
                                                 }
+                                                aligned = alignment.aligned + alignment.alreadyAligned
+                                                failed = alignment.failed
                                                 segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegmentPage(
                                                         project.id, chapter.id, 0,
                                                         com.example.readalong.data.generator.GeneratorRepository.DEFAULT_PAGE_SIZE,
