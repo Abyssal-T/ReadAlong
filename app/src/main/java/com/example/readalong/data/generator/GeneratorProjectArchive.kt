@@ -63,6 +63,7 @@ class GeneratorProjectArchive(
             val exports = dao.exports(projectId)
             val diarizationState = dao.diarizationState(projectId)
             val sourceSpeakerTurns = dao.sourceSpeakerTurns(projectId)
+            val sourceTranscripts = dao.sourceTranscripts(projectId)
 
             val assets = linkedMapOf<String, File>()
             val source = File(project.sourceEpubPath).canonicalFile
@@ -152,6 +153,7 @@ class GeneratorProjectArchive(
                     encodeEntity(it.copy(audioUri = "", status = "needs_audio"))
                 } ?: JSONObject.NULL)
                 .put("source_speaker_turns", encodeEntities(sourceSpeakerTurns))
+                .put("source_transcripts", encodeEntities(sourceTranscripts))
                 .put("assets", assetManifest)
             sanitizeJson(document)
 
@@ -317,6 +319,10 @@ class GeneratorProjectArchive(
                 document.optJSONArray("source_speaker_turns"),
                 GeneratorSourceSpeakerTurnEntity::class.java,
             )
+            val sourceTranscripts = decodeEntities(
+                document.optJSONArray("source_transcripts"),
+                GeneratorSourceTranscriptEntity::class.java,
+            )
 
             fun validateProjectIds(values: List<String>) {
                 require(values.all { it == project.id }) { "Archive contains records belonging to another project." }
@@ -330,6 +336,14 @@ class GeneratorProjectArchive(
             validateProjectIds(exports.map { it.projectId })
             diarizationState?.let { require(it.projectId == project.id) { "Diarization checkpoint belongs to another project." } }
             validateProjectIds(sourceSpeakerTurns.map { it.projectId })
+            validateProjectIds(sourceTranscripts.map { it.projectId })
+            require(sourceTranscripts.map { it.id }.distinct().size == sourceTranscripts.size &&
+                sourceTranscripts.all { it.startMs >= 0L && it.endMs > it.startMs && it.text.isNotBlank() &&
+                    it.text.length <= 20_000 && it.wordsJson.length <= 1_000_000 &&
+                    (it.confidence == null || it.confidence.isFinite() && it.confidence in 0.0..1.0) &&
+                    (diarizationState == null || it.endMs <= diarizationState.durationMs) }) {
+                "Archive contains invalid or duplicate source transcript passages."
+            }
             require(diarizationState != null || sourceSpeakerTurns.isEmpty()) {
                 "Archive contains diarization turns without their processing checkpoint."
             }
@@ -468,6 +482,7 @@ class GeneratorProjectArchive(
                 if (importedExports.isNotEmpty()) dao.importExports(importedExports)
                 diarizationState?.let { dao.importDiarizationState(it) }
                 if (sourceSpeakerTurns.isNotEmpty()) dao.importSourceSpeakerTurns(sourceSpeakerTurns)
+                if (sourceTranscripts.isNotEmpty()) dao.importSourceTranscripts(sourceTranscripts)
             }
             GeneratorArchiveResult(project.id, project.title, verifiedAssets.size, archive.length()).also {
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-import-complete", "Project archive imported; projectId=${project.id}; assets=${verifiedAssets.size}; bytes=${archive.length()}")
@@ -554,6 +569,7 @@ class GeneratorProjectArchive(
             GeneratorExportEntity::class.java -> listOf("id", "projectId", "filePath", "sha256", "bytes", "durationMs", "chapterCount", "createdAt", "exportScope", "segmentIdsJson")
             GeneratorDiarizationStateEntity::class.java -> listOf("projectId", "audioUri", "durationMs", "checkpointJson", "status", "updatedAt")
             GeneratorSourceSpeakerTurnEntity::class.java -> listOf("id", "projectId", "stableKey", "speakerId", "startMs", "endMs", "confidence", "similarity", "updatedAt")
+            GeneratorSourceTranscriptEntity::class.java -> listOf("id", "projectId", "startMs", "endMs", "text", "confidence", "speakerId", "wordsJson", "updatedAt")
             else -> error("Unsupported portable project record: ${type.simpleName}.")
         }
         val fields = type.declaredFields.filterNot {

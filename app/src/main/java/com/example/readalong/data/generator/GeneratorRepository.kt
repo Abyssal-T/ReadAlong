@@ -60,7 +60,31 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
 
     suspend fun getDiarizationState(projectId: String) = dao.diarizationState(projectId)
     suspend fun getSourceSpeakerTurns(projectId: String) = dao.sourceSpeakerTurns(projectId)
+    suspend fun getSourceSpeakerTurnsForRange(projectId: String, startMs: Long, endMs: Long) = dao.sourceSpeakerTurnsForRange(projectId, startMs, endMs)
     suspend fun clearDiarizationTurns(projectId: String) = dao.clearSourceSpeakerTurns(projectId)
+    suspend fun clearSourceTranscripts(projectId: String) = dao.clearSourceTranscripts(projectId)
+    suspend fun getSourceTranscriptCount(projectId: String) = dao.sourceTranscriptCount(projectId)
+    suspend fun getSourceTranscriptMaxEnd(projectId: String) = dao.sourceTranscriptMaxEnd(projectId)
+    suspend fun getSourceTranscriptPage(projectId: String, offset: Int, limit: Int = 200) = dao.sourceTranscriptPage(projectId, offset, limit)
+    suspend fun saveSourceTranscripts(projectId: String, segments: List<com.example.readalong.domain.model.TranscriptSegment>, turns: List<GeneratorSourceSpeakerTurnEntity>) {
+        if (segments.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val mapped = segments.map { segment ->
+            val speaker = turns.asSequence()
+                .filter { it.startMs < segment.endMs && it.endMs > segment.startMs }
+                .map { turn -> turn to (minOf(turn.endMs, segment.endMs) - maxOf(turn.startMs, segment.startMs)).coerceAtLeast(0L) }
+                .filter { it.second > 0L }.maxByOrNull { it.second }?.first?.speakerId
+            val words = org.json.JSONArray().apply {
+                segment.words.forEach { word ->
+                    put(org.json.JSONObject().put("word", word.word).put("start_ms", word.startMs)
+                        .put("end_ms", word.endMs).put("confidence", word.confidence))
+                }
+            }
+            GeneratorSourceTranscriptEntity(segment.id, projectId, segment.startMs, segment.endMs,
+                segment.text, segment.confidence?.toDouble(), speaker, words.toString(), now)
+        }
+        dao.putSourceTranscripts(mapped)
+    }
 
     suspend fun saveDiarizationState(projectId: String, audioUri: String, durationMs: Long, checkpointJson: String?, status: String) {
         require(projectId.isNotBlank() && audioUri.isNotBlank() && durationMs > 0)
@@ -743,7 +767,9 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
                     "Could not detach the unused source voice profile."
                 }
             }
-            val combinedNotes = listOf(target.notes, source.notes).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n\n").take(4_000)
+            val combinedNotes = listOf(target.notes, source.notes).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("
+
+").take(4_000)
             dao.putCastMember(target.copy(
                 identityKind = if (source.identityKind == "confirmed" || target.identityKind == "confirmed") "confirmed" else target.identityKind,
                 genderPresentation = if (target.genderPresentation == "neutral") source.genderPresentation else target.genderPresentation,

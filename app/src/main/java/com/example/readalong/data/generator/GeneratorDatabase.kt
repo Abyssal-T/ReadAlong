@@ -21,8 +21,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GeneratorSourceBlockEntity::class,
         GeneratorDiarizationStateEntity::class,
         GeneratorSourceSpeakerTurnEntity::class,
+        GeneratorSourceTranscriptEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class GeneratorDatabase : RoomDatabase() {
@@ -37,8 +38,16 @@ abstract class GeneratorDatabase : RoomDatabase() {
                 GeneratorDatabase::class.java,
                 "audiobook-generator.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build().also { instance = it }
+        }
+
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS generator_source_transcripts (id TEXT NOT NULL, projectId TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, text TEXT NOT NULL, confidence REAL, speakerId TEXT, wordsJson TEXT NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(id))")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_generator_source_transcripts_projectId ON generator_source_transcripts(projectId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_generator_source_transcripts_projectId_startMs ON generator_source_transcripts(projectId, startMs)")
+            }
         }
 
         internal val MIGRATION_6_7 = object : Migration(6, 7) {

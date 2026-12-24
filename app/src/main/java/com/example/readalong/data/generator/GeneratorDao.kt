@@ -22,11 +22,20 @@ interface GeneratorDao {
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun appendEvent(value: GeneratorEventEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putExport(value: GeneratorExportEntity)
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putDiarizationState(value: GeneratorDiarizationStateEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSourceTranscripts(values: List<GeneratorSourceTranscriptEntity>)
+    @Query("SELECT COUNT(*) FROM generator_source_transcripts WHERE projectId = :projectId") suspend fun sourceTranscriptCount(projectId: String): Int
+    @Query("SELECT MAX(endMs) FROM generator_source_transcripts WHERE projectId = :projectId") suspend fun sourceTranscriptMaxEnd(projectId: String): Long?
+    @Query("SELECT * FROM generator_source_transcripts WHERE projectId = :projectId ORDER BY startMs LIMIT :limit OFFSET :offset") suspend fun sourceTranscriptPage(projectId: String, offset: Int, limit: Int): List<GeneratorSourceTranscriptEntity>
+    @Query("SELECT * FROM generator_source_transcripts WHERE projectId = :projectId ORDER BY startMs") suspend fun sourceTranscripts(projectId: String): List<GeneratorSourceTranscriptEntity>
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importSourceTranscripts(values: List<GeneratorSourceTranscriptEntity>)
+    @Query("DELETE FROM generator_source_transcripts WHERE projectId = :projectId") suspend fun clearSourceTranscripts(projectId: String)
     @Query("SELECT * FROM generator_diarization_state WHERE projectId = :projectId LIMIT 1")
     suspend fun diarizationState(projectId: String): GeneratorDiarizationStateEntity?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putSourceSpeakerTurns(values: List<GeneratorSourceSpeakerTurnEntity>)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importDiarizationState(value: GeneratorDiarizationStateEntity)
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importSourceSpeakerTurns(values: List<GeneratorSourceSpeakerTurnEntity>)
+    @Query("SELECT * FROM generator_source_speaker_turns WHERE projectId = :projectId AND startMs < :endMs AND endMs > :startMs ORDER BY startMs, endMs")
+    suspend fun sourceSpeakerTurnsForRange(projectId: String, startMs: Long, endMs: Long): List<GeneratorSourceSpeakerTurnEntity>
     @Query("SELECT * FROM generator_source_speaker_turns WHERE projectId = :projectId ORDER BY startMs, endMs")
     suspend fun sourceSpeakerTurns(projectId: String): List<GeneratorSourceSpeakerTurnEntity>
     @Query("DELETE FROM generator_source_speaker_turns WHERE projectId = :projectId")

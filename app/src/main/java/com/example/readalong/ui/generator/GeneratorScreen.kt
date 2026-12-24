@@ -93,6 +93,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var diarizationRunningProjectId by remember { mutableStateOf<String?>(null) }
     var diarizationAudioUriByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var diarizationTurnCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var sourceTranscriptCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var diarizationSpeakerCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var diarizationProgressByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingDiarizationProjectId by remember { mutableStateOf<String?>(null) }
@@ -1010,6 +1011,59 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             }
                                         }) { Text(if (diarizationRunningProjectId == project.id) "Detecting…" else "Detect speakers") }
                                     }
+                                    OutlinedButton(
+                                        enabled = !loading && diarizationRunningProjectId == null &&
+                                            !diarizationAudioUriByProject[project.id].isNullOrBlank(),
+                                        onClick = {
+                                            scope.launch {
+                                                val state = app.generatorRepository.getDiarizationState(project.id)
+                                                if (state == null) { message = "Choose the source audiobook first."; return@launch }
+                                                diarizationRunningProjectId = project.id
+                                                try {
+                                                    check(app.speechModel.available()) {
+                                                        "Install the offline speech-recognition model in Settings before transcribing the source audiobook."
+                                                    }
+                                                    val transcriber = com.example.readalong.data.generator.GeneratorSourceTranscriber(
+                                                        engine = app.whistleEngine,
+                                                        repository = app.generatorRepository,
+                                                        onCheckpoint = { checkpoint ->
+                                                            app.generatorRepository.saveDiarizationState(
+                                                                project.id, state.audioUri, state.durationMs, checkpoint, "running",
+                                                            )
+                                                        },
+                                                        onProgress = { progress ->
+                                                            diarizationProgressByProject = diarizationProgressByProject +
+                                                                (project.id to "Transcribed ${progress.processedMs / 1000}s / ${progress.totalMs / 1000}s · ${progress.savedSegments} new passages")
+                                                        },
+                                                    )
+                                                    val total = transcriber.transcribe(
+                                                        projectId = project.id,
+                                                        audioUri = state.audioUri,
+                                                        durationMs = state.durationMs,
+                                                        checkpoint = state.checkpointJson,
+                                                    )
+                                                    app.generatorRepository.saveDiarizationState(
+                                                        project.id, state.audioUri, state.durationMs,
+                                                        app.generatorRepository.getDiarizationState(project.id)?.checkpointJson,
+                                                        "completed",
+                                                    )
+                                                    val count = app.generatorRepository.getSourceTranscriptCount(project.id)
+                                                    sourceTranscriptCountByProject = sourceTranscriptCountByProject + (project.id to count)
+                                                    message = "Local transcription saved $total new passages. $count source passages are now available for character matching."
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Local source transcription failed."
+                                                } finally {
+                                                    diarizationRunningProjectId = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Transcribe source audio locally") }
+                                    Text(
+                                        "Local transcript passages: ${sourceTranscriptCountByProject[project.id] ?: 0}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
                                     diarizationProgressByProject[project.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                 }
                             }
