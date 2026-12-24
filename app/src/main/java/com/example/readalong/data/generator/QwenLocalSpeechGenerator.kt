@@ -263,6 +263,9 @@ class QwenLocalSpeechGenerator(
             val prepared = mutableListOf<Prepared>()
             var created = 0
             val designNative = engineFor(modelStore.voiceDesignTalker.name)
+            require(designNative.getModelCapabilities()?.supportsInstruction == true) {
+                "The downloaded Qwen model does not expose VoiceDesign capability."
+            }
             pending.forEachIndexed { index, item ->
                 onProgress(index, pending.size, item.request.castMemberId)
                 try {
@@ -291,6 +294,9 @@ class QwenLocalSpeechGenerator(
             if (prepared.isNotEmpty()) {
                 ensureMemoryFor(modelStore.customVoiceTalker.name, 2_000L * 1024L * 1024L, "Batch CustomVoice prompt extraction")
                 val customNative = engineFor(modelStore.customVoiceTalker.name)
+                require(customNative.getModelCapabilities()?.supportsCloning == true) {
+                    "The downloaded Qwen CustomVoice model does not support reference-voice prompts."
+                }
                 prepared.forEachIndexed { index, item ->
                     onProgress(index, prepared.size, item.pending.request.castMemberId)
                     val promptFile = File(appContext.cacheDir, "qwen-icl-${item.pending.profileId}.tmp")
