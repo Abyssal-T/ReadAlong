@@ -66,7 +66,9 @@ class GeneratorSourceVoiceRecovery(
             mappings.optJSONObject(speakerId)?.let { speakerId to it }
         }.sortedByDescending { it.second.optDouble("confidence", 0.0) }
         val processedCastIds = mutableSetOf<String>()
-        for ((detectedSpeakerId, mapping) in orderedMappings) {
+        for ((index, entry) in orderedMappings.withIndex()) {
+            val detectedSpeakerId = entry.first
+            val mapping = entry.second
             val castMemberId = mapping.optString("cast_member_id")
             val mappingConfidence = mapping.optDouble("confidence", 0.0)
             if (castMemberId.isBlank() || mappingConfidence < 0.75) {
