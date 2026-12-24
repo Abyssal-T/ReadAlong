@@ -552,7 +552,7 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                             // Keep the glyph fully unobscured: emphasis is ink + underline, never an opaque word overlay.
                             val wordBackground = Color.Transparent
                             val styled = paragraphText(paragraph, preferences.fontFamily, preferences.useEpubFonts, epubFonts,
-                                shownFocus, spokenInk, wordBackground, fade, restInk)
+                                shownFocus, spokenInk, wordBackground, fade, restInk, underline = wordFocus != null)
                                 .let { text ->
                                     // Only the paragraph being written reads the per-frame cursor.
                                     if (writingRevision >= 0 && liveWriting.isWriting(paragraph.id) && writingFrame >= 0) {
