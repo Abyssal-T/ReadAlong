@@ -145,8 +145,19 @@ jobs:
             test -n "$READALONG_KEY_ALIAS"
             test -n "$READALONG_KEY_PASSWORD"
             printf '%s' "$READALONG_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/readalong-release.jks"
-            test -s "$RUNNER_TEMP/readalong-release.jks"
-            echo "READALONG_SIGNING_CONFIGURED=true" >> "$GITHUB_ENV"
+            if [ -s "$RUNNER_TEMP/readalong-release.jks" ] && keytool -certreq \
+              -alias "$READALONG_KEY_ALIAS" \
+              -keystore "$RUNNER_TEMP/readalong-release.jks" \
+              -storepass "$READALONG_KEYSTORE_PASSWORD" \
+              -keypass "$READALONG_KEY_PASSWORD" \
+              -file "$RUNNER_TEMP/readalong-signing-check.csr" >/dev/null 2>&1; then
+              rm -f "$RUNNER_TEMP/readalong-signing-check.csr"
+              echo "READALONG_SIGNING_CONFIGURED=true" >> "$GITHUB_ENV"
+              echo "Persistent APK signing identity validated."
+            else
+              rm -f "$RUNNER_TEMP/readalong-release.jks" "$RUNNER_TEMP/readalong-signing-check.csr"
+              echo "::warning::Configured APK keystore or credentials are invalid. This build will use the temporary debug key; fix the repository signing secrets to enable update-compatible APKs."
+            fi
           else
             echo "Persistent signing key is not configured yet; using the temporary GitHub runner debug key."
           fi
