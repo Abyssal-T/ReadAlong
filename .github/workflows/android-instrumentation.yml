@@ -1,6 +1,13 @@
 name: Android instrumentation
 
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'app/**'
+      - 'external/**'
+      - 'gradle/**'
+      - '.github/workflows/android-instrumentation.yml'
   workflow_dispatch:
 
 permissions:
@@ -12,7 +19,7 @@ concurrency:
 
 jobs:
   connected-tests:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     env:
       ANDROID_I_WANT_MY_TCG: "yes"
     timeout-minutes: 60
@@ -26,7 +33,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -41,4 +48,5 @@ jobs:
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu off -camera-back none
-          script: ./gradlew connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 --stacktrace
+          script: |
+            ./gradlew --no-configuration-cache connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 --stacktrace
