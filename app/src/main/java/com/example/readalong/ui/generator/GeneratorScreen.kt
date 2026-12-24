@@ -1035,7 +1035,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     val result = pipeline.prepare(
                                                         projectId = project.id,
                                                         onProgress = { progress ->
-                                                            diarizationProgressByProject = diarizationProgressByProject + (project.id to progress)
+                                                            scope.launch {
+                                                                diarizationProgressByProject = diarizationProgressByProject + (project.id to progress)
+                                                            }
                                                         },
                                                         onDiarizationDownload = { progress ->
                                                             scope.launch {

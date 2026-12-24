@@ -2,6 +2,8 @@ package com.example.readalong.data.generator
 
 import org.json.JSONObject
 import org.json.JSONArray
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class GeneratorSpeakerCharacterMatch(
     val detectedSpeakerId: String,
@@ -25,7 +27,10 @@ class GeneratorSourceCharacterMatcher(
     private val repository: GeneratorRepository,
     private val onProgress: suspend (String) -> Unit = {},
 ) {
-    suspend fun match(projectId: String): GeneratorCharacterMatchResult {
+    suspend fun match(projectId: String): GeneratorCharacterMatchResult =
+        withContext(Dispatchers.Default) { matchInternal(projectId) }
+
+    private suspend fun matchInternal(projectId: String): GeneratorCharacterMatchResult {
         val transcriptCount = repository.getSourceTranscriptCount(projectId)
         require(transcriptCount > 0) { "Transcribe the source audiobook before matching characters." }
         val cast = repository.getCastMembers(projectId).associateBy { it.id }
