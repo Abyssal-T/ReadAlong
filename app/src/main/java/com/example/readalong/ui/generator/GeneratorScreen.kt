@@ -1677,9 +1677,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             cast.forEachIndexed { index, member ->
                                                 val existing = member.voiceProfileId?.let { app.generatorRepository.getVoiceProfile(it) }
                                                 val ready = existing?.let {
-                                                    it.status == "ready" &&
-                                                        !it.reusablePromptPath.isNullOrBlank() &&
-                                                        !it.reusablePromptSha256.isNullOrBlank()
+                                                    val path = it.reusablePromptPath
+                                                    val sha = it.reusablePromptSha256
+                                                    it.status == "ready" && !path.isNullOrBlank() &&
+                                                        !sha.isNullOrBlank() && app.generatorVoiceAssetStore.verify(path, sha)
                                                 } == true
                                                 if (!ready) {
                                                     val voiceType = when (member.genderPresentation) {
