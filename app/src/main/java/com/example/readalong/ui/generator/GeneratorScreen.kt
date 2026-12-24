@@ -91,6 +91,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var speechGenerationRunning by remember { mutableStateOf(false) }
     var speechGenerationPaused by remember { mutableStateOf(false) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var cloneTranscriptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var pendingCloneCastMemberId by remember { mutableStateOf<String?>(null) }
+    var pendingCloneProjectId by remember { mutableStateOf<String?>(null) }
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
@@ -239,6 +242,63 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             }
         }
     }
+    val cloneReferenceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val castMemberId = pendingCloneCastMemberId
+        val projectId = pendingCloneProjectId
+        pendingCloneCastMemberId = null
+        pendingCloneProjectId = null
+        if (uri != null && castMemberId != null && projectId != null) scope.launch {
+            loading = true
+            qwenProgress = "Preparing reference recording…"
+            val staged = File(context.cacheDir, "qwen-reference-${UUID.randomUUID()}.wav")
+            try {
+                val transcript = cloneTranscriptByCast[castMemberId].orEmpty().trim()
+                require(transcript.isNotBlank() && transcript.length <= 500) {
+                    "Enter the exact spoken transcript (1–500 characters) before selecting the WAV."
+                }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        staged.outputStream().buffered().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var copied = 0L
+                            while (true) {
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                copied = Math.addExact(copied, count.toLong())
+                                require(copied <= 20L * 1024L * 1024L) {
+                                    "Reference WAV exceeds the 20 MB limit. Choose a shorter, clean speaker clip."
+                                }
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: error("Could not read the selected reference WAV.")
+                }
+                val profile = app.generatorQwenSpeechGenerator.createClonedVoiceFromReference(
+                    projectId = projectId,
+                    castMemberId = castMemberId,
+                    referenceWav = staged,
+                    referenceTranscript = transcript,
+                    onProgress = { progress ->
+                        scope.launch { qwenProgress = "Cloning reference voice: ${progress.fileName} · ${progress.downloadedBytes / (1024 * 1024)} MB" }
+                    },
+                )
+                castByProject = castByProject + (projectId to app.generatorRepository.getCastMembers(projectId))
+                message = "Created and assigned a reusable reference voice profile (${profile.id.take(18)}) to the selected character."
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "voice-cloning", "Created reference-audio voice profile for cast member $castMemberId.")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "voice-cloning-error", "Reference-audio voice cloning failed.", failure)
+                message = failure.message ?: "Could not clone the reference voice."
+            } finally {
+                staged.delete()
+                loading = false
+                qwenProgress = null
+            }
+        }
+    }
+
     val exportProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         val projectId = pendingArchiveProjectId
         pendingArchiveProjectId = null
@@ -1010,7 +1070,27 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 }
                                             }
                                         },
-                                    ) { Text(if (castMember.voiceProfileId == null) "Create synthetic voice" else "Regenerate synthetic voice") }
+                                    )
+                                    OutlinedTextField(
+                                        value = cloneTranscriptByCast[castMember.id] ?: "",
+                                        onValueChange = { value ->
+                                            cloneTranscriptByCast = cloneTranscriptByCast + (castMember.id to value.take(500))
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        label = { Text("Reference clip transcript · exact words spoken") },
+                                        supportingText = { Text("For original-audiobook voice recovery: use a clean WAV clip with one speaker and enter its verbatim transcript (max 500 characters).") },
+                                        minLines = 2,
+                                    )
+                                    OutlinedButton(
+                                        enabled = qwenSpeechReady && !loading &&
+                                            !cloneTranscriptByCast[castMember.id].isNullOrBlank() &&
+                                            cloneTranscriptByCast[castMember.id].orEmpty().length <= 500,
+                                        onClick = {
+                                            pendingCloneCastMemberId = castMember.id
+                                            pendingCloneProjectId = project.id
+                                            cloneReferenceLauncher.launch(arrayOf("audio/wav", "audio/x-wav", "audio/wave", "application/octet-stream"))
+                                        },
+                                    ) { Text("Clone voice from reference WAV") }
                                 }
                             }
                             if (castByProject[project.id].orEmpty().none { it.castRole == "narrator" }) {
