@@ -273,8 +273,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 if (relinkingPortableSource) {
                     app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration,
                         previous?.checkpointJson, "ready")
-                } else if (previous?.audioUri != uri.toString()) {
+                } else if (previous?.audioUri != uri.toString() || kotlin.math.abs((previous?.durationMs ?: duration) - duration) > 1_000L) {
                     app.generatorRepository.clearDiarizationTurns(projectId)
+                    app.generatorRepository.clearSourceTranscripts(projectId)
                     app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
                 } else if (previous == null) {
                     app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
