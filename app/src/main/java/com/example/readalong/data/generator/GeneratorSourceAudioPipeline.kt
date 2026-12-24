@@ -154,6 +154,10 @@ class GeneratorSourceAudioPipeline(
             checkpoint = checkpoint,
             onProgress = onProgress,
             onModelProgress = onQwenDownload,
+            onCheckpoint = { value ->
+                checkpoint = value
+                repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, value, "running")
+            },
         )
         repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "completed")
         return GeneratorSourceAudioPipelineResult(
@@ -162,7 +166,7 @@ class GeneratorSourceAudioPipeline(
             transcriptPassages = transcriptCount,
             matchedCharacters = matches.matches.size,
             recoveredVoices = recovered.cloned,
-            unresolvedSpeakers = (matches.unresolvedSpeakerIds - recovered.recoveredSpeakerIds.toSet()).size + recovered.skipped.size,
+            unresolvedSpeakers = (matches.unresolvedSpeakerIds.toSet() - recovered.recoveredSpeakerIds.toSet() + recovered.skipped.toSet()).size,
             failures = recovered.failures,
         )
         } catch (cancelled: CancellationException) {

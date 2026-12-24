@@ -35,6 +35,7 @@ class GeneratorSourceVoiceRecovery(
         checkpoint: String?,
         onProgress: suspend (String) -> Unit = {},
         onModelProgress: (QwenDownloadProgress) -> Unit = {},
+        onCheckpoint: suspend (String) -> Unit = {},
     ): SourceVoiceRecoveryResult {
         val root = checkpoint?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
         val mappings = root.optJSONObject("speaker_cast_map")
@@ -58,6 +59,12 @@ class GeneratorSourceVoiceRecovery(
                     .put("confidence", 0.80)
                     .put("source", "dominant_unmatched_voice"))
             }
+        val recoveryState = root.optJSONObject("voice_recovery") ?: JSONObject()
+        val completedSpeakerIds = linkedSetOf<String>().apply {
+            val values = recoveryState.optJSONArray("completed_speaker_ids")
+            if (values != null) for (index in 0 until values.length()) values.optString(index).takeIf { it.isNotBlank() }?.let(::add)
+        }
+        val completedCastProfiles = recoveryState.optJSONObject("completed_cast_profiles") ?: JSONObject()
         val skipped = mutableListOf<String>()
         val failures = mutableListOf<String>()
         var cloned = 0
@@ -68,6 +75,19 @@ class GeneratorSourceVoiceRecovery(
         }.sortedByDescending { it.second.optDouble("confidence", 0.0) }
         val processedCastIds = mutableSetOf<String>()
         val recoveredSpeakerIds = mutableListOf<String>()
+        // A completed clone is durable only when the exact profile recorded in the checkpoint
+        // is still assigned and ready. This makes process-death resume safe without trusting a
+        // stale checkpoint after the user changes a character's voice.
+        val profileNames = completedCastProfiles.names()
+        for (profileIndex in 0 until (profileNames?.length() ?: 0)) {
+            val castId = profileNames?.optString(profileIndex).orEmpty()
+            val profileId = completedCastProfiles.optString(castId)
+            val member = repository.getCastMember(castId)
+            val profile = profileId.takeIf { it.isNotBlank() }?.let { repository.getVoiceProfile(it) }
+            if (member?.projectId == projectId && member.voiceProfileId == profileId && profile?.status == "ready") {
+                processedCastIds += castId
+            }
+        }
         for ((index, entry) in orderedMappings.withIndex()) {
             val detectedSpeakerId = entry.first
             val mapping = entry.second
@@ -82,8 +102,16 @@ class GeneratorSourceVoiceRecovery(
                 skipped += detectedSpeakerId
                 continue
             }
+            if (detectedSpeakerId in completedSpeakerIds && castMemberId in processedCastIds) {
+                recoveredSpeakerIds += detectedSpeakerId
+                continue
+            }
             if (castMemberId in processedCastIds) {
                 recoveredSpeakerIds += detectedSpeakerId
+                completedSpeakerIds += detectedSpeakerId
+                recoveryState.put("completed_speaker_ids", org.json.JSONArray().apply { completedSpeakerIds.forEach(::put) })
+                root.put("voice_recovery", recoveryState)
+                onCheckpoint(root.toString())
                 continue
             }
             val candidates = repository.getBestSourceTranscriptsForSpeaker(projectId, detectedSpeakerId)
@@ -123,6 +151,16 @@ class GeneratorSourceVoiceRecovery(
                     cloned++
                     processedCastIds += castMemberId
                     recoveredSpeakerIds += detectedSpeakerId
+                    completedSpeakerIds += detectedSpeakerId
+                    val savedCastMember = repository.getCastMember(castMemberId)
+                        ?: error("Cloned voice was saved but its cast member disappeared.")
+                    val savedProfileId = savedCastMember.voiceProfileId
+                        ?: error("Cloned voice was saved but was not assigned to its character.")
+                    completedCastProfiles.put(castMemberId, savedProfileId)
+                    recoveryState.put("completed_speaker_ids", org.json.JSONArray().apply { completedSpeakerIds.forEach(::put) })
+                    recoveryState.put("completed_cast_profiles", completedCastProfiles)
+                    root.put("voice_recovery", recoveryState)
+                    onCheckpoint(root.toString())
                     completed = true
                     break
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
