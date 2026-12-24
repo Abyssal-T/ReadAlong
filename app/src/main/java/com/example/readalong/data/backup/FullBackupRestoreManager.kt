@@ -876,5 +876,5 @@ object FullBackupRestoreManager {
     private val RESTORE_PRESERVED_DIRECTORIES = setOf("qwen3-tts-models", "generator-analysis-models")
     private val EXCLUDED_FILES = setOf("debug-log.txt", "last-crash.txt", "background-failures.txt", "full-restore-complete.txt")
     private const val MAX_READALONG_DB_VERSION = 10
-    private const val MAX_GENERATOR_DB_VERSION = 6
+    private const val MAX_GENERATOR_DB_VERSION = 8
 }
