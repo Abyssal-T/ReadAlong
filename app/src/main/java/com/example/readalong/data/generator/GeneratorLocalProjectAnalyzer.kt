@@ -25,7 +25,7 @@ class GeneratorLocalProjectAnalyzer(
         val total = repository.getChapterCount(projectId)
         require(total > 0) { "This project has no indexed EPUB chapters." }
         val knownCast = JSONArray().apply {
-            repository.getCastMembers(projectId).forEach { member ->
+            repository.getCastMembers(projectId).filter { it.castRole != "narrator" }.forEach { member ->
                 put(JSONObject()
                     .put("speaker_id", member.id)
                     .put("canonical_name", member.displayName)
