@@ -169,7 +169,7 @@ class GeneratorSourceVoiceRecovery(
     companion object {
         private const val SAMPLE_RATE = 16_000
         private const val PADDING_MS = 100L
-        private const val MIN_CLIP_MS = 2_000L
+        private const val MIN_CLIP_MS = 3_000L
         private const val MAX_CLIP_MS = 15_000L
         private const val MIN_TRANSCRIPT_CONFIDENCE = 0.85
         private const val MIN_SPEAKER_COVERAGE = 0.75
