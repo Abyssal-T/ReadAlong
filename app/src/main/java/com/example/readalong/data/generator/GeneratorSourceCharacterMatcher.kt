@@ -66,7 +66,7 @@ class GeneratorSourceCharacterMatcher(
                     val row = dialogue.optJSONObject(dialogueIndex) ?: continue
                     val castId = row.optString("resolved_speaker_id")
                         .ifBlank { row.optString("matched_speaker_id") }
-                    if (castId !in cast) continue
+                    if (castId !in cast || cast[castId]?.castRole == "narrator") continue
                     val quoteTokens = tokens(row.optString("quote"))
                     if (quoteTokens.size < MIN_QUOTE_WORDS) continue
                     checked++
