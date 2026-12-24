@@ -160,7 +160,7 @@ class GeneratorSourceAudioPipeline(
             transcriptPassages = transcriptCount,
             matchedCharacters = matches.matches.size,
             recoveredVoices = recovered.cloned,
-            unresolvedSpeakers = matches.unresolvedSpeakerIds.size + recovered.skipped.size,
+            unresolvedSpeakers = (matches.unresolvedSpeakerIds - recovered.recoveredSpeakerIds.toSet()).size + recovered.skipped.size,
             failures = recovered.failures,
         )
     }

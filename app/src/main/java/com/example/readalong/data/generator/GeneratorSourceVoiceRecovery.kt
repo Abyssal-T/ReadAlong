@@ -14,6 +14,7 @@ data class SourceVoiceRecoveryResult(
     val cloned: Int,
     val skipped: List<String>,
     val failures: List<String>,
+    val recoveredSpeakerIds: List<String> = emptyList(),
 )
 
 /**
@@ -66,6 +67,7 @@ class GeneratorSourceVoiceRecovery(
             mappings.optJSONObject(speakerId)?.let { speakerId to it }
         }.sortedByDescending { it.second.optDouble("confidence", 0.0) }
         val processedCastIds = mutableSetOf<String>()
+        val recoveredSpeakerIds = mutableListOf<String>()
         for ((index, entry) in orderedMappings.withIndex()) {
             val detectedSpeakerId = entry.first
             val mapping = entry.second
@@ -76,8 +78,12 @@ class GeneratorSourceVoiceRecovery(
                 continue
             }
             val castMember = repository.getCastMember(castMemberId)
-            if (castMember == null || castMember.projectId != projectId || castMemberId in processedCastIds) {
+            if (castMember == null || castMember.projectId != projectId) {
                 skipped += detectedSpeakerId
+                continue
+            }
+            if (castMemberId in processedCastIds) {
+                recoveredSpeakerIds += detectedSpeakerId
                 continue
             }
             val candidates = repository.getBestSourceTranscriptsForSpeaker(projectId, detectedSpeakerId)
@@ -116,6 +122,7 @@ class GeneratorSourceVoiceRecovery(
                     )
                     cloned++
                     processedCastIds += castMemberId
+                    recoveredSpeakerIds += detectedSpeakerId
                     completed = true
                     break
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -133,7 +140,7 @@ class GeneratorSourceVoiceRecovery(
             }
             onProgress("Recovered $cloned voices · checked ${index + 1} of ${mappings.length()}")
         }
-        return SourceVoiceRecoveryResult(cloned, skipped, failures)
+        return SourceVoiceRecoveryResult(cloned, skipped, failures, recoveredSpeakerIds)
     }
 
     private fun writeWav(pcm: File, destination: File) {
