@@ -280,8 +280,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 } else if (previous == null) {
                     app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
                 }
-                diarizationTurnCountByProject = diarizationTurnCountByProject + (projectId to app.generatorRepository.getSourceSpeakerTurnCount(projectId))
-                diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (projectId to app.generatorRepository.getSourceSpeakerIds(projectId).size)
+                val turns = app.generatorRepository.getSourceSpeakerTurns(projectId)
+                diarizationTurnCountByProject = diarizationTurnCountByProject + (projectId to turns.size)
+                diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (projectId to turns.map { it.speakerId }.distinct().size)
                 message = "Audiobook selected. Speaker detection will run locally on this phone."
             } catch (failure: Exception) {
                 message = failure.message ?: "Could not select the audiobook."
@@ -463,9 +464,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     if (state.audioUri.isNotBlank()) {
                         diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to state.audioUri)
                     }
+                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
                     sourceTranscriptCountByProject = sourceTranscriptCountByProject + (project.id to app.generatorRepository.getSourceTranscriptCount(project.id))
-                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to app.generatorRepository.getSourceSpeakerTurnCount(project.id))
-                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to app.generatorRepository.getSourceSpeakerIds(project.id).size)
+                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
+                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
                 }
             }
         }
@@ -998,11 +1000,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     }
                                                     if (pending.isNotEmpty()) app.generatorRepository.saveDiarizationTurns(project.id, pending)
                                                     app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, latestCheckpoint, "completed")
-                                                    val turnCount = app.generatorRepository.getSourceSpeakerTurnCount(project.id)
-                                                    val speakerCount = app.generatorRepository.getSourceSpeakerIds(project.id).size
-                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turnCount)
-                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to speakerCount)
-                                                    message = "Detected $speakerCount voice identities across $turnCount speech turns."
+                                                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
+                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
+                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
+                                                    message = "Detected ${turns.map { it.speakerId }.distinct().size} voice identities across ${turns.size} speech turns."
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
                                                 } catch (failure: Exception) {
@@ -1051,10 +1052,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                             }
                                                         },
                                                     )
-                                                    val turnCount = app.generatorRepository.getSourceSpeakerTurnCount(project.id)
-                                                    val speakerCount = app.generatorRepository.getSourceSpeakerIds(project.id).size
-                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turnCount)
-                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to speakerCount)
+                                                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
+                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
+                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
                                                     sourceTranscriptCountByProject = sourceTranscriptCountByProject + (
                                                         project.id to app.generatorRepository.getSourceTranscriptCount(project.id)
                                                     )
@@ -1674,7 +1674,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 cast = app.generatorRepository.getCastMembers(project.id)
                                                 narrator = cast.firstOrNull { it.castRole == "narrator" }
                                             }
-                                            cast.forEachIndexed { index, member ->
+                                            val voiceRequests = cast.mapNotNull { member ->
                                                 val existing = member.voiceProfileId?.let { app.generatorRepository.getVoiceProfile(it) }
                                                 val ready = existing?.let {
                                                     val path = it.reusablePromptPath
@@ -1682,7 +1682,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     it.status == "ready" && !path.isNullOrBlank() &&
                                                         !sha.isNullOrBlank() && app.generatorVoiceAssetStore.verify(path, sha)
                                                 } == true
-                                                if (!ready) {
+                                                if (ready) null else {
                                                     val voiceType = when (member.genderPresentation) {
                                                         "feminine" -> "adult feminine"
                                                         "masculine" -> "adult masculine"
@@ -1691,24 +1691,35 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     }
                                                     val evidence = listOf(member.notes, member.analysisEvidence)
                                                         .filter { it.isNotBlank() }.joinToString(". ").take(900)
-                                                    val prompt = if (member.castRole == "narrator") {
+                                                    val prompt = (if (member.castRole == "narrator") {
                                                         "A clear, expressive audiobook narrator with a natural $voiceType voice, consistent pacing, precise diction, and warm sustained delivery. $evidence"
                                                     } else {
                                                         "A distinct, natural $voiceType character voice for ${member.displayName}. Keep it expressive, emotionally nuanced, and consistent. Use only these textual voice cues: $evidence"
-                                                    }.take(2_000)
-                                                    qwenProgress = "Creating a local voice for ${member.displayName} · ${index + 1} of ${cast.size}"
-                                                    app.generatorQwenSpeechGenerator.createDesignedVoice(
-                                                        project.id, member.id, prompt,
-                                                        onProgress = { progress ->
-                                                            scope.launch {
-                                                                val total = progress.totalBytes?.takeIf { it > 0L }
-                                                                qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
-                                                                else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
-                                                            }
-                                                        },
-                                                    )
+                                                    }).take(2_000)
+                                                    com.example.readalong.data.generator.QwenDesignedVoiceRequest(member.id, prompt)
                                                 }
                                             }
+                                            if (voiceRequests.isNotEmpty()) {
+                                                qwenProgress = "Creating ${voiceRequests.size} remaining local cast voices…"
+                                                val voiceResult = app.generatorQwenSpeechGenerator.createDesignedVoices(
+                                                    projectId = project.id,
+                                                    requests = voiceRequests,
+                                                    onProgress = { done, total, castId ->
+                                                        scope.launch { qwenProgress = "Designed voice ${done + 1} of $total · ${castId.take(14)}" }
+                                                    },
+                                                    onModelProgress = { progress ->
+                                                        scope.launch {
+                                                            val total = progress.totalBytes?.takeIf { it > 0L }
+                                                            qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
+                                                            else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
+                                                        }
+                                                    },
+                                                )
+                                                check(voiceResult.failures.isEmpty()) {
+                                                    "Some local character voices could not be prepared: ${voiceResult.failures.take(3).joinToString("; ")}"
+                                                }
+                                            }
+
                                             castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                             qwenProgress = "Planning all analyzed chapters…"
                                             var plannedChapters = 0

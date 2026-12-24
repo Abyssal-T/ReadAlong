@@ -17,6 +17,18 @@ import java.security.MessageDigest
  * the smaller CustomVoice model uses that clip for each cast member's speech. No audiobook source
  * recording is used as a voice reference.
  */
+data class QwenDesignedVoiceRequest(
+    val castMemberId: String,
+    val designPrompt: String,
+    val sampleText: String = "Hello. This is a sample of my voice.",
+)
+
+data class QwenDesignedVoiceBatchResult(
+    val created: Int,
+    val reused: Int,
+    val failures: List<String>,
+)
+
 class QwenLocalSpeechGenerator(
     context: Context,
     private val repository: GeneratorRepository,
@@ -189,6 +201,126 @@ class QwenLocalSpeechGenerator(
                 runCatching { repository.updateVoiceProfileStatus(profileId, "failed") }
                 throw failure
             }
+        }
+    }
+
+    suspend fun createDesignedVoices(
+        projectId: String,
+        requests: List<QwenDesignedVoiceRequest>,
+        onProgress: (completed: Int, total: Int, castMemberId: String) -> Unit = { _, _, _ -> },
+        onModelProgress: (QwenDownloadProgress) -> Unit = {},
+    ): QwenDesignedVoiceBatchResult = operationMutex.withLock {
+        withContext(Dispatchers.IO) {
+            require(requests.map { it.castMemberId }.distinct().size == requests.size) {
+                "A batch can contain only one voice request per cast member."
+            }
+            val project = repository.getProject(projectId) ?: error("Unknown audiobook project.")
+            data class Pending(val request: QwenDesignedVoiceRequest, val profileId: String)
+            data class Prepared(val pending: Pending, val reference: StoredVoiceAsset)
+            val pending = mutableListOf<Pending>()
+            var reused = 0
+            val failures = mutableListOf<String>()
+            requests.forEach { request ->
+                require(request.designPrompt.isNotBlank() && request.designPrompt.length <= 2_000)
+                require(request.sampleText.isNotBlank() && request.sampleText.length <= 500)
+                val castMember = repository.getCastMember(request.castMemberId)
+                    ?: error("Unknown cast member ${request.castMemberId}.")
+                require(castMember.projectId == project.id) { "Cast member belongs to another project." }
+                val fingerprint = sha256("$projectId|${request.castMemberId}|${request.designPrompt}|${request.sampleText}|$VOICE_DESIGN_MODEL")
+                val profileId = "qwen-${fingerprint.take(32)}"
+                val existing = repository.getVoiceProfile(profileId)
+                if (existing?.status == "ready" && existing.referenceAudioPath != null &&
+                    existing.referenceAudioSha256 != null && existing.reusablePromptPath != null &&
+                    existing.reusablePromptSha256 != null &&
+                    voiceAssets.verify(existing.referenceAudioPath, existing.referenceAudioSha256) &&
+                    voiceAssets.verify(existing.reusablePromptPath, existing.reusablePromptSha256)
+                ) {
+                    repository.assignVoiceProfile(request.castMemberId, profileId)
+                    reused++
+                } else {
+                    repository.saveVoiceProfile(
+                        GeneratorVoiceProfileEntity(
+                            id = profileId,
+                            projectId = projectId,
+                            castMemberId = request.castMemberId,
+                            designPrompt = request.designPrompt.trim(),
+                            fingerprint = fingerprint,
+                            provider = "qwen3-tts-android-cpu",
+                            modelVersion = VOICE_DESIGN_MODEL,
+                            status = "designing",
+                            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                            updatedAt = System.currentTimeMillis(),
+                        )
+                    )
+                    pending += Pending(request, profileId)
+                }
+            }
+            if (pending.isEmpty()) return@withContext QwenDesignedVoiceBatchResult(0, reused, emptyList())
+
+            modelStore.downloadVoiceDesign(onModelProgress)
+            modelStore.downloadSpeechModel(onModelProgress)
+            requireAvailableMemory(4_500L * 1024L * 1024L, "Batch VoiceDesign")
+            val prepared = mutableListOf<Prepared>()
+            var created = 0
+            val designNative = engineFor(modelStore.voiceDesignTalker.name)
+            pending.forEachIndexed { index, item ->
+                onProgress(index, pending.size, item.request.castMemberId)
+                try {
+                    val result = designNative.synthesize(
+                        text = item.request.sampleText,
+                        params = QwenEngine.NativeParams(
+                            languageId = ENGLISH_LANGUAGE_ID,
+                            instruction = item.request.designPrompt.trim(),
+                            maxAudioTokens = 512,
+                        ),
+                    )
+                    val samples = result.audio
+                    check(result.success && samples != null && samples.isNotEmpty()) {
+                        result.errorMsg ?: "Qwen VoiceDesign did not return audio."
+                    }
+                    val wav = PcmWav.encode(samples, result.sampleRate)
+                    val reference = voiceAssets.saveReferenceAudio(item.profileId, wav, sha256(wav))
+                    prepared += Prepared(item, reference)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    failures += "${item.request.castMemberId}: ${failure.message ?: "voice design failed"}"
+                    runCatching { repository.updateVoiceProfileStatus(item.profileId, "failed") }
+                }
+            }
+            if (prepared.isNotEmpty()) {
+                requireAvailableMemory(2_000L * 1024L * 1024L, "Batch CustomVoice prompt extraction")
+                val customNative = engineFor(modelStore.customVoiceTalker.name)
+                prepared.forEachIndexed { index, item ->
+                    onProgress(index, prepared.size, item.pending.request.castMemberId)
+                    val promptFile = File(appContext.cacheDir, "qwen-icl-${item.pending.profileId}.tmp")
+                    try {
+                        check(customNative.extractIclPrompt(
+                            voiceAssets.resolve(item.reference.relativePath).absolutePath,
+                            item.pending.request.sampleText.trim(),
+                            promptFile.absolutePath,
+                        )) {
+                            customNative.getLastError() ?: "Could not create a reusable Qwen voice prompt."
+                        }
+                        require(promptFile.isFile && promptFile.length() in 1L..(128L * 1024L * 1024L)) {
+                            "Qwen returned an invalid reusable voice prompt."
+                        }
+                        val promptBytes = promptFile.readBytes()
+                        val prompt = voiceAssets.saveReusablePrompt(item.pending.profileId, promptBytes, sha256(promptBytes))
+                        repository.commitVoiceProfileAssets(item.pending.profileId, item.reference, prompt, voiceAssets)
+                        repository.assignVoiceProfile(item.pending.request.castMemberId, item.pending.profileId)
+                        created++
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        failures += "${item.pending.request.castMemberId}: ${failure.message ?: "prompt extraction failed"}"
+                        runCatching { repository.updateVoiceProfileStatus(item.pending.profileId, "failed") }
+                    } finally {
+                        promptFile.delete()
+                    }
+                }
+            }
+            QwenDesignedVoiceBatchResult(created, reused, failures)
         }
     }
 
