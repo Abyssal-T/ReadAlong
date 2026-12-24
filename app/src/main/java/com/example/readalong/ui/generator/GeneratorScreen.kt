@@ -1001,6 +1001,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                     diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to speakerCount)
                                                     message = "Detected $speakerCount voice identities across $turnCount speech turns."
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    app.generatorRepository.saveDiarizationState(
+                                                        project.id, state.audioUri, state.durationMs, latestCheckpoint, "paused",
+                                                    )
                                                     throw cancelled
                                                 } catch (failure: Exception) {
                                                     app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, latestCheckpoint, "failed")
