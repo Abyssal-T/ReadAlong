@@ -43,6 +43,8 @@ class SpeakerEmbeddingClusterer(
     private val clusters = linkedMapOf<String, Cluster>()
     private var nextSpeakerNumber = 1
     private var processedThroughMs = 0L
+    private var lastTurnStartMs = 0L
+    private var hasProcessedTurn = false
     private var embeddingDimensions: Int? = null
 
     init {
@@ -54,8 +56,8 @@ class SpeakerEmbeddingClusterer(
     @Synchronized
     fun assign(turn: Turn): Assignment {
         require(turn.startMs >= 0 && turn.endMs > turn.startMs) { "Speaker turn has invalid timestamps." }
-        require(turn.startMs >= processedThroughMs) {
-            "Speaker turns must be ordered and non-overlapping across checkpoint boundaries."
+        require(!hasProcessedTurn || turn.startMs >= lastTurnStartMs) {
+            "Speaker turns must be supplied in chronological start-time order."
         }
         require(turn.confidence.isFinite() && turn.confidence in 0.0..1.0) { "Invalid diarization confidence." }
         val vector = normalized(turn.embedding)
@@ -88,7 +90,9 @@ class SpeakerEmbeddingClusterer(
             bestSimilarity = 1.0
             created = true
         }
-        processedThroughMs = turn.endMs
+        lastTurnStartMs = turn.startMs
+        hasProcessedTurn = true
+        processedThroughMs = maxOf(processedThroughMs, turn.endMs)
         return Assignment(selected.id, turn.startMs, turn.endMs, bestSimilarity, created)
     }
 
@@ -109,6 +113,7 @@ class SpeakerEmbeddingClusterer(
             .put("schema_version", CHECKPOINT_SCHEMA_VERSION)
             .put("next_speaker_number", nextSpeakerNumber)
             .put("processed_through_ms", processedThroughMs)
+            .put("last_turn_start_ms", if (hasProcessedTurn) lastTurnStartMs else JSONObject.NULL)
             .put("embedding_dimensions", embeddingDimensions ?: JSONObject.NULL)
             .put("clusters", clusterArray)
             .toString()
@@ -127,7 +132,9 @@ class SpeakerEmbeddingClusterer(
         }
         val cursor = root.getLong("processed_through_ms")
         val next = root.getInt("next_speaker_number")
-        require(cursor >= 0 && next > 0) { "Invalid speaker-clustering checkpoint cursor." }
+        val lastStartValue = root.opt("last_turn_start_ms")
+        val restoredLastStart = if (lastStartValue == null || lastStartValue == JSONObject.NULL) null else root.getLong("last_turn_start_ms")
+        require(cursor >= 0 && next > 0 && (restoredLastStart == null || restoredLastStart >= 0 && restoredLastStart <= cursor)) { "Invalid speaker-clustering checkpoint cursor." }
         val array = root.getJSONArray("clusters")
         require(array.length() <= maximumSpeakers) { "Checkpoint exceeds configured speaker limit." }
         val restored = linkedMapOf<String, Cluster>()
@@ -156,6 +163,8 @@ class SpeakerEmbeddingClusterer(
         }
         clusters.putAll(restored)
         processedThroughMs = cursor
+        lastTurnStartMs = restoredLastStart ?: 0L
+        hasProcessedTurn = restoredLastStart != null
         nextSpeakerNumber = next
         embeddingDimensions = dimensions
     }

@@ -36,11 +36,13 @@ class SpeakerEmbeddingClustererTest {
         assertEquals(original.speakerCount(), restored.speakerCount())
     }
 
-    @Test fun overlappingOrOutOfOrderTurnsAreRejectedRatherThanDoubleCounted() {
+    @Test fun overlappingSpeechTurnsAreAllowedButOutOfOrderTurnsAreRejected() {
         val clusterer = SpeakerEmbeddingClusterer()
-        clusterer.assign(SpeakerEmbeddingClusterer.Turn(1_000, 2_000, floatArrayOf(1f, 0f)))
+        clusterer.assign(SpeakerEmbeddingClusterer.Turn(1_000, 3_000, floatArrayOf(1f, 0f)))
+        clusterer.assign(SpeakerEmbeddingClusterer.Turn(1_500, 2_500, floatArrayOf(0f, 1f)))
+        assertEquals(3_000L, clusterer.processedThroughMs())
         assertThrows(IllegalArgumentException::class.java) {
-            clusterer.assign(SpeakerEmbeddingClusterer.Turn(1_500, 2_500, floatArrayOf(1f, 0f)))
+            clusterer.assign(SpeakerEmbeddingClusterer.Turn(1_250, 3_500, floatArrayOf(1f, 0f)))
         }
     }
 
