@@ -219,7 +219,9 @@ jobs:
               -srckeystore "$RUNNER_TEMP/readalong-release.jks" \
               -srcstoretype JKS \
               -srcstorepass "$READALONG_KEYSTORE_PASSWORD" \
+              -srcalias "$READALONG_KEY_ALIAS" \
               -srckeypass "$READALONG_KEY_PASSWORD" \
+              -destalias "$READALONG_KEY_ALIAS" \
               -destkeystore "$RUNNER_TEMP/readalong-signing-check.p12" \
               -deststoretype PKCS12 \
               -deststorepass "$READALONG_KEYSTORE_PASSWORD" \
