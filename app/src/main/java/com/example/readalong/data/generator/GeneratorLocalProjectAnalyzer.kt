@@ -195,7 +195,7 @@ class GeneratorLocalProjectAnalyzer(
                     var changed = false
                     for (dialogueIndex in 0 until dialogue.length()) {
                         val item = dialogue.optJSONObject(dialogueIndex) ?: continue
-                        if (item.optString("resolved_speaker_id").isNotBlank()) continue
+                        if (item.optString("resolved_speaker_id").isNotBlank() || item.optBoolean("manual_reviewed")) continue
                         item.put("resolved_speaker_id", narrator.id)
                             .put("matched_speaker_id", narrator.id)
                             .put("speaker_resolution", "narrator_fallback")
