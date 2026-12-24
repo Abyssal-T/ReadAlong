@@ -24,6 +24,7 @@ data class GeneratorSegmentAlignmentBatchResult(
     val alreadyAligned: Int,
     val failed: Int,
     val checked: Int,
+    val failures: List<String> = emptyList(),
 )
 
 /**
@@ -54,9 +55,10 @@ class GeneratorSegmentAligner(
         var alreadyAligned = 0
         var failed = 0
         var checked = 0
+        val failures = mutableListOf<String>()
         withRecognizer { recognizer ->
             for (segmentId in segmentIds) {
-                when (alignOne(recognizer, segmentId, durationMs)) {
+                when (alignOne(recognizer, segmentId, durationMs) { message -> failures += message }) {
                     ALIGNMENT_SAVED -> aligned++
                     ALIGNMENT_ALREADY_VALID -> alreadyAligned++
                     else -> failed++
@@ -65,7 +67,7 @@ class GeneratorSegmentAligner(
                 onProgress(checked, segmentIds.size, segmentId)
             }
         }
-        return GeneratorSegmentAlignmentBatchResult(aligned, alreadyAligned, failed, checked)
+        return GeneratorSegmentAlignmentBatchResult(aligned, alreadyAligned, failed, checked, failures)
     }
 
     suspend fun alignProject(
@@ -102,13 +104,14 @@ class GeneratorSegmentAligner(
         var alreadyAligned = 0
         var failed = 0
         var checked = 0
+        val failures = mutableListOf<String>()
         withRecognizer { recognizer ->
             var offset = 0
             while (offset < total) {
                 val items = page(offset)
                 require(items.isNotEmpty()) { "Segment paging ended unexpectedly during word alignment." }
                 for (segment in items) {
-                    when (alignOne(recognizer, segment.id, durationMs)) {
+                    when (alignOne(recognizer, segment.id, durationMs) { message -> failures += message }) {
                         ALIGNMENT_SAVED -> aligned++
                         ALIGNMENT_ALREADY_VALID -> alreadyAligned++
                         else -> failed++
@@ -119,13 +122,14 @@ class GeneratorSegmentAligner(
                 offset += items.size
             }
         }
-        return GeneratorSegmentAlignmentBatchResult(aligned, alreadyAligned, failed, checked)
+        return GeneratorSegmentAlignmentBatchResult(aligned, alreadyAligned, failed, checked, failures)
     }
 
     private suspend fun alignOne(
         recognizer: TranscriptionEngine,
         segmentId: String,
         durationMs: (File) -> Long,
+        onFailure: (String) -> Unit = {},
     ): Int {
         return try {
             val segment = repository.getSegment(segmentId) ?: error("Unknown generator segment.")
@@ -144,7 +148,8 @@ class GeneratorSegmentAligner(
             ALIGNMENT_SAVED
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
+            onFailure("$segmentId: ${failure.message ?: failure.javaClass.simpleName}")
             ALIGNMENT_FAILED
         }
     }
