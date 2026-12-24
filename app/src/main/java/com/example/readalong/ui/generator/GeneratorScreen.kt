@@ -1066,6 +1066,39 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         "Local transcript passages: ${sourceTranscriptCountByProject[project.id] ?: 0}",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
+                                    OutlinedButton(
+                                        enabled = !loading && diarizationRunningProjectId == null &&
+                                            (sourceTranscriptCountByProject[project.id] ?: 0) > 0,
+                                        onClick = {
+                                            scope.launch {
+                                                val state = app.generatorRepository.getDiarizationState(project.id)
+                                                if (state == null) { message = "Choose the source audiobook first."; return@launch }
+                                                diarizationRunningProjectId = project.id
+                                                try {
+                                                    val matcher = com.example.readalong.data.generator.GeneratorSourceCharacterMatcher(
+                                                        repository = app.generatorRepository,
+                                                        onProgress = { progress ->
+                                                            diarizationProgressByProject = diarizationProgressByProject + (project.id to progress)
+                                                        },
+                                                    )
+                                                    val result = matcher.match(project.id)
+                                                    val checkpoint = org.json.JSONObject(state.checkpointJson ?: "{}")
+                                                        .put("schema_version", 1)
+                                                        .put("speaker_cast_map", matcher.checkpointMap(result))
+                                                    app.generatorRepository.saveDiarizationState(
+                                                        project.id, state.audioUri, state.durationMs, checkpoint.toString(), "completed",
+                                                    )
+                                                    message = "Matched ${result.matches.size} detected voices to EPUB characters from ${result.checkedDialogue} dialogue lines. ${result.unresolvedSpeakerIds.size} voices remain uncertain and will not be guessed."
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Automatic character matching failed."
+                                                } finally {
+                                                    diarizationRunningProjectId = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Match detected voices to characters") }
                                     diarizationProgressByProject[project.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                 }
                             }
