@@ -140,7 +140,7 @@ class GeneratorSegmentAligner(
                 existing?.optJSONArray("words")?.length()?.let { it > 0 } == true
             ) return ALIGNMENT_ALREADY_VALID
             val audioFile = audioStore.resolve(audioPath)
-            alignAndSaveUsing(recognizer, segmentId, durationMs(audioFile))
+            alignAndSaveUsing(recognizer, segmentId, durationMs(audioFile), DEFAULT_MINIMUM_COVERAGE)
             ALIGNMENT_SAVED
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -237,6 +237,7 @@ class GeneratorSegmentAligner(
         private const val ALIGNMENT_SAVED = 1
         private const val ALIGNMENT_ALREADY_VALID = 2
         private const val MAX_TRANSCRIPTION_WINDOW_MS = 30_000L
+        private const val DEFAULT_MINIMUM_COVERAGE = 0.70f
         private val WORD_PATTERN = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
     }
 }
