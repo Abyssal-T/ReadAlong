@@ -277,6 +277,7 @@ object FullBackupRestoreManager {
         var expandedBytes = 0L
         var entryCount = 0
         var foundEndMarker = false
+        var pendingGnuLongName: String? = null
         require(StatFs(context.noBackupFilesDir.absolutePath).availableBytes >= MIN_FREE_RESERVE) {
             "Free at least 1 GB before importing this legacy backup."
         }
@@ -306,17 +307,36 @@ object FullBackupRestoreManager {
 
                     val name = tarString(header, 0, 100)
                     val prefix = tarString(header, 345, 155)
-                    val rawPath = (if (prefix.isBlank()) name else "$prefix/$name").removePrefix("./")
-                    val path = rawPath.trimEnd('/')
                     val type = header[156].toInt().toChar()
-                    val isDirectory = type == '5'
-                    require(isDirectory || type == '0' || type == '\u0000') {
-                        "Legacy backup contains an unsupported TAR link or special file."
-                    }
-                    if (path.isBlank() && isDirectory) continue
-                    require(path.isNotBlank()) { "Legacy backup contains an empty TAR path." }
                     val size = parseTarOctal(header, 124, 12)
                     require(size in 0..MAX_FILE_BYTES) { "Legacy backup contains a file larger than the supported limit." }
+
+                    // GNU tar writes long filenames as a preceding type-L metadata entry.
+                    // Consume that metadata and apply its filename to the next real entry.
+                    // It is not a filesystem link and must not be treated as one.
+                    if (type == 'L') {
+                        require(size in 1..(1024L * 1024L)) { "Legacy backup contains an invalid GNU long-filename record." }
+                        val longNameBytes = ByteArray(size.toInt())
+                        input.readFully(longNameBytes)
+                        val decodedName = longNameBytes.toString(Charsets.UTF_8).trimEnd('\u0000', '\n')
+                        require(decodedName.isNotBlank() && '\u0000' !in decodedName) {
+                            "Legacy backup contains an invalid GNU long filename."
+                        }
+                        pendingGnuLongName = decodedName
+                        val metadataPadding = (512 - (size % 512)) % 512
+                        skipExactly(input, metadataPadding)
+                        continue
+                    }
+
+                    require(type == '5' || type == '0' || type == '\u0000') {
+                        "Legacy backup contains an unsupported TAR link or special file."
+                    }
+                    val rawPath = (pendingGnuLongName ?: (if (prefix.isBlank()) name else "$prefix/$name")).removePrefix("./")
+                    pendingGnuLongName = null
+                    val path = rawPath.trimEnd('/')
+                    val isDirectory = type == '5'
+                    if (path.isBlank() && isDirectory) continue
+                    require(path.isNotBlank()) { "Legacy backup contains an empty TAR path." }
                     expandedBytes = Math.addExact(expandedBytes, size)
                     require(expandedBytes <= MAX_TOTAL_BYTES) { "Legacy backup expands beyond the 20 GB limit." }
                     require(seen.add(path)) { "Legacy backup contains a duplicate path: $path" }
