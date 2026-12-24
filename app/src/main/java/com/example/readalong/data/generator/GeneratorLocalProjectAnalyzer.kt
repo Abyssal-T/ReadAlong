@@ -64,13 +64,29 @@ class GeneratorLocalProjectAnalyzer(
                             .put("next_char_offset", excerpt.nextCharOffset)
                             .put("end_reached", excerpt.endReached)
                         onProgress("Analyzing ${chapter.title} · chunk ${chunkIndex + 1} · chapter ${visited + 1} of $total")
-                        val raw = engine.generate(
-                            GeneratorLocalAnalysisPrompts.systemPrompt(),
-                            GeneratorLocalAnalysisPrompts.userPrompt(chapter.id, chapter.title, excerpt.text, boundedCast),
+                        val userPrompt = GeneratorLocalAnalysisPrompts.userPrompt(
+                            chapter.id, chapter.title, excerpt.text, boundedCast,
                         )
-                        val parsed = GeneratorLocalAnalysisPrompts.parseAndValidate(
-                            raw, chapter.id, excerpt.text, knownIds, chunk,
-                        )
+                        val raw = engine.generate(GeneratorLocalAnalysisPrompts.systemPrompt(), userPrompt)
+                        val parsed = try {
+                            GeneratorLocalAnalysisPrompts.parseAndValidate(
+                                raw, chapter.id, excerpt.text, knownIds, chunk,
+                            )
+                        } catch (firstFailure: Exception) {
+                            onProgress("Retrying structured local analysis for ${chapter.title} · chunk ${chunkIndex + 1}")
+                            val retry = engine.generate(
+                                GeneratorLocalAnalysisPrompts.systemPrompt(),
+                                userPrompt + "\n\nReturn only one valid JSON object matching the required schema. Do not include markdown or commentary.",
+                            )
+                            try {
+                                GeneratorLocalAnalysisPrompts.parseAndValidate(
+                                    retry, chapter.id, excerpt.text, knownIds, chunk,
+                                )
+                            } catch (retryFailure: Exception) {
+                                retryFailure.addSuppressed(firstFailure)
+                                throw retryFailure
+                            }
+                        }
                         val validated = GeneratorLocalAnalysisPrompts.attachProvenance(parsed, buildFingerprint)
                         repository.saveChapterAnalysis(projectId, chapter.id, validated.toString())
                         chunks++
