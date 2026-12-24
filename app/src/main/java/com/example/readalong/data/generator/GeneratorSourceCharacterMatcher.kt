@@ -31,6 +31,7 @@ class GeneratorSourceCharacterMatcher(
         val cast = repository.getCastMembers(projectId).associateBy { it.id }
         require(cast.isNotEmpty()) { "Analyze the EPUB chapters first so character identities exist." }
         val chapterCount = repository.getChapterCount(projectId)
+        val emptyChapterSkip = (transcriptCount / chapterCount.coerceAtLeast(1) / 2).coerceIn(1, 500)
         val votes = linkedMapOf<String, MutableMap<String, Int>>()
         var audioCursor = 0
         var checked = 0
@@ -57,7 +58,7 @@ class GeneratorSourceCharacterMatcher(
                 var matchedInChapter = false
                 val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                 if (analysis == null || !analysis.optBoolean("complete")) {
-                    audioCursor = minOf(transcriptCount, audioCursor + SKIP_AFTER_EMPTY_CHAPTER)
+                    audioCursor = minOf(transcriptCount, audioCursor + emptyChapterSkip)
                     continue
                 }
                 val dialogue = analysis.optJSONArray("dialogue") ?: JSONArray()
@@ -104,7 +105,7 @@ class GeneratorSourceCharacterMatcher(
                     }
                 }
                 if (!matchedInChapter && audioCursor == chapterCursorStart) {
-                    audioCursor = minOf(transcriptCount, audioCursor + SKIP_AFTER_EMPTY_CHAPTER)
+                    audioCursor = minOf(transcriptCount, audioCursor + emptyChapterSkip)
                 }
             }
             chapterOffset += chapters.size
@@ -162,7 +163,6 @@ class GeneratorSourceCharacterMatcher(
         private const val PAGE_SIZE = 200
         private const val CHAPTER_PAGE_SIZE = 10
         private const val SEARCH_AHEAD = 128
-        private const val SKIP_AFTER_EMPTY_CHAPTER = 16
         private const val MAX_JOINED_TRANSCRIPTS = 3
         private const val MIN_QUOTE_WORDS = 4
         private const val MIN_MATCH_SCORE = 0.70
