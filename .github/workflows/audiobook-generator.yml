@@ -219,8 +219,10 @@ jobs:
               -keystore "$RUNNER_TEMP/readalong-release.jks" \
               -storepass "$READALONG_KEYSTORE_PASSWORD" \
               -file "$RUNNER_TEMP/readalong-signing-cert.der"
-            keystore_cert="$(keytool -printcert -file "$RUNNER_TEMP/readalong-signing-cert.der" | \
-              awk -F': ' '/SHA256: / { gsub(":", "", $2); print tolower($2); exit }')"
+            # A certificate fingerprint is the SHA-256 of its DER encoding.
+            # Hash the exported certificate bytes directly; keytool's localized
+            # display labels vary between JDK builds and are not a stable parse target.
+            keystore_cert="$(sha256sum "$RUNNER_TEMP/readalong-signing-cert.der" | awk '{ print tolower($1) }')"
             test -n "$app_cert"
             test -n "$keystore_cert"
             echo "APK signer SHA-256: $app_cert"
