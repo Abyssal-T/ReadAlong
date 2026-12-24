@@ -91,7 +91,7 @@ class QwenModelStore(private val root: File) {
                             runCatching { sha256(partial).equals(file.sha256, ignoreCase = true) }.getOrDefault(false)
                         if (completePartial) {
                             check(partial.renameTo(destination)) { "Could not finish installing model " + file.name + "." }
-                            markerFor(file).writeText(file.sha256)
+                            writeMarker(file, destination)
                             onProgress(QwenDownloadProgress(file.name, destination.length(), file.exactBytes ?: destination.length()))
                             return@forEach
                         }
@@ -137,7 +137,7 @@ class QwenModelStore(private val root: File) {
                     "Downloaded model ${file.name} failed SHA-256 verification."
                 }
                 check(partial.renameTo(destination)) { "Could not atomically install model ${file.name}." }
-                markerFor(file).writeText(file.sha256)
+                writeMarker(file, destination)
                 onProgress(QwenDownloadProgress(file.name, actualSize, file.exactBytes ?: actualSize))
             }
         }
@@ -148,15 +148,26 @@ class QwenModelStore(private val root: File) {
         if (!target.isFile || target.length() < file.minimumBytes) return false
         if (file.exactBytes != null && target.length() != file.exactBytes) return false
         val marker = markerFor(file)
-        if (marker.isFile && runCatching { marker.readText().trim().equals(file.sha256, ignoreCase = true) }.getOrDefault(false)) {
-            return true
-        }
+        val markerValue = runCatching { marker.readText().trim() }.getOrNull()
+        val expectedMarker = "${file.sha256}:${target.length()}:${target.lastModified()}"
+        // A SHA-only marker is not sufficient: it would keep trusting a model whose bytes
+        // were modified after installation. Metadata-bound markers avoid re-hashing multi-GB
+        // models on every readiness check while detecting ordinary replacement/tampering.
+        if (markerValue == expectedMarker) return true
         val valid = runCatching { sha256(target).equals(file.sha256, ignoreCase = true) }.getOrDefault(false)
-        if (valid) runCatching { marker.writeText(file.sha256) }
+        if (valid) runCatching { writeMarker(file, target) }
         return valid
     }
 
     private fun markerFor(file: ModelFile) = File(root, ".${file.name}.verified-sha256")
+
+    private fun writeMarker(file: ModelFile, target: File) {
+        val marker = markerFor(file)
+        val temporary = File(root, marker.name + ".tmp")
+        temporary.writeText("${file.sha256}:${target.length()}:${target.lastModified()}")
+        if (marker.exists()) check(marker.delete()) { "Could not replace model verification marker." }
+        check(temporary.renameTo(marker)) { "Could not commit model verification marker." }
+    }
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
