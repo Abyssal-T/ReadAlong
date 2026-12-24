@@ -140,6 +140,7 @@ class LocalSpeakerDiarizationEngine(
                         .put("clusterer", clusterer.checkpoint())
                         .put("transcription_cursor_ms", saved?.optLong("transcription_cursor_ms", 0L) ?: 0L)
                         .put("transcription_schema_version", saved?.optInt("transcription_schema_version", 1) ?: 1)
+                        .put("speaker_cast_map", saved?.optJSONObject("speaker_cast_map") ?: JSONObject())
                         .toString()
                 )
                 onProgress(DiarizationProgress(minOf(cursor, durationMs), durationMs))
