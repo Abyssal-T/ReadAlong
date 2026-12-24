@@ -549,8 +549,8 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                             val shownFocus = focus.takeIf { !readingOnly &&
                                 (wordFocus != null || (wordTimings.isEmpty() && (active != null || activeSingle))) }
                             val fade = rememberSentenceFade(shownFocus)
-                            // The current word gets a subtle filled background, not just brighter text.
-                            val wordBackground = if (wordFocus != null && !readingOnly) spokenInk.copy(alpha = .18f) else Color.Transparent
+                            // Keep the glyph fully unobscured: emphasis is ink + underline, never an opaque word overlay.
+                            val wordBackground = Color.Transparent
                             val styled = paragraphText(paragraph, preferences.fontFamily, preferences.useEpubFonts, epubFonts,
                                 shownFocus, spokenInk, wordBackground, fade, restInk)
                                 .let { text ->
