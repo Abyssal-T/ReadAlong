@@ -26,6 +26,9 @@ class GeneratorSourceAudioPipeline(
     private val speechModel: SpeechModelStore,
     private val transcriptionEngine: WhistleTranscriptionEngine,
     private val speechGenerator: QwenLocalSpeechGenerator,
+    private val chapterReader: GeneratorChapterReader,
+    private val localAnalysisEngine: GeneratorLocalAnalysisEngine,
+    private val buildFingerprint: String,
 ) {
     private val app = context.applicationContext
 
@@ -39,6 +42,30 @@ class GeneratorSourceAudioPipeline(
             ?: error("Choose the source audiobook before preparing its original voices.")
         require(state.audioUri.isNotBlank() && state.durationMs > 0L) {
             "The imported project needs its source audiobook relinked first."
+        }
+        check(speechModel.available()) {
+            "Install the offline speech-recognition model in Settings before preparing source voices."
+        }
+        var hasIncompleteChapters = false
+        var chapterOffset = 0
+        val chapterCount = repository.getChapterCount(projectId)
+        while (chapterOffset < chapterCount) {
+            val page = repository.getChapterPage(projectId, chapterOffset, 10)
+            require(page.isNotEmpty()) { "Indexed chapter list ended unexpectedly." }
+            if (page.any { chapter ->
+                chapter.analysisJson?.let { runCatching { JSONObject(it).optBoolean("complete") }.getOrDefault(false) } != true
+            }) hasIncompleteChapters = true
+            chapterOffset += page.size
+        }
+        if (hasIncompleteChapters) {
+            onProgress("Analyzing the complete EPUB locally before matching its original cast…")
+            GeneratorLocalProjectAnalyzer(
+                repository = repository,
+                chapterReader = chapterReader,
+                engine = localAnalysisEngine,
+                buildFingerprint = buildFingerprint,
+                onProgress = onProgress,
+            ).analyzeAll(projectId)
         }
         var checkpoint = state.checkpointJson
         if (!diarizationModels.status().installed) {
@@ -81,9 +108,6 @@ class GeneratorSourceAudioPipeline(
         val turns = repository.getSourceSpeakerTurns(projectId)
         val detectedSpeakers = turns.map { it.speakerId }.distinct().size
 
-        check(speechModel.available()) {
-            "Install the offline speech-recognition model in Settings before transcribing the source audiobook."
-        }
         onProgress("Transcribing source speech locally in resumable 30-second windows…")
         val transcriber = GeneratorSourceTranscriber(
             engine = transcriptionEngine,

@@ -1013,8 +1013,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             }
                                         }) { Text(if (diarizationRunningProjectId == project.id) "Detecting…" else "Detect speakers") }
                                     OutlinedButton(
-                                        enabled = !loading && diarizationRunningProjectId == null &&
-                                            !diarizationAudioUriByProject[project.id].isNullOrBlank(),
+                                        enabled = localAnalysisEngineReady && localAnalysisSelfTestPassed && !loading &&
+                                            diarizationRunningProjectId == null && !diarizationAudioUriByProject[project.id].isNullOrBlank(),
                                         onClick = {
                                             scope.launch {
                                                 val state = app.generatorRepository.getDiarizationState(project.id)
@@ -1028,6 +1028,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         speechModel = app.speechModel,
                                                         transcriptionEngine = app.whistleEngine,
                                                         speechGenerator = app.generatorQwenSpeechGenerator,
+                                                        chapterReader = app.generatorChapterReader,
+                                                        localAnalysisEngine = app.generatorLocalAnalysisEngine,
+                                                        buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
                                                     )
                                                     val result = pipeline.prepare(
                                                         projectId = project.id,
