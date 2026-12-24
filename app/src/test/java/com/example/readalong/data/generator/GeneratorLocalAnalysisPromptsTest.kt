@@ -129,6 +129,42 @@ class GeneratorLocalAnalysisPromptsTest {
         assertEquals(2, result.getJSONArray("dialogue").length())
     }
 
+    @Test fun leavesLowConfidenceDialogueUnassignedForSpeakerReview() {
+        val raw = validResult().put("dialogue", JSONArray().put(
+            JSONObject()
+                .put("quote", "Stop right there.")
+                .put("speaker_name", "Mira")
+                .put("matched_speaker_id", "cast-mira")
+                .put("attribution_evidence", "The excerpt does not identify who is speaking.")
+                .put("confidence", 0.42)
+        ))
+        val result = GeneratorLocalAnalysisPrompts.parseAndValidate(
+            raw.toString(), "chapter-1", "Mira entered. Stop right there.",
+            setOf("cast-mira"), chunk,
+        )
+        val dialogue = result.getJSONArray("dialogue").getJSONObject(0)
+        assertEquals("cast-mira", dialogue.getString("matched_speaker_id"))
+        org.junit.Assert.assertFalse(dialogue.has("resolved_speaker_id"))
+        assertEquals(0.42, dialogue.getDouble("confidence"), 0.0)
+    }
+
+    @Test fun leavesUnknownSpeakerDialogueUnassignedInsteadOfNarratingIt() {
+        val raw = validResult().put("dialogue", JSONArray().put(
+            JSONObject()
+                .put("quote", "Stop right there.")
+                .put("speaker_name", "")
+                .put("matched_speaker_id", "")
+                .put("attribution_evidence", "")
+                .put("confidence", 0.0)
+        ))
+        val result = GeneratorLocalAnalysisPrompts.parseAndValidate(
+            raw.toString(), "chapter-1", "Stop right there.", emptySet(), chunk,
+        )
+        val dialogue = result.getJSONArray("dialogue").getJSONObject(0)
+        org.junit.Assert.assertFalse(dialogue.has("resolved_speaker_id"))
+        assertEquals("", dialogue.getString("matched_speaker_id"))
+    }
+
     @Test fun rejectsUnknownCastIds() {
         val raw = validResult().put("dialogue", JSONArray().put(
             JSONObject()
