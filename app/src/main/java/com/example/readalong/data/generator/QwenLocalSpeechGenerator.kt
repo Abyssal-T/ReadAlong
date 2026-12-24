@@ -129,7 +129,6 @@ class QwenLocalSpeechGenerator(
             }
             modelStore.downloadVoiceDesign(onProgress)
             modelStore.downloadSpeechModel(onProgress)
-            requireAvailableMemory(4_500L * 1024L * 1024L, "VoiceDesign")
             val fingerprint = sha256("$projectId|$castMemberId|$designPrompt|$sampleText|$VOICE_DESIGN_MODEL")
             val profileId = "qwen-${fingerprint.take(32)}"
             val now = System.currentTimeMillis()
@@ -157,6 +156,7 @@ class QwenLocalSpeechGenerator(
             )
             repository.saveVoiceProfile(profile)
             try {
+                ensureMemoryFor(modelStore.voiceDesignTalker.name, 4_500L * 1024L * 1024L, "VoiceDesign")
                 val native = engineFor(modelStore.voiceDesignTalker.name)
                 require(native.getModelCapabilities()?.supportsInstruction == true) {
                     "The downloaded Qwen model does not expose VoiceDesign capability."
@@ -176,7 +176,7 @@ class QwenLocalSpeechGenerator(
                 val wav = PcmWav.encode(samples, result.sampleRate)
                 val referenceAsset = voiceAssets.saveReferenceAudio(profileId, wav, sha256(wav))
                 val referenceFile = voiceAssets.resolve(referenceAsset.relativePath)
-                requireAvailableMemory(2_000L * 1024L * 1024L, "CustomVoice prompt extraction")
+                ensureMemoryFor(modelStore.customVoiceTalker.name, 2_000L * 1024L * 1024L, "CustomVoice prompt extraction")
                 val customVoice = engineFor(modelStore.customVoiceTalker.name)
                 require(customVoice.getModelCapabilities()?.supportsCloning == true) {
                     "The downloaded Qwen CustomVoice model does not support reference-voice prompts."
@@ -259,7 +259,7 @@ class QwenLocalSpeechGenerator(
 
             modelStore.downloadVoiceDesign(onModelProgress)
             modelStore.downloadSpeechModel(onModelProgress)
-            requireAvailableMemory(4_500L * 1024L * 1024L, "Batch VoiceDesign")
+            ensureMemoryFor(modelStore.voiceDesignTalker.name, 4_500L * 1024L * 1024L, "Batch VoiceDesign")
             val prepared = mutableListOf<Prepared>()
             var created = 0
             val designNative = engineFor(modelStore.voiceDesignTalker.name)
@@ -289,7 +289,7 @@ class QwenLocalSpeechGenerator(
                 }
             }
             if (prepared.isNotEmpty()) {
-                requireAvailableMemory(2_000L * 1024L * 1024L, "Batch CustomVoice prompt extraction")
+                ensureMemoryFor(modelStore.customVoiceTalker.name, 2_000L * 1024L * 1024L, "Batch CustomVoice prompt extraction")
                 val customNative = engineFor(modelStore.customVoiceTalker.name)
                 prepared.forEachIndexed { index, item ->
                     onProgress(index, prepared.size, item.pending.request.castMemberId)
@@ -369,7 +369,7 @@ class QwenLocalSpeechGenerator(
             }
 
             modelStore.downloadSpeechModel(onProgress)
-            requireAvailableMemory(2_000L * 1024L * 1024L, "Reference voice prompt extraction")
+            ensureMemoryFor(modelStore.customVoiceTalker.name, 2_000L * 1024L * 1024L, "Reference voice prompt extraction")
             val referenceAsset = voiceAssets.saveReferenceAudio(profileId, referenceBytes, referenceSha)
             val profile = GeneratorVoiceProfileEntity(
                 id = profileId,
@@ -442,7 +442,7 @@ class QwenLocalSpeechGenerator(
             val promptSha = profile.reusablePromptSha256 ?: error("Voice profile prompt checksum is missing.")
             require(voiceAssets.verify(promptPath, promptSha)) { "Reusable Qwen voice prompt failed checksum verification." }
             modelStore.downloadSpeechModel()
-            requireAvailableMemory(2_000L * 1024L * 1024L, "CustomVoice speech")
+            ensureMemoryFor(modelStore.customVoiceTalker.name, 2_000L * 1024L * 1024L, "CustomVoice speech")
             val native = engineFor(modelStore.customVoiceTalker.name)
             require(native.getModelCapabilities()?.supportsCloning == true) {
                 "The downloaded Qwen CustomVoice model does not expose reference-voice cloning."
@@ -598,6 +598,14 @@ class QwenLocalSpeechGenerator(
         require(notReady.isEmpty()) {
             "${notReady.size} assigned voice profiles are not ready. Finish synthetic voice creation for the narrator and every character before generating speech."
         }
+    }
+
+    private fun ensureMemoryFor(talkerName: String, minimumBytes: Long, modelLabel: String) {
+        if (loadedTalker == talkerName && engine != null) return
+        engine?.close()
+        engine = null
+        loadedTalker = null
+        requireAvailableMemory(minimumBytes, modelLabel)
     }
 
     private fun requireAvailableMemory(minimumBytes: Long, modelLabel: String) {
