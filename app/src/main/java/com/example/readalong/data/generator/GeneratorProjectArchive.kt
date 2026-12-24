@@ -552,6 +552,8 @@ class GeneratorProjectArchive(
             GeneratorJobEntity::class.java -> listOf("id", "projectId", "segmentId", "operation", "idempotencyKey", "remoteRunId", "status", "lastError", "createdAt", "updatedAt")
             GeneratorEventEntity::class.java -> listOf("id", "projectId", "jobId", "segmentId", "level", "eventType", "message", "detailsJson", "createdAt")
             GeneratorExportEntity::class.java -> listOf("id", "projectId", "filePath", "sha256", "bytes", "durationMs", "chapterCount", "createdAt", "exportScope", "segmentIdsJson")
+            GeneratorDiarizationStateEntity::class.java -> listOf("projectId", "audioUri", "durationMs", "checkpointJson", "status", "updatedAt")
+            GeneratorSourceSpeakerTurnEntity::class.java -> listOf("id", "projectId", "stableKey", "speakerId", "startMs", "endMs", "confidence", "similarity", "updatedAt")
             else -> error("Unsupported portable project record: ${type.simpleName}.")
         }
         val fields = type.declaredFields.filterNot {
