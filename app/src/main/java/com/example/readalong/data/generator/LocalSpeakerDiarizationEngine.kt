@@ -76,10 +76,9 @@ class LocalSpeakerDiarizationEngine(
                         val vector = try {
                             stream.acceptWaveform(samples.copyOfRange(from, until), SAMPLE_RATE)
                             stream.inputFinished()
-                            check(extractor.isReady(stream)) { "Speaker embedding model could not embed a detected speech turn." }
-                            extractor.compute(stream)
+                            if (extractor.isReady(stream)) extractor.compute(stream) else null
                         } finally { stream.close() }
-                        if (vector.size < 2) continue
+                        if (vector == null || vector.size < 2) continue
                         val confidence = segment.getConfidence().toDouble().coerceIn(0.0, 1.0)
                         val assignment = clusterer.assign(SpeakerEmbeddingClusterer.Turn(start, end, vector, confidence))
                         emit(DetectedSpeakerTurn(assignment.speakerId, start, end, confidence, assignment.similarity))

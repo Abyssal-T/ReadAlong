@@ -172,7 +172,7 @@ class AppPreferencesStore(private val context: Context) {
         p[intPreferencesKey("reset_volume")] = value.resetVolume.coerceIn(0, 100)
         p[stringPreferencesKey("transcription_language")] = value.transcriptionLanguage
             .takeIf { com.example.readalong.domain.transcription.TranscriptionLanguages.valid(it) } ?: com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO
-        p[stringPreferencesKey("generator_analysis_mode")] = value.generatorAnalysisMode.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "CLOUD_FIRST"
+        p[stringPreferencesKey("generator_analysis_mode")] = value.generatorAnalysisMode.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "LOCAL_ONLY"
         p[booleanPreferencesKey("generator_cloud_allowed")] = value.generatorCloudAllowed
         p[booleanPreferencesKey("generator_cloud_fallback_allowed")] = value.generatorCloudFallbackAllowed
         p[stringPreferencesKey("generator_local_analysis_validated_version")] = value.generatorLocalAnalysisValidatedVersion.take(64)

@@ -966,9 +966,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 val state = app.generatorRepository.getDiarizationState(project.id)
                                                 if (state == null) { message = "Choose the source audiobook first."; return@launch }
                                                 diarizationRunningProjectId = project.id
+                                                var latestCheckpoint = state.checkpointJson
                                                 try {
-                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, state.checkpointJson, "running")
-                                                    var latestCheckpoint = state.checkpointJson
+                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, latestCheckpoint, "running")
                                                     val pending = mutableListOf<com.example.readalong.data.generator.DetectedSpeakerTurn>()
                                                     val engine = com.example.readalong.data.generator.LocalSpeakerDiarizationEngine(
                                                         context = context,
