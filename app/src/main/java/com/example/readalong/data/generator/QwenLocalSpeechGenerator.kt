@@ -192,6 +192,99 @@ class QwenLocalSpeechGenerator(
         }
     }
 
+    /**
+     * Builds a reusable Qwen voice profile from a user-supplied reference recording.
+     *
+     * The reference must be a clean WAV clip and referenceTranscript must be its verbatim
+     * spoken text. This is the cloning primitive used by the original-audiobook recovery flow;
+     * callers are responsible for extracting a short, isolated speaker clip from an M4B.
+     */
+    suspend fun createClonedVoiceFromReference(
+        projectId: String,
+        castMemberId: String?,
+        referenceWav: File,
+        referenceTranscript: String,
+        onProgress: (QwenDownloadProgress) -> Unit = {},
+    ): GeneratorVoiceProfileEntity = operationMutex.withLock {
+        withContext(Dispatchers.IO) {
+            require(referenceWav.isFile && referenceWav.length() in 44L..(20L * 1024L * 1024L)) {
+                "Reference voice WAV is missing or exceeds the 20 MB limit."
+            }
+            require(referenceTranscript.isNotBlank() && referenceTranscript.length <= 500) {
+                "Enter the exact spoken transcript for the reference clip (1–500 characters)."
+            }
+            val referenceBytes = referenceWav.readBytes()
+            require(referenceBytes.size >= 44 &&
+                String(referenceBytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                String(referenceBytes, 8, 4, Charsets.US_ASCII) == "WAVE") {
+                "Reference audio must be a valid RIFF/WAVE recording."
+            }
+            val project = repository.getProject(projectId) ?: error("Unknown audiobook project.")
+            if (castMemberId != null) {
+                val castMember = repository.getCastMember(castMemberId) ?: error("Unknown cast member.")
+                require(castMember.projectId == project.id) { "Cast member belongs to another project." }
+            }
+            val referenceSha = sha256(referenceBytes)
+            val fingerprint = sha256("$projectId|$castMemberId|$referenceSha|$referenceTranscript|$CUSTOM_VOICE_MODEL")
+            val profileId = "clone-${fingerprint.take(32)}"
+            val existing = repository.getVoiceProfile(profileId)
+            if (existing?.status == "ready" && existing.reusablePromptPath != null &&
+                existing.reusablePromptSha256 != null &&
+                voiceAssets.verify(existing.reusablePromptPath, existing.reusablePromptSha256)
+            ) {
+                if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
+                return@withContext existing
+            }
+
+            modelStore.downloadSpeechModel(onProgress)
+            requireAvailableMemory(2_000L * 1024L * 1024L, "Reference voice prompt extraction")
+            val referenceAsset = voiceAssets.saveReferenceAudio(profileId, referenceBytes, referenceSha)
+            val profile = GeneratorVoiceProfileEntity(
+                id = profileId,
+                projectId = projectId,
+                castMemberId = castMemberId,
+                designPrompt = "Voice cloned from a user-provided reference recording.",
+                referenceAudioPath = referenceAsset.relativePath,
+                referenceAudioSha256 = referenceAsset.sha256,
+                referenceTranscript = referenceTranscript.trim(),
+                fingerprint = fingerprint,
+                provider = "qwen3-tts-android-cpu-reference-clone",
+                modelVersion = CUSTOM_VOICE_MODEL,
+                status = "designing",
+                createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
+            )
+            repository.saveVoiceProfile(profile)
+            val promptFile = File(appContext.cacheDir, "qwen-clone-$profileId.tmp")
+            try {
+                val native = engineFor(modelStore.customVoiceTalker.name)
+                require(native.getModelCapabilities()?.supportsCloning == true) {
+                    "The downloaded Qwen CustomVoice model does not expose reference-voice cloning."
+                }
+                check(native.extractIclPrompt(
+                    voiceAssets.resolve(referenceAsset.relativePath).absolutePath,
+                    referenceTranscript.trim(),
+                    promptFile.absolutePath,
+                )) {
+                    native.getLastError() ?: "Qwen could not extract a reusable prompt from the reference recording."
+                }
+                require(promptFile.isFile && promptFile.length() in 1L..(128L * 1024L * 1024L)) {
+                    "Qwen returned an invalid reusable voice prompt."
+                }
+                val promptBytes = promptFile.readBytes()
+                val promptAsset = voiceAssets.saveReusablePrompt(profileId, promptBytes, sha256(promptBytes))
+                val ready = repository.commitVoiceProfileAssets(profileId, referenceAsset, promptAsset, voiceAssets)
+                if (castMemberId != null) repository.assignVoiceProfile(castMemberId, profileId)
+                ready
+            } catch (failure: Throwable) {
+                runCatching { repository.updateVoiceProfileStatus(profileId, "failed") }
+                throw failure
+            } finally {
+                promptFile.delete()
+            }
+        }
+    }
+
     suspend fun generateSegment(
         segmentId: String,
         onProgress: QwenEngine.ProgressCallback? = null,
