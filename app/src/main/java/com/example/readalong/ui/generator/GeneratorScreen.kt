@@ -1012,6 +1012,63 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 } finally { diarizationRunningProjectId = null }
                                             }
                                         }) { Text(if (diarizationRunningProjectId == project.id) "Detecting…" else "Detect speakers") }
+                                    OutlinedButton(
+                                        enabled = !loading && diarizationRunningProjectId == null &&
+                                            !diarizationAudioUriByProject[project.id].isNullOrBlank(),
+                                        onClick = {
+                                            scope.launch {
+                                                val state = app.generatorRepository.getDiarizationState(project.id)
+                                                if (state == null) { message = "Choose the source audiobook first."; return@launch }
+                                                diarizationRunningProjectId = project.id
+                                                try {
+                                                    val pipeline = com.example.readalong.data.generator.GeneratorSourceAudioPipeline(
+                                                        context = context,
+                                                        repository = app.generatorRepository,
+                                                        diarizationModels = diarizationModelStore,
+                                                        speechModel = app.speechModel,
+                                                        transcriptionEngine = app.whistleEngine,
+                                                        speechGenerator = app.generatorQwenSpeechGenerator,
+                                                    )
+                                                    val result = pipeline.prepare(
+                                                        projectId = project.id,
+                                                        onProgress = { progress ->
+                                                            diarizationProgressByProject = diarizationProgressByProject + (project.id to progress)
+                                                        },
+                                                        onDiarizationDownload = { progress ->
+                                                            scope.launch {
+                                                                val total = progress.total?.takeIf { it > 0L }
+                                                                qwenProgress = if (total == null) "${progress.model}: ${progress.downloaded / (1024 * 1024)} MB"
+                                                                else "${progress.model}: ${(progress.downloaded * 100 / total).coerceIn(0, 100)}%"
+                                                            }
+                                                        },
+                                                        onQwenDownload = { progress ->
+                                                            scope.launch {
+                                                                val total = progress.totalBytes?.takeIf { it > 0L }
+                                                                qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
+                                                                else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
+                                                            }
+                                                        },
+                                                    )
+                                                    val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
+                                                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
+                                                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
+                                                    sourceTranscriptCountByProject = sourceTranscriptCountByProject + (
+                                                        project.id to app.generatorRepository.getSourceTranscriptCount(project.id)
+                                                    )
+                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                                    diarizationModelsReady = diarizationModelStore.status().installed
+                                                    message = "Source-audio preparation finished: ${result.detectedSpeakers} speakers, ${result.transcriptPassages} transcript passages, ${result.matchedCharacters} character matches, and ${result.recoveredVoices} recovered voices. ${result.unresolvedSpeakers} voices remain uncertain; ${result.failures.size} clone attempts failed."
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Automatic source-audio preparation failed."
+                                                } finally {
+                                                    diarizationRunningProjectId = null
+                                                    qwenProgress = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Prepare original audiobook voices automatically") }
                                     }
                                     OutlinedButton(
                                         enabled = !loading && diarizationRunningProjectId == null &&
