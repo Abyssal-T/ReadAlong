@@ -13,9 +13,9 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 
 /**
- * CPU-only, phone-local Qwen3-TTS adapter. VoiceDesign creates an original reference clip;
- * the smaller CustomVoice model uses that clip for each cast member's speech. No audiobook source
- * recording is used as a voice reference.
+ * CPU-only, phone-local Qwen3-TTS adapter. The default path creates original synthetic voice
+ * references with VoiceDesign; the optional recovery path can instead extract a reusable prompt
+ * from a clean, user-selected source-audiobook clip with its verbatim transcript.
  */
 data class QwenDesignedVoiceRequest(
     val castMemberId: String,
