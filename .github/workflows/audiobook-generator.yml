@@ -213,7 +213,7 @@ jobs:
             # verify it independently above rather than requiring identical certificates.
             # apksigner may write certificate details to stderr on some build-tools versions.
             app_signer_output="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk" 2>&1)"
-            app_cert="$(printf '%s\\n' "$app_signer_output" | awk '/certificate SHA-256 digest:/ { sub(/^.*digest:[[:space:]]*/, ""); gsub(/:/, ""); print tolower($0); exit }')"
+            app_cert="$(printf '%s' "$app_signer_output" | awk '/certificate SHA-256 digest:/ { sub(/^.*digest:[[:space:]]*/, ""); gsub(/:/, ""); print tolower($0); exit }')"
             # Read the certificate fingerprint directly from the JKS metadata.
             # keytool may return exit code 1 on this runner after printing a JKS
             # format warning, so validate the parsed 64-hex fingerprint instead
@@ -223,7 +223,7 @@ jobs:
               -keystore "$RUNNER_TEMP/readalong-release.jks" \
               -storetype JKS \
               -storepass "$READALONG_KEYSTORE_PASSWORD" 2>&1 || true)"
-            keystore_cert="$(printf '%s\\n' "$keystore_listing" | \
+            keystore_cert="$(printf '%s' "$keystore_listing" | \
               awk '/SHA256:/ { sub(/^.*SHA256:[[:space:]]*/, ""); gsub(/:/, ""); print tolower($0); exit }')"
             if ! printf '%s' "$app_cert" | grep -Eq '^[0-9a-f]{64}$'; then
               echo "::error::Could not read a valid SHA-256 signer fingerprint from the built APK."
