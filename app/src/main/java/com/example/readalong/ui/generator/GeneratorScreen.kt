@@ -1596,7 +1596,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             val result = analyzer.analyzeAll(project.id)
                                             castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                             loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
-                                            message = "Local-only analysis finished: ${result.completedChapters} chapters, ${result.processedChunks} chunks. ${result.remainingChapters} chapters remain."
+                                            message = "Local-only analysis finished: ${result.completedChapters} chapters, ${result.processedChunks} chunks. ${result.remainingChapters} chapters remain. ${result.unresolvedDialogueLines} dialogue lines still need speaker review; none were silently assigned to the narrator."
                                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                             throw cancelled
                                         } catch (failure: Exception) {
@@ -1664,37 +1664,53 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             check(app.speechModel.available()) {
                                                 "Install the offline speech-recognition model in Settings before generating and aligning the audiobook."
                                             }
-                                            var cast = app.generatorRepository.getCastMembers(project.id)
-                                            var narrator = cast.firstOrNull { it.castRole == "narrator" }
-                                            if (narrator == null) {
-                                                val created = app.generatorRepository.ensureProvisionalCastMember(
-                                                    project.id, "Narrator", "Narration voice for this audiobook.",
-                                                )
-                                                app.generatorRepository.updateCastIdentity(
-                                                    created.id, created.displayName, emptyList(), created.notes,
-                                                    created.identityLocked, "narrator",
-                                                )
-                                                cast = app.generatorRepository.getCastMembers(project.id)
-                                                narrator = cast.firstOrNull { it.castRole == "narrator" }
-                                            }
+                                            val cast = app.generatorRepository.getCastMembers(project.id)
+                                            val castById = cast.associateBy { it.id }
                                             val usedCastIds = mutableSetOf<String>()
+                                            val unresolvedDialogue = mutableListOf<String>()
                                             var analysisOffset = 0
                                             val analysisChapterCount = app.generatorRepository.getChapterCount(project.id)
                                             while (analysisOffset < analysisChapterCount) {
                                                 val analysisPage = app.generatorRepository.getChapterPage(project.id, analysisOffset, 10)
                                                 require(analysisPage.isNotEmpty()) { "Chapter list ended unexpectedly while collecting the speaking cast." }
                                                 for (chapter in analysisPage) {
-                                                    val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-                                                    val dialogue = analysis?.optJSONArray("dialogue") ?: continue
-                                                    for (dialogueIndex in 0 until dialogue.length()) {
-                                                        val dialogueEntry = dialogue.optJSONObject(dialogueIndex) ?: continue
-                                                        val speakerId = dialogueEntry.optString("resolved_speaker_id")
-                                                            .ifBlank { dialogueEntry.optString("matched_speaker_id") }
-                                                        if (speakerId.isNotBlank()) usedCastIds += speakerId
+                                                    val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
+                                                    val chunks = analysis.optJSONArray("chunks")
+                                                    val dialogueArrays = if (chunks != null) {
+                                                        (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it)?.optJSONArray("dialogue") }
+                                                    } else {
+                                                        listOfNotNull(analysis.optJSONArray("dialogue"))
+                                                    }
+                                                    for (dialogue in dialogueArrays) {
+                                                        for (dialogueIndex in 0 until dialogue.length()) {
+                                                            val entry = dialogue.optJSONObject(dialogueIndex) ?: continue
+                                                            val speakerId = entry.optString("resolved_speaker_id")
+                                                                .ifBlank { entry.optString("matched_speaker_id") }
+                                                            val member = castById[speakerId]
+                                                            val confidence = entry.optDouble("confidence", 0.0)
+                                                            val reviewed = entry.optBoolean("manual_reviewed")
+                                                            val narratorFallback = entry.optString("speaker_resolution") == "narrator_fallback" &&
+                                                                member?.castRole == "narrator"
+                                                            val accepted = member != null && (
+                                                                (member.castRole != "narrator" && (confidence >= 0.75 || reviewed)) ||
+                                                                    narratorFallback
+                                                                )
+                                                            if (accepted) {
+                                                                usedCastIds += speakerId
+                                                            } else {
+                                                                val quote = entry.optString("quote").take(110)
+                                                                unresolvedDialogue += "${chapter.title}: ${quote.ifBlank { "Unattributed dialogue" }}"
+                                                            }
+                                                        }
                                                     }
                                                 }
                                                 analysisOffset += analysisPage.size
                                             }
+                                            check(unresolvedDialogue.isEmpty()) {
+                                                "${unresolvedDialogue.size} dialogue passage(s) still need a reliable character assignment. No voice generation was started, and they were not assigned to the narrator. First examples: ${unresolvedDialogue.take(3).joinToString(" | ")}"
+                                            }
+                                            val narrator = cast.firstOrNull { it.castRole == "narrator" }
+                                                ?: error("The project has no narrator voice role. Re-run local analysis to initialize it.")
                                             val activeCast = cast.filter { it.castRole == "narrator" || it.id in usedCastIds }
                                             val voiceRequests = activeCast.mapNotNull { member ->
                                                 val existing = member.voiceProfileId?.let { app.generatorRepository.getVoiceProfile(it) }
