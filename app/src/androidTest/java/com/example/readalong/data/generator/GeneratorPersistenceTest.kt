@@ -1144,4 +1144,41 @@ class GeneratorPersistenceTest {
     }
 
 
+
+    @Test fun tenThousandChapterProjectIsPersistedAndReadInBoundedPages() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, GeneratorDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        database = db
+        val repository = GeneratorRepository(db)
+        val projectId = "large-book-${UUID.randomUUID()}"
+        repository.createProject(projectId, "Ten thousand chapters", "d".repeat(64), "/private/large-book.epub")
+
+        val total = 10_000
+        var offset = 0
+        while (offset < total) {
+            val count = minOf(GeneratorRepository.DEFAULT_PAGE_SIZE, total - offset)
+            val drafts = (0 until count).map { index ->
+                val ordinal = offset + index
+                GeneratorChapterDraft("Chapter ${ordinal + 1}", ordinal, ordinal + 1)
+            }
+            val saved = repository.ensureChapterBatch(projectId, offset, drafts)
+            assertEquals(count, saved.size)
+            offset += count
+        }
+
+        assertEquals(total, repository.getChapterCount(projectId))
+        val firstPage = repository.getChapterPage(projectId, 0, 200)
+        val middlePage = repository.getChapterPage(projectId, 4_900, 200)
+        val lastPage = repository.getChapterPage(projectId, 9_800, 200)
+        assertEquals(200, firstPage.size)
+        assertEquals(200, middlePage.size)
+        assertEquals(200, lastPage.size)
+        assertEquals((0 until 200).toList(), firstPage.map { it.ordinal })
+        assertEquals((4_900 until 5_100).toList(), middlePage.map { it.ordinal })
+        assertEquals((9_800 until 10_000).toList(), lastPage.map { it.ordinal })
+        assertEquals("Chapter 10000", lastPage.last().title)
+    }
+
 }
