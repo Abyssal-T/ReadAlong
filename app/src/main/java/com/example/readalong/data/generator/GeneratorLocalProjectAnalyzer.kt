@@ -24,18 +24,7 @@ class GeneratorLocalProjectAnalyzer(
         require(buildFingerprint.isNotBlank()) { "Local analysis build fingerprint is missing." }
         val total = repository.getChapterCount(projectId)
         require(total > 0) { "This project has no indexed EPUB chapters." }
-        val knownCast = JSONArray().apply {
-            repository.getCastMembers(projectId).filter { it.castRole != "narrator" }.forEach { member ->
-                put(JSONObject()
-                    .put("speaker_id", member.id)
-                    .put("canonical_name", member.displayName)
-                    .put("identity_kind", member.identityKind)
-                    .put("gender_presentation", member.genderPresentation)
-                    .put("aliases", runCatching { JSONArray(member.aliasesJson) }.getOrDefault(JSONArray()))
-                    .put("notes", member.notes.take(120))
-                    .put("voice_profile_id", member.voiceProfileId))
-            }
-        }
+        var knownCast = buildKnownCast(projectId)
         var offset = 0
         var completed = 0
         var chunks = 0
@@ -62,6 +51,7 @@ class GeneratorLocalProjectAnalyzer(
                         require(excerpt.text.isNotBlank()) {
                             "Chapter ${chapter.title} has no readable text at its saved continuation point."
                         }
+                        knownCast = buildKnownCast(projectId)
                         val boundedCast = GeneratorLocalAnalysisPrompts.boundedKnownCast(knownCast, excerpt.text)
                         val knownIds = (0 until boundedCast.length()).mapNotNull { index ->
                             boundedCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
@@ -96,6 +86,19 @@ class GeneratorLocalProjectAnalyzer(
             return GeneratorLocalProjectAnalysisResult(completed, chunks, total - completed)
         } finally {
             engine.unload()
+        }
+    }
+
+    private suspend fun buildKnownCast(projectId: String): JSONArray = JSONArray().apply {
+        repository.getCastMembers(projectId).filter { it.castRole != "narrator" }.forEach { member ->
+            put(JSONObject()
+                .put("speaker_id", member.id)
+                .put("canonical_name", member.displayName)
+                .put("identity_kind", member.identityKind)
+                .put("gender_presentation", member.genderPresentation)
+                .put("aliases", runCatching { JSONArray(member.aliasesJson) }.getOrDefault(JSONArray()))
+                .put("notes", member.notes.take(120))
+                .put("voice_profile_id", member.voiceProfileId))
         }
     }
 
