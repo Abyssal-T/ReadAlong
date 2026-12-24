@@ -95,6 +95,13 @@ class GeneratorSourceAudioPipeline(
             context = app,
             models = diarizationModels,
             onCheckpoint = { value ->
+                // The engine checkpoints only after it has emitted every turn in a window.
+                // Flush those turns before advancing the durable cursor so a process death
+                // can never skip unpersisted speaker turns on resume.
+                if (pending.isNotEmpty()) {
+                    repository.saveDiarizationTurns(projectId, pending.toList())
+                    pending.clear()
+                }
                 checkpoint = value
                 repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, value, "running")
             },
