@@ -48,6 +48,10 @@ class GeneratorLocalProjectAnalyzer(
                 for (listedChapter in page) {
                     var chapter = listedChapter
                     var analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    if (analysis?.optBoolean("complete") == true) {
+                        completed++
+                        continue
+                    }
                     knownCast = buildKnownCast(projectId)
                     while (analysis?.optBoolean("complete") != true) {
                         val blockOffset = analysis?.optInt("next_block_offset") ?: 0
@@ -160,6 +164,13 @@ class GeneratorLocalProjectAnalyzer(
                 val chapter = listedChapter
                 val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
                 val chunks = analysis.optJSONArray("chunks") ?: continue
+                val hasUnresolvedInChapter = (0 until chunks.length()).any { chunkIndex ->
+                    val dialogue = chunks.optJSONObject(chunkIndex)?.optJSONArray("dialogue") ?: return@any false
+                    (0 until dialogue.length()).any { dialogueIndex ->
+                        dialogue.optJSONObject(dialogueIndex)?.optString("resolved_speaker_id").isNullOrBlank()
+                    }
+                }
+                if (!hasUnresolvedInChapter) continue
                 val knownCast = buildKnownCast(projectId)
                 for (chunkIndex in 0 until chunks.length()) {
                     val record = chunks.optJSONObject(chunkIndex) ?: continue
