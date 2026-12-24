@@ -36,6 +36,28 @@ class GeneratorSourceVoiceRecovery(
         val root = checkpoint?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
         val mappings = root.optJSONObject("speaker_cast_map")
             ?: error("Match detected voices to EPUB characters before recovering voices.")
+        val castMembers = repository.getCastMembers(projectId)
+        val narrator = castMembers.firstOrNull { it.castRole == "narrator" }
+        val narratorVoiceReady = narrator?.voiceProfileId?.let { repository.getVoiceProfile(it)?.status == "ready" } == true
+        if (!narratorVoiceReady) {
+            val names = mappings.names()
+            val mappedIds = (0 until (names?.length() ?: 0)).mapNotNull { names?.optString(it) }.toSet()
+            val likelyNarrator = repository.getSourceSpeakerDurations(projectId)
+                .firstOrNull { it.speakerId !in mappedIds }
+            if (likelyNarrator != null) {
+                val narratorMember = narrator ?: repository.ensureProvisionalCastMember(
+                    projectId, "Narrator", "Automatically identified as the dominant unmatched voice in the source audiobook.",
+                )
+                if (narratorMember.castRole != "narrator") {
+                    repository.saveCastMember(narratorMember.copy(castRole = "narrator"))
+                }
+                mappings.put(likelyNarrator.speakerId, JSONObject()
+                    .put("cast_member_id", narratorMember.id)
+                    .put("matched_utterances", 0)
+                    .put("confidence", 0.80)
+                    .put("source", "dominant_unmatched_voice"))
+            }
+        }
         val skipped = mutableListOf<String>()
         val failures = mutableListOf<String>()
         var cloned = 0

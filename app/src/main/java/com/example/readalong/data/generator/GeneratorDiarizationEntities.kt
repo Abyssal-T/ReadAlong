@@ -29,3 +29,6 @@ data class GeneratorSourceSpeakerTurnEntity(
     val similarity: Double,
     val updatedAt: Long,
 )
+
+/** Aggregate duration used to identify the likely narration voice without loading every turn. */
+data class GeneratorSpeakerDurationRow(val speakerId: String, val durationMs: Long)
