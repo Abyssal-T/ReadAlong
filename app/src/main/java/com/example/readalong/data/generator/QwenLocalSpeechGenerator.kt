@@ -225,7 +225,7 @@ class QwenLocalSpeechGenerator(
                 require(castMember.projectId == project.id) { "Cast member belongs to another project." }
             }
             val referenceSha = sha256(referenceBytes)
-            val fingerprint = sha256("$projectId|$castMemberId|$referenceSha|$referenceTranscript|$CUSTOM_VOICE_MODEL")
+            val fingerprint = sha256("$projectId|$castMemberId|$referenceSha|$referenceTranscript|$modelStore.customVoiceTalker.name")
             val profileId = "clone-${fingerprint.take(32)}"
             val existing = repository.getVoiceProfile(profileId)
             if (existing?.status == "ready" && existing.reusablePromptPath != null &&
@@ -249,7 +249,7 @@ class QwenLocalSpeechGenerator(
                 referenceTranscript = referenceTranscript.trim(),
                 fingerprint = fingerprint,
                 provider = "qwen3-tts-android-cpu-reference-clone",
-                modelVersion = CUSTOM_VOICE_MODEL,
+                modelVersion = modelStore.customVoiceTalker.name,
                 status = "designing",
                 createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                 updatedAt = System.currentTimeMillis(),
