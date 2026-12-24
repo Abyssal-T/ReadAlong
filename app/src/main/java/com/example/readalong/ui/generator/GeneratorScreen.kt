@@ -465,6 +465,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to state.audioUri)
                     }
                     val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
+                    sourceTranscriptCountByProject = sourceTranscriptCountByProject + (project.id to app.generatorRepository.getSourceTranscriptCount(project.id))
                     diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
                     diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
                 }
