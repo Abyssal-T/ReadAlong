@@ -20,7 +20,7 @@ Do not use the existing Qwen3-TTS speech model as if it were a text-analysis mod
 
 ### Runtime selection
 
-The current implementation uses the pinned llama.cpp native runtime with the Qwen3 0.6B Instruct Q4_K_M GGUF model. It uses CPU inference with one active context, a 4,096-token window, bounded excerpts, memory checks, and model SHA-256 verification. The model is downloaded separately from the APK and is excluded from backups and project archives. The runtime and model revisions are recorded in each local result's provenance.
+The current implementation uses the pinned llama.cpp native runtime with the Qwen3 0.6B Instruct Q4_K_M GGUF model for Local-only chapter analysis and optional cloud-result verification. It uses CPU inference with one active context, a 4,096-token window, bounded excerpts, memory checks, resumable model downloads, and model SHA-256 verification. The model is downloaded separately from the APK and is excluded from backups and project archives. The runtime and model revisions are recorded in each local result's provenance.
 
 Do not assume NPU support from the Snapdragon brand alone. Optional acceleration can be evaluated later, but CPU remains the supported fallback. The exact model/runtime combination still requires offline inference, speed, thermal, and quality validation on the target phone before release.
 
@@ -32,7 +32,7 @@ Do not assume NPU support from the Snapdragon brand alone. Optional acceleration
 - **Local only:** no network requests for analysis; provider failure must not silently fall back to cloud.
 - **Cloud only:** use the configured cloud path; local verification is optional and must be visible.
 
-The default recommendation is Cloud first with local verification, while Local only remains a real privacy boundary.
+The app defaults to Local only: book text stays on the phone and no cloud fallback is permitted. Cloud first, Local first with an explicitly enabled fallback, Hybrid, and Cloud only are opt-in modes with visible provider selection.
 
 ## Reconciliation contract
 
