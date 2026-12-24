@@ -1769,7 +1769,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             }
                                             val aligned = alignment.aligned + alignment.alreadyAligned
                                             check(alignment.failed == 0) {
-                                                "${alignment.failed} generated segments could not be aligned. Their audio is preserved; retry alignment before export."
+                                                val details = alignment.failures.take(3).joinToString("; ")
+                                                "${alignment.failed} generated segments could not be aligned. Their audio is preserved; retry alignment before export. " +
+                                                    details
                                             }
                                             loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                             app.generatorM4BExportCoordinator.submitExport(
