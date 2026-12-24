@@ -40,8 +40,8 @@ class GeneratorSourceVoiceRecovery(
             ?: error("Match detected voices to EPUB characters before recovering voices.")
         val castMembers = repository.getCastMembers(projectId)
         val narrator = castMembers.firstOrNull { it.castRole == "narrator" }
-        val names = mappings.names()
-            val mappedIds = (0 until (names?.length() ?: 0)).mapNotNull { names?.optString(it) }.toSet()
+        val mappedNames = mappings.names()
+        val mappedIds = (0 until (mappedNames?.length() ?: 0)).mapNotNull { mappedNames?.optString(it) }.toSet()
             val likelyNarrator = repository.getSourceSpeakerDurations(projectId)
                 .firstOrNull { it.speakerId !in mappedIds }
             if (likelyNarrator != null) {
