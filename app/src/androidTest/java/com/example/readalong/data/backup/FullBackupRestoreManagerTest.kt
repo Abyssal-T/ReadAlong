@@ -123,6 +123,11 @@ class FullBackupRestoreManagerTest {
                 writeTarEntry(tar, "files/", byteArrayOf(), '5')
                 entries.forEach { (name, bytes) -> writeTarEntry(tar, name, bytes) }
                 writeTarEntry(tar, "files/legacy-restore-check.txt", "restored".toByteArray())
+                writeGnuLongNameEntry(
+                    tar,
+                    "files/imported-epubs/very-long-book-export-directory-name-that-exceeds-the-classic-tar-name-field/fonts/manifest.json",
+                    """{"fonts":["embedded-font.otf"]}""".toByteArray(),
+                )
                 writeTarEntry(tar, "shared_prefs/generator_github_auth.xml", "<string name=\"encrypted_token\">secret</string>".toByteArray())
                 writeTarEntry(tar, "files/generator-analysis-models/model.gguf", byteArrayOf(1, 2, 3))
                 writeTarEntry(tar, "files/recognition/temporary.pcm", byteArrayOf(4, 5, 6))
@@ -155,6 +160,13 @@ class FullBackupRestoreManagerTest {
                 restoredGeneratorDb.close()
             }
             assertTrue(File(staged, "files/legacy-restore-check.txt").readText() == "restored")
+            assertEquals(
+                """{"fonts":["embedded-font.otf"]}""",
+                File(
+                    staged,
+                    "files/imported-epubs/very-long-book-export-directory-name-that-exceeds-the-classic-tar-name-field/fonts/manifest.json",
+                ).readText(),
+            )
             assertTrue(!File(staged, "shared_prefs").exists())
             assertTrue(!File(staged, "files/generator-analysis-models").exists())
             assertTrue(!File(staged, "files/recognition").exists())
@@ -162,6 +174,17 @@ class FullBackupRestoreManagerTest {
             FullBackupRestoreManager.cancelPreparedRestore(app)
             legacyArchive.delete()
         }
+    }
+
+    private fun writeGnuLongNameEntry(
+        output: java.io.OutputStream,
+        path: String,
+        bytes: ByteArray,
+    ) {
+        // GNU tar stores a long path in a type-L metadata record, followed by
+        // a normal file header whose short name is ignored by the importer.
+        writeTarEntry(output, "././@LongLink", path.toByteArray(Charsets.UTF_8) + byteArrayOf(0), 'L')
+        writeTarEntry(output, "placeholder", bytes, '0')
     }
 
     private fun writeTarEntry(
