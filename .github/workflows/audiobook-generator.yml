@@ -212,11 +212,13 @@ jobs:
             # APK is a separate test package and may be signed by AGP with its test/debug key;
             # verify it independently above rather than requiring identical certificates.
             app_cert="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ { gsub(":", "", $2); print tolower($2) }')"
-            keystore_cert="$(keytool -exportcert -rfc \
+            # keytool already reports the certificate SHA-256 fingerprint; parse it
+            # directly instead of piping PEM through OpenSSL (which can fail on JKS output).
+            keystore_cert="$(keytool -list -v \
               -alias "$READALONG_KEY_ALIAS" \
               -keystore "$RUNNER_TEMP/readalong-release.jks" \
               -storepass "$READALONG_KEYSTORE_PASSWORD" | \
-              openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//;s/://g' | tr '[:upper:]' '[:lower:]')"
+              awk -F': ' '/SHA256: / { gsub(":", "", $2); print tolower($2); exit }')"
             test -n "$app_cert"
             test -n "$keystore_cert"
             test "$app_cert" = "$keystore_cert"
