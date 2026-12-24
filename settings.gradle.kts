@@ -30,7 +30,7 @@ dependencyResolutionManagement {
         // Maven Central rate limits cannot block resolution before Gradle tries JitPack.
         maven {
             url = uri("https://jitpack.io")
-            content { includeGroup("com.github.k2-fsa") }
+            content { includeGroupByRegex("com\\.github\\.k2-fsa(\\.sherpa-onnx)?") }
         }
         mavenCentral()
     }
