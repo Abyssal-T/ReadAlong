@@ -6,6 +6,8 @@ import com.example.readalong.data.transcription.AudioDecoder
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 data class SourceVoiceRecoveryResult(
@@ -93,11 +95,11 @@ class GeneratorSourceVoiceRecovery(
                 val wav = File(app.cacheDir, "source-voice-$projectId-$detectedSpeakerId.wav")
                 try {
                     onProgress("Extracting a clean voice sample for ${castMember.displayName}…")
-                    val decoded = AudioDecoder(app).decode(Uri.parse(audioUri), startMs, endMs - startMs, pcm)
+                    val decoded = withContext(Dispatchers.IO) { AudioDecoder(app).decode(Uri.parse(audioUri), startMs, endMs - startMs, pcm) }
                     require(decoded >= MIN_CLIP_MS && pcm.isFile && pcm.length() > 0L) {
                         "Could not decode a clean reference clip for ${castMember.displayName}."
                     }
-                    writeWav(pcm, wav)
+                    withContext(Dispatchers.IO) { writeWav(pcm, wav) }
                     onProgress("Building a reusable local Qwen voice for ${castMember.displayName}…")
                     speechGenerator.createClonedVoiceFromReference(
                         projectId = projectId,

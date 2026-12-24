@@ -1119,6 +1119,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         durationMs = state.durationMs,
                                                         checkpoint = state.checkpointJson,
                                                         onProgress = { progress -> qwenProgress = progress },
+                                                        onModelProgress = { progress ->
+                                                            scope.launch {
+                                                                val total = progress.totalBytes?.takeIf { it > 0L }
+                                                                qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
+                                                                else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
+                                                            }
+                                                        },
                                                     )
                                                     castByProject = castByProject + (
                                                         project.id to app.generatorRepository.getCastMembers(project.id)
