@@ -7,6 +7,8 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+const val GENERATOR_DATABASE_SCHEMA_VERSION = 8
+
 /** Separate database keeps generator iteration isolated from ReadAlong's established library schema. */
 @Database(
     entities = [
@@ -23,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GeneratorSourceSpeakerTurnEntity::class,
         GeneratorSourceTranscriptEntity::class,
     ],
-    version = 8,
+    version = GENERATOR_DATABASE_SCHEMA_VERSION,
     exportSchema = true,
 )
 abstract class GeneratorDatabase : RoomDatabase() {

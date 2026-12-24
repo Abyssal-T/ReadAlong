@@ -200,8 +200,8 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                         localResult.toString(),
                     )
                     verified++
-                    discrepancyCount = saved.optInt("discrepancy_count")
-                    unresolvedCount = saved.optInt("unresolved_count")
+                    discrepancyCount += saved.optInt("discrepancy_count")
+                    unresolvedCount += saved.optInt("unresolved_count")
                     lastMessage = "Verified cloud chunk ${index + 1}; ${saved.optInt("unresolved_count")} differences remain for review."
                     DebugLog.record(
                         app,
@@ -209,9 +209,7 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                         "Verified recovered cloud analysis; chapter=${chapter.id}; chunk=${index}; discrepancies=${saved.optInt("discrepancy_count")}",
                     )
                 }
-                if (verified >= maxChunks) break
                 }
-                if (verified >= maxChunks) break
                 chapterOffset += chapters.size
             }
         } catch (cancelled: CancellationException) {

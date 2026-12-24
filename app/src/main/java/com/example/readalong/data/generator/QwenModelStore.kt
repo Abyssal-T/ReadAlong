@@ -104,6 +104,13 @@ class QwenModelStore(private val root: File) {
                     }
                     if (response !in 200..299) error("Model download failed for ${file.name}: HTTP $response")
                     val responseLength = connection.getHeaderFieldLong("Content-Length", -1L)
+                    if (responseLength > 0L) {
+                        val requiredForResponse = responseLength + 64L * 1024L * 1024L
+                        require(StatFs(root.absolutePath).availableBytes >= requiredForResponse) {
+                            "Not enough free phone storage for the remaining ${file.name} download. Free at least " +
+                                (requiredForResponse / (1024L * 1024L)) + " MB."
+                        }
+                    }
                     val total = if (responseLength >= 0L) responseLength + offset else file.exactBytes
                     connection.inputStream.use { input ->
                         FileOutputStream(partial, offset > 0L).use { output ->

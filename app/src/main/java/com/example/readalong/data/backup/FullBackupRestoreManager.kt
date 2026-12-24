@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.os.StatFs
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.readalong.ReadAlongApplication
+import com.example.readalong.data.generator.GENERATOR_DATABASE_SCHEMA_VERSION
+import com.example.readalong.data.local.READALONG_DATABASE_SCHEMA_VERSION
 import java.io.File
 import java.io.FileInputStream
 import java.io.DataInputStream
@@ -875,6 +877,6 @@ object FullBackupRestoreManager {
     private val EXCLUDED_DIRECTORIES = setOf("qwen3-tts-models", "generator-analysis-models", "recognition")
     private val RESTORE_PRESERVED_DIRECTORIES = setOf("qwen3-tts-models", "generator-analysis-models")
     private val EXCLUDED_FILES = setOf("debug-log.txt", "last-crash.txt", "background-failures.txt", "full-restore-complete.txt")
-    private const val MAX_READALONG_DB_VERSION = 10
-    private const val MAX_GENERATOR_DB_VERSION = 8
+    private const val MAX_READALONG_DB_VERSION = READALONG_DATABASE_SCHEMA_VERSION
+    private const val MAX_GENERATOR_DB_VERSION = GENERATOR_DATABASE_SCHEMA_VERSION
 }

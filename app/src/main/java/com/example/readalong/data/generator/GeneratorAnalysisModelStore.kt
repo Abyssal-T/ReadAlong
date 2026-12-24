@@ -31,7 +31,7 @@ data class GeneratorAnalysisModelStatus(
 )
 
 /**
- * Optional local verifier model package. This store only downloads and verifies weights;
+ * Phone-local chapter-analysis model package. This store downloads and verifies weights;
  * the native llama.cpp execution backend is a separate capability gate.
  */
 class GeneratorAnalysisModelStore(context: Context) {
@@ -90,7 +90,7 @@ class GeneratorAnalysisModelStore(context: Context) {
                 }
                 val requiredBytes = (MAX_MODEL_BYTES - offset).coerceAtLeast(0L) + 64L * 1024L * 1024L
                 require(StatFs(app.filesDir.absolutePath).availableBytes >= requiredBytes) {
-                    "Free at least ${requiredBytes / (1024L * 1024L)} MB to resume the local analysis model download."
+                    "Free at least ${requiredBytes / (1024L * 1024L)} MB on the phone to download or resume the local analysis model."
                 }
                 connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 30_000
@@ -134,6 +134,7 @@ class GeneratorAnalysisModelStore(context: Context) {
                     FileOutputStream(partial, offset > 0L).use { output ->
                         val buffer = ByteArray(256 * 1024)
                         var downloaded = offset
+                        var lastProgressAt = 0L
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
@@ -141,13 +142,18 @@ class GeneratorAnalysisModelStore(context: Context) {
                             downloaded = Math.addExact(downloaded, count.toLong())
                             require(downloaded <= MAX_MODEL_BYTES) { "Model download exceeded the allowed size." }
                             output.write(buffer, 0, count)
-                            onProgress(GeneratorAnalysisModelProgress(downloaded, total))
+                            val now = System.currentTimeMillis()
+                            if (now - lastProgressAt >= 300L) {
+                                lastProgressAt = now
+                                onProgress(GeneratorAnalysisModelProgress(downloaded, total))
+                            }
                         }
                         output.flush()
                         output.fd.sync()
                     }
                 }
                 val downloaded = partial.length()
+                onProgress(GeneratorAnalysisModelProgress(downloaded, total))
                 require(downloaded in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
                     "Downloaded model is incomplete. Its partial file has been kept so the download can resume."
                 }
@@ -170,7 +176,7 @@ class GeneratorAnalysisModelStore(context: Context) {
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "model-download-paused", "Local analysis model download was cancelled; partial bytes were preserved.")
                 throw cancelled
             } catch (failure: Exception) {
-                com.example.readalong.data.diagnostics.DebugLog.record(app, "model-error", "Local analysis model download failed; a valid partial file is retained for retry.", failure)
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "model-error", "Local analysis model download failed; any resumable partial download is retained for retry. Integrity failures are discarded.", failure)
                 throw failure
             } finally {
                 connection?.disconnect()
