@@ -64,10 +64,11 @@ class LocalSpeakerDiarizationEngine(
                         currentCoroutineContext().ensureActive()
                         val start = cursor + (segment.getStart() * 1000.0).toLong()
                         val end = cursor + (segment.getEnd() * 1000.0).toLong()
-                        val midpoint = (start + end) / 2
-                        val left = if (cursor == 0L) 0L else cursor + WINDOW_OVERLAP_MS / 2
-                        val right = if (cursor + length >= durationMs) durationMs else cursor + WINDOW_MS - WINDOW_OVERLAP_MS / 2
-                        if (midpoint < left || midpoint >= right || end <= start) continue
+                        val left = if (cursor == 0L) 0L else cursor + WINDOW_OVERLAP_MS
+                        val right = minOf(durationMs, cursor + length)
+                        // Windows overlap by two seconds, but turns are assigned by their start
+                        // timestamp to exactly one window so a boundary utterance is not duplicated.
+                        if (start < left || start >= right || end <= start) continue
                         val from = (segment.getStart() * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
                         val until = (segment.getEnd() * SAMPLE_RATE).toInt().coerceIn(from, samples.size)
                         if (until - from < SAMPLE_RATE / 2) continue

@@ -60,6 +60,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
 
     suspend fun getDiarizationState(projectId: String) = dao.diarizationState(projectId)
     suspend fun getSourceSpeakerTurns(projectId: String) = dao.sourceSpeakerTurns(projectId)
+    suspend fun clearDiarizationTurns(projectId: String) = dao.clearSourceSpeakerTurns(projectId)
 
     suspend fun saveDiarizationState(projectId: String, audioUri: String, durationMs: Long, checkpointJson: String?, status: String) {
         require(projectId.isNotBlank() && audioUri.isNotBlank() && durationMs > 0)

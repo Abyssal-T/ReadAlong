@@ -65,8 +65,8 @@ data class AppPreferences(
     /** The language Whistle transcribes in: a [com.example.readalong.domain.transcription.TranscriptionLanguages] code, or "auto" to detect it. */
     val transcriptionLanguage: String = com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO,
     /** Text-analysis provider policy; speech synthesis remains independently local. */
-    val generatorAnalysisMode: String = "CLOUD_FIRST",
-    val generatorCloudAllowed: Boolean = true,
+    val generatorAnalysisMode: String = "LOCAL_ONLY",
+    val generatorCloudAllowed: Boolean = false,
     val generatorCloudFallbackAllowed: Boolean = false,
     /** App version for which the installed local model completed its on-device smoke test. */
     val generatorLocalAnalysisValidatedVersion: String = "",
@@ -121,7 +121,7 @@ class AppPreferencesStore(private val context: Context) {
         (p[intPreferencesKey("reset_volume")] ?: 40).coerceIn(0, 100),
         p[stringPreferencesKey("transcription_language")]?.takeIf { com.example.readalong.domain.transcription.TranscriptionLanguages.valid(it) }
             ?: com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO,
-        p[stringPreferencesKey("generator_analysis_mode")]?.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "CLOUD_FIRST",
+        p[stringPreferencesKey("generator_analysis_mode")]?.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "LOCAL_ONLY",
         p[booleanPreferencesKey("generator_cloud_allowed")] ?: true,
         p[booleanPreferencesKey("generator_cloud_fallback_allowed")] ?: false,
         p[stringPreferencesKey("generator_local_analysis_validated_version")] ?: "",

@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.data.local.ImportedEpubEntity
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collect
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -265,7 +266,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 } ?: error("Could not read the audiobook duration.")
                 require(duration > 0) { "Selected audio has no playable duration." }
                 diarizationAudioUriByProject = diarizationAudioUriByProject + (projectId to uri.toString())
-                app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
+                val previous = app.generatorRepository.getDiarizationState(projectId)
+                if (previous?.audioUri != uri.toString()) {
+                    app.generatorRepository.clearDiarizationTurns(projectId)
+                    app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
+                } else if (previous == null) {
+                    app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
+                }
                 val turns = app.generatorRepository.getSourceSpeakerTurns(projectId)
                 diarizationTurnCountByProject = diarizationTurnCountByProject + (projectId to turns.size)
                 diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (projectId to turns.map { it.speakerId }.distinct().size)
@@ -386,7 +393,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
 
     val selectedAnalysisMode = runCatching {
         com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
-    }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST)
+    }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.LOCAL_ONLY)
     val currentProviderPlan = com.example.readalong.data.generator.GeneratorAnalysisProviderPolicy.plan(
         selectedAnalysisMode,
         com.example.readalong.data.generator.GeneratorAnalysisAvailability(
@@ -505,7 +512,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             }
 
             Text(
-                "Your EPUB project, cast, voice profiles, checkpoints, and generated audio stay on this phone. Qwen speech runs locally; GitHub Actions handles Gemini chapter analysis and final M4B assembly. Encrypted temporary transfer uses GitHub itself—no Cloudflare account or cloud GPU is needed.",
+                "Your EPUB, audiobook, transcripts, cast, voice profiles, generated audio, synchronization, and M4B export stay on this phone. Local Qwen models handle analysis and speech generation. Cloud analysis is optional and disabled by default; GitHub is only needed for APK builds and distribution.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Card(Modifier.fillMaxWidth()) {
@@ -961,11 +968,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 diarizationRunningProjectId = project.id
                                                 try {
                                                     app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, state.checkpointJson, "running")
+                                                    var latestCheckpoint = state.checkpointJson
                                                     val pending = mutableListOf<com.example.readalong.data.generator.DetectedSpeakerTurn>()
                                                     val engine = com.example.readalong.data.generator.LocalSpeakerDiarizationEngine(
                                                         context = context,
                                                         models = diarizationModelStore,
                                                         onCheckpoint = { checkpoint ->
+                                                            latestCheckpoint = checkpoint
                                                             app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, checkpoint, "running")
                                                         },
                                                         onProgress = { progress ->
@@ -980,7 +989,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         }
                                                     }
                                                     if (pending.isNotEmpty()) app.generatorRepository.saveDiarizationTurns(project.id, pending)
-                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, state.checkpointJson, "completed")
+                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, latestCheckpoint, "completed")
                                                     val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
                                                     diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
                                                     diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
@@ -988,7 +997,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
                                                 } catch (failure: Exception) {
-                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, state.checkpointJson, "failed")
+                                                    app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, latestCheckpoint, "failed")
                                                     message = failure.message ?: "Local speaker detection failed."
                                                 } finally { diarizationRunningProjectId = null }
                                             }
