@@ -76,9 +76,6 @@ class GeneratorAnalysisModelStore(context: Context) {
         withContext(Dispatchers.IO) {
             val current = status()
             if (current.verified) return@withContext model
-            require(current.availableBytes >= REQUIRED_FREE_BYTES) {
-                "Free at least 1.5 GB before downloading the local analysis model."
-            }
             check(root.exists() || root.mkdirs()) { "Could not create local analysis model storage." }
             val partial = File(root, "$MODEL_FILE.partial")
             var connection: HttpURLConnection? = null
