@@ -1720,6 +1720,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 plannedSegments += result.createdOrReusedSegments
                                                 qwenProgress = "Planned $plannedSegments speech segments across $plannedChapters chapters"
                                             }
+                                            speechGenerationPaused = false
+                                            speechGenerationRunning = true
                                             val generated = app.generatorQwenSpeechGenerator.generateProjectSegments(project.id) { done, total, segmentId ->
                                                 scope.launch { qwenProgress = "Generated speech $done of $total · ${segmentId.take(14)}" }
                                             }
@@ -1764,6 +1766,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             )
                                             message = failure.message ?: "Full audiobook generation stopped."
                                         } finally {
+                                            speechGenerationRunning = false
                                             loading = false
                                             qwenProgress = null
                                         }
