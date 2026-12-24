@@ -770,9 +770,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
                     "Could not detach the unused source voice profile."
                 }
             }
-            val combinedNotes = listOf(target.notes, source.notes).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("
-
-").take(4_000)
+            val combinedNotes = listOf(target.notes, source.notes).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n\n").take(4_000)
             dao.putCastMember(target.copy(
                 identityKind = if (source.identityKind == "confirmed" || target.identityKind == "confirmed") "confirmed" else target.identityKind,
                 genderPresentation = if (target.genderPresentation == "neutral") source.genderPresentation else target.genderPresentation,
