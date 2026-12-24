@@ -53,8 +53,13 @@ class GeneratorSourceCharacterMatcher(
             val chapters = repository.getChapterPage(projectId, chapterOffset, CHAPTER_PAGE_SIZE)
             if (chapters.isEmpty()) break
             for (chapter in chapters) {
-                val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
-                if (!analysis.optBoolean("complete")) continue
+                val chapterCursorStart = audioCursor
+                var matchedInChapter = false
+                val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                if (analysis == null || !analysis.optBoolean("complete")) {
+                    audioCursor = minOf(transcriptCount, audioCursor + SKIP_AFTER_EMPTY_CHAPTER)
+                    continue
+                }
                 val dialogue = analysis.optJSONArray("dialogue") ?: JSONArray()
                 for (dialogueIndex in 0 until dialogue.length()) {
                     val row = dialogue.optJSONObject(dialogueIndex) ?: continue
@@ -95,7 +100,11 @@ class GeneratorSourceCharacterMatcher(
                             perSpeaker[castId] = (perSpeaker[castId] ?: 0) + 1
                         }
                         audioCursor = bestIndex + bestLength
+                        matchedInChapter = true
                     }
+                }
+                if (!matchedInChapter && audioCursor == chapterCursorStart) {
+                    audioCursor = minOf(transcriptCount, audioCursor + SKIP_AFTER_EMPTY_CHAPTER)
                 }
             }
             chapterOffset += chapters.size
@@ -152,7 +161,8 @@ class GeneratorSourceCharacterMatcher(
     companion object {
         private const val PAGE_SIZE = 200
         private const val CHAPTER_PAGE_SIZE = 10
-        private const val SEARCH_AHEAD = 32
+        private const val SEARCH_AHEAD = 128
+        private const val SKIP_AFTER_EMPTY_CHAPTER = 16
         private const val MAX_JOINED_TRANSCRIPTS = 3
         private const val MIN_QUOTE_WORDS = 4
         private const val MIN_MATCH_SCORE = 0.70
