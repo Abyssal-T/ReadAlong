@@ -30,6 +30,7 @@ class LocalSpeakerDiarizationEngine(
     context: Context,
     private val models: SpeakerDiarizationModelStore,
     private val onCheckpoint: suspend (String) -> Unit = {},
+    private val onWindowCompleted: suspend (List<DetectedSpeakerTurn>) -> Unit = {},
     private val onProgress: suspend (DiarizationProgress) -> Unit = {},
 ) {
     private val app = context.applicationContext
@@ -88,6 +89,7 @@ class LocalSpeakerDiarizationEngine(
                 val samples = FloatArray(raw.size / 4)
                 val pcm = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
                 for (i in samples.indices) samples[i] = pcm.float
+                val windowTurns = ArrayList<DetectedSpeakerTurn>()
                 if (samples.size >= SAMPLE_RATE) {
                     val segments = diarizer.process(samples).sortedBy { it.start }
                     for (segment in segments) {
@@ -121,18 +123,19 @@ class LocalSpeakerDiarizationEngine(
                         val assignment = clusterer.assign(
                             SpeakerEmbeddingClusterer.Turn(start, end, vector, confidence)
                         )
-                        emit(
-                            DetectedSpeakerTurn(
-                                assignment.speakerId,
-                                start,
-                                end,
-                                confidence,
-                                assignment.similarity,
-                            )
+                        val detectedTurn = DetectedSpeakerTurn(
+                            assignment.speakerId,
+                            start,
+                            end,
+                            confidence,
+                            assignment.similarity,
                         )
+                        windowTurns += detectedTurn
+                        emit(detectedTurn)
                     }
                 }
                 cursor = windowStartMs + WINDOW_HOP_MS
+                if (windowTurns.isNotEmpty()) onWindowCompleted(windowTurns)
                 onCheckpoint(
                     JSONObject()
                         .put("schema_version", 1)

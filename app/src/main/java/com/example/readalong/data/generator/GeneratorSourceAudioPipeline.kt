@@ -90,18 +90,13 @@ class GeneratorSourceAudioPipeline(
 
         onProgress("Detecting speakers across the source audiobook…")
         repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "running")
-        val pending = ArrayList<DetectedSpeakerTurn>(100)
         val diarizer = LocalSpeakerDiarizationEngine(
             context = app,
             models = diarizationModels,
+            onWindowCompleted = { turns ->
+                repository.saveDiarizationTurns(projectId, turns)
+            },
             onCheckpoint = { value ->
-                // The engine checkpoints only after it has emitted every turn in a window.
-                // Flush those turns before advancing the durable cursor so a process death
-                // can never skip unpersisted speaker turns on resume.
-                if (pending.isNotEmpty()) {
-                    repository.saveDiarizationTurns(projectId, pending.toList())
-                    pending.clear()
-                }
                 checkpoint = value
                 repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, value, "running")
             },
@@ -110,14 +105,7 @@ class GeneratorSourceAudioPipeline(
             },
         )
         try {
-            diarizer.diarize(Uri.parse(state.audioUri), state.durationMs, checkpoint).collect { turn ->
-                pending += turn
-                if (pending.size >= 100) {
-                    repository.saveDiarizationTurns(projectId, pending.toList())
-                    pending.clear()
-                }
-            }
-            if (pending.isNotEmpty()) repository.saveDiarizationTurns(projectId, pending.toList())
+            diarizer.diarize(Uri.parse(state.audioUri), state.durationMs, checkpoint).collect { }
         } catch (cancelled: CancellationException) {
             repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "paused")
             throw cancelled

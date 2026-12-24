@@ -977,26 +977,23 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 var latestCheckpoint = state.checkpointJson
                                                 try {
                                                     app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, latestCheckpoint, "running")
-                                                    val pending = mutableListOf<com.example.readalong.data.generator.DetectedSpeakerTurn>()
                                                     val engine = com.example.readalong.data.generator.LocalSpeakerDiarizationEngine(
                                                         context = context,
                                                         models = diarizationModelStore,
+                                                        onWindowCompleted = { turns ->
+                                                            app.generatorRepository.saveDiarizationTurns(project.id, turns)
+                                                        },
                                                         onCheckpoint = { checkpoint ->
                                                             latestCheckpoint = checkpoint
                                                             app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, checkpoint, "running")
                                                         },
                                                         onProgress = { progress ->
-                                                            diarizationProgressByProject = diarizationProgressByProject + (project.id to "${progress.processedMs / 1000}s / ${progress.totalMs / 1000}s")
+                                                            scope.launch {
+                                                                diarizationProgressByProject = diarizationProgressByProject + (project.id to "${progress.processedMs / 1000}s / ${progress.totalMs / 1000}s")
+                                                            }
                                                         },
                                                     )
-                                                    engine.diarize(Uri.parse(state.audioUri), state.durationMs, state.checkpointJson).collect { turn ->
-                                                        pending += turn
-                                                        if (pending.size >= 100) {
-                                                            app.generatorRepository.saveDiarizationTurns(project.id, pending.toList())
-                                                            pending.clear()
-                                                        }
-                                                    }
-                                                    if (pending.isNotEmpty()) app.generatorRepository.saveDiarizationTurns(project.id, pending)
+                                                    engine.diarize(Uri.parse(state.audioUri), state.durationMs, state.checkpointJson).collect { }
                                                     app.generatorRepository.saveDiarizationState(project.id, state.audioUri, state.durationMs, latestCheckpoint, "completed")
                                                     val turnCount = app.generatorRepository.getSourceSpeakerTurnCount(project.id)
                                                     val speakerCount = app.generatorRepository.getSourceSpeakerIds(project.id).size
