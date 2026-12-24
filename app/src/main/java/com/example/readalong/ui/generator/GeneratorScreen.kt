@@ -1895,7 +1895,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             aligned = alignment.aligned + alignment.alreadyAligned
                                             failed = alignment.failed
                                             loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
-                                            message = "Saved word-level timing for $aligned segments. ${if (failed > 0) "$failed segments need retry." else ""}"
+                                            val detail = alignment.failures.take(3).joinToString("; ")
+                                            message = "Saved word-level timing for $aligned segments. " +
+                                                (if (failed > 0) "$failed segments need retry. $detail" else "")
                                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                             throw cancelled
                                         } catch (failure: Exception) {
@@ -2247,7 +2249,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                         project.id, chapter.id, 0,
                                                         com.example.readalong.data.generator.GeneratorRepository.DEFAULT_PAGE_SIZE,
                                                     ))
-                                                message = "Saved real word-level timestamps for $aligned segments. ${if (failed > 0) "$failed segments need an alignment retry." else ""}"
+                                                val detail = alignment.failures.take(3).joinToString("; ")
+                                                message = "Saved real word-level timestamps for $aligned segments. " +
+                                                    (if (failed > 0) "$failed segments need an alignment retry. $detail" else "")
                                             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                                                 message = failure.message ?: "Could not align generated speech."
