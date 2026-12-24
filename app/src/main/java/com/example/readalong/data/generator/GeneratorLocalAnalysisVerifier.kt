@@ -66,8 +66,7 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
         var verified = 0
         var pendingTotal = 0
         var skipped = 0
-        var discrepancyCount = 0
-        var unresolvedCount = 0
+        val comparisonCountsByChapter = linkedMapOf<String, Pair<Int, Int>>()
         var lastMessage = "No cloud chunks are waiting for local verification."
 
         try {
@@ -200,8 +199,11 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
                         localResult.toString(),
                     )
                     verified++
-                    discrepancyCount += saved.optInt("discrepancy_count")
-                    unresolvedCount += saved.optInt("unresolved_count")
+                    // saveProviderComparison returns the aggregate for the whole chapter.
+                    // Replace that chapter's previous aggregate instead of double-counting it
+                    // when this verification batch processes multiple chunks from the same chapter.
+                    comparisonCountsByChapter[chapter.id] =
+                        saved.optInt("discrepancy_count") to saved.optInt("unresolved_count")
                     lastMessage = "Verified cloud chunk ${index + 1}; ${saved.optInt("unresolved_count")} differences remain for review."
                     DebugLog.record(
                         app,
@@ -218,6 +220,8 @@ class GeneratorLocalAnalysisVerifier(private val app: ReadAlongApplication) {
             runCatching { app.generatorLocalAnalysisEngine.unload() }
         }
 
+        val discrepancyCount = comparisonCountsByChapter.values.sumOf { it.first }
+        val unresolvedCount = comparisonCountsByChapter.values.sumOf { it.second }
         val stillPending = (pendingTotal - verified - skipped).coerceAtLeast(0)
         return GeneratorLocalVerificationResult(
             verifiedChunks = verified,
