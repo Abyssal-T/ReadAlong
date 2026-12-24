@@ -107,6 +107,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
+    var speakerReviewOffsetByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var castMergeMenuKey by remember { mutableStateOf<String?>(null) }
     var castRoleMenuKey by remember { mutableStateOf<String?>(null) }
     var newCharacterNameByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -1505,7 +1506,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     "Review these before planning speech. Unreviewed dialogue is not automatically assigned to a character.",
                                     style = MaterialTheme.typography.bodySmall,
                                 )
-                                unresolvedDialogue.take(30).forEach { (chapter, dialogueIndex, entry) ->
+                                val reviewOffset = (speakerReviewOffsetByProject[project.id] ?: 0)
+                                    .coerceIn(0, (unresolvedDialogue.size - 1).coerceAtLeast(0))
+                                Text(
+                                    "Showing ${reviewOffset + 1}–${minOf(reviewOffset + 30, unresolvedDialogue.size)} of ${unresolvedDialogue.size}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                unresolvedDialogue.drop(reviewOffset).take(30).forEach { (chapter, dialogueIndex, entry) ->
                                     val reviewKey = "${chapter.id}:$dialogueIndex"
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
@@ -1550,6 +1557,22 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             }
                                         }
                                     }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        enabled = reviewOffset > 0,
+                                        onClick = {
+                                            speakerReviewOffsetByProject = speakerReviewOffsetByProject +
+                                                (project.id to (reviewOffset - 30).coerceAtLeast(0))
+                                        },
+                                    ) { Text("Previous 30") }
+                                    OutlinedButton(
+                                        enabled = reviewOffset + 30 < unresolvedDialogue.size,
+                                        onClick = {
+                                            speakerReviewOffsetByProject = speakerReviewOffsetByProject +
+                                                (project.id to (reviewOffset + 30))
+                                        },
+                                    ) { Text("Next 30") }
                                 }
                             }
                             val analyzedChapters = chaptersByProject[project.id].orEmpty().filter { chapter ->
