@@ -152,8 +152,13 @@ jobs:
               -keypass "$READALONG_KEY_PASSWORD" \
               -file "$RUNNER_TEMP/readalong-signing-check.csr" >/dev/null 2>&1; then
               rm -f "$RUNNER_TEMP/readalong-signing-check.csr"
-              echo "READALONG_SIGNING_CONFIGURED=true" >> "$GITHUB_ENV"
-              echo "Persistent APK signing identity validated."
+              {
+                echo "READALONG_SIGNING_CONFIGURED=true"
+                echo "READALONG_KEYSTORE_PASSWORD=$READALONG_KEYSTORE_PASSWORD"
+                echo "READALONG_KEY_ALIAS=$READALONG_KEY_ALIAS"
+                echo "READALONG_KEY_PASSWORD=$READALONG_KEY_PASSWORD"
+              } >> "$GITHUB_ENV"
+              echo "Persistent APK signing identity validated and passed to the build step."
             else
               rm -f "$RUNNER_TEMP/readalong-release.jks" "$RUNNER_TEMP/readalong-signing-check.csr"
               echo "::warning::Configured APK keystore or credentials are invalid. This build will use the temporary debug key; fix the repository signing secrets to enable update-compatible APKs."
