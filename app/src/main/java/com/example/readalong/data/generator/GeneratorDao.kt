@@ -26,6 +26,7 @@ interface GeneratorDao {
     @Query("SELECT COUNT(*) FROM generator_source_transcripts WHERE projectId = :projectId") suspend fun sourceTranscriptCount(projectId: String): Int
     @Query("SELECT MAX(endMs) FROM generator_source_transcripts WHERE projectId = :projectId") suspend fun sourceTranscriptMaxEnd(projectId: String): Long?
     @Query("SELECT * FROM generator_source_transcripts WHERE projectId = :projectId ORDER BY startMs LIMIT :limit OFFSET :offset") suspend fun sourceTranscriptPage(projectId: String, offset: Int, limit: Int): List<GeneratorSourceTranscriptEntity>
+    @Query("SELECT * FROM generator_source_transcripts WHERE projectId = :projectId AND speakerId = :speakerId AND confidence >= :minimumConfidence AND endMs - startMs BETWEEN 2_000 AND 15_000 AND LENGTH(text) BETWEEN 20 AND 500 ORDER BY confidence DESC LIMIT :limit") suspend fun bestSourceTranscriptsForSpeaker(projectId: String, speakerId: String, minimumConfidence: Double, limit: Int): List<GeneratorSourceTranscriptEntity>
     @Query("SELECT * FROM generator_source_transcripts WHERE projectId = :projectId ORDER BY startMs") suspend fun sourceTranscripts(projectId: String): List<GeneratorSourceTranscriptEntity>
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun importSourceTranscripts(values: List<GeneratorSourceTranscriptEntity>)
     @Query("DELETE FROM generator_source_transcripts WHERE projectId = :projectId") suspend fun clearSourceTranscripts(projectId: String)

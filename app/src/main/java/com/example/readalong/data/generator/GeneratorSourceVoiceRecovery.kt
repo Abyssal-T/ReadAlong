@@ -1,0 +1,155 @@
+package com.example.readalong.data.generator
+
+import android.content.Context
+import android.net.Uri
+import com.example.readalong.data.transcription.AudioDecoder
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.json.JSONObject
+
+data class SourceVoiceRecoveryResult(
+    val cloned: Int,
+    val skipped: List<String>,
+    val failures: List<String>,
+)
+
+/**
+ * Recovers original audiobook voices without manual WAV selection. It only clones from a
+ * high-confidence ASR passage whose diarization turns are overwhelmingly one speaker.
+ */
+class GeneratorSourceVoiceRecovery(
+    context: Context,
+    private val repository: GeneratorRepository,
+    private val speechGenerator: QwenLocalSpeechGenerator,
+) {
+    private val app = context.applicationContext
+
+    suspend fun recover(
+        projectId: String,
+        audioUri: String,
+        durationMs: Long,
+        checkpoint: String?,
+        onProgress: suspend (String) -> Unit = {},
+        onModelProgress: (QwenDownloadProgress) -> Unit = {},
+    ): SourceVoiceRecoveryResult {
+        val root = checkpoint?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+        val mappings = root.optJSONObject("speaker_cast_map")
+            ?: error("Match detected voices to EPUB characters before recovering voices.")
+        val skipped = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        var cloned = 0
+        for (index in 0 until mappings.length()) {
+            val detectedSpeakerId = mappings.names()?.optString(index).orEmpty()
+            val mapping = mappings.optJSONObject(detectedSpeakerId) ?: continue
+            val castMemberId = mapping.optString("cast_member_id")
+            val mappingConfidence = mapping.optDouble("confidence", 0.0)
+            if (castMemberId.isBlank() || mappingConfidence < 0.75) {
+                skipped += detectedSpeakerId
+                continue
+            }
+            val castMember = repository.getCastMember(castMemberId)
+            if (castMember == null || castMember.projectId != projectId) {
+                skipped += detectedSpeakerId
+                continue
+            }
+            val currentVoice = castMember.voiceProfileId?.let { repository.getVoiceProfile(it) }
+            if (currentVoice?.status == "ready") {
+                skipped += detectedSpeakerId
+                continue
+            }
+            val candidates = repository.getBestSourceTranscriptsForSpeaker(projectId, detectedSpeakerId)
+            var completed = false
+            for ((candidateIndex, transcript) in candidates.withIndex()) {
+                val turns = repository.getSourceSpeakerTurnsForRange(projectId, transcript.startMs, transcript.endMs)
+                val duration = transcript.endMs - transcript.startMs
+                val ownCoverage = turns.filter { it.speakerId == detectedSpeakerId }.sumOf {
+                    (minOf(it.endMs, transcript.endMs) - maxOf(it.startMs, transcript.startMs)).coerceAtLeast(0L)
+                }.toDouble() / duration
+                val otherCoverage = turns.filter { it.speakerId != detectedSpeakerId }.sumOf {
+                    (minOf(it.endMs, transcript.endMs) - maxOf(it.startMs, transcript.startMs)).coerceAtLeast(0L)
+                }.toDouble() / duration
+                if (ownCoverage < MIN_SPEAKER_COVERAGE || otherCoverage > MAX_OTHER_SPEAKER_COVERAGE) continue
+                if (transcript.confidence == null || transcript.confidence < MIN_TRANSCRIPT_CONFIDENCE) continue
+                val startMs = (transcript.startMs - PADDING_MS).coerceAtLeast(0L)
+                val endMs = (transcript.endMs + PADDING_MS).coerceAtMost(durationMs)
+                if (endMs - startMs !in MIN_CLIP_MS..MAX_CLIP_MS) continue
+
+                val pcm = File(app.cacheDir, "source-voice-$projectId-$detectedSpeakerId.pcm")
+                val wav = File(app.cacheDir, "source-voice-$projectId-$detectedSpeakerId.wav")
+                try {
+                    onProgress("Extracting a clean voice sample for ${castMember.displayName}…")
+                    val decoded = AudioDecoder(app).decode(Uri.parse(audioUri), startMs, endMs - startMs, pcm)
+                    require(decoded >= MIN_CLIP_MS && pcm.isFile && pcm.length() > 0L) {
+                        "Could not decode a clean reference clip for ${castMember.displayName}."
+                    }
+                    writeWav(pcm, wav)
+                    onProgress("Building a reusable local Qwen voice for ${castMember.displayName}…")
+                    speechGenerator.createClonedVoiceFromReference(
+                        projectId = projectId,
+                        castMemberId = castMemberId,
+                        referenceWav = wav,
+                        referenceTranscript = transcript.text.trim(),
+                        onProgress = onModelProgress,
+                    )
+                    cloned++
+                    completed = true
+                    break
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    failures += "${castMember.displayName}: ${failure.message ?: "voice cloning failed"}"
+                    if (candidateIndex == candidates.lastIndex) break
+                } finally {
+                    pcm.delete()
+                    wav.delete()
+                }
+            }
+            if (!completed && failures.none { it.startsWith(castMember.displayName + ":") }) {
+                skipped += detectedSpeakerId
+            }
+            onProgress("Recovered $cloned voices · checked ${index + 1} of ${mappings.length()}")
+        }
+        return SourceVoiceRecoveryResult(cloned, skipped, failures)
+    }
+
+    private fun writeWav(pcm: File, destination: File) {
+        val raw = pcm.readBytes()
+        require(raw.isNotEmpty() && raw.size % 4 == 0) { "Decoded reference PCM is incomplete." }
+        val sampleCount = raw.size / 4
+        val dataBytes = Math.multiplyExact(sampleCount, 2)
+        val output = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        output.put("RIFF".toByteArray(Charsets.US_ASCII))
+        output.putInt(dataBytes + 36)
+        output.put("WAVE".toByteArray(Charsets.US_ASCII))
+        output.put("fmt ".toByteArray(Charsets.US_ASCII))
+        output.putInt(16)
+        output.putShort(1)
+        output.putShort(1)
+        output.putInt(SAMPLE_RATE)
+        output.putInt(SAMPLE_RATE * 2)
+        output.putShort(2)
+        output.putShort(16)
+        output.put("data".toByteArray(Charsets.US_ASCII))
+        output.putInt(dataBytes)
+        val input = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(sampleCount) {
+            val sample = input.float.coerceIn(-1f, 1f)
+            output.putShort((sample * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+        }
+        destination.writeBytes(output.array())
+        require(destination.isFile && destination.length() == 44L + dataBytes) {
+            "Could not create a valid reference WAV."
+        }
+    }
+
+    companion object {
+        private const val SAMPLE_RATE = 16_000
+        private const val PADDING_MS = 100L
+        private const val MIN_CLIP_MS = 2_000L
+        private const val MAX_CLIP_MS = 15_000L
+        private const val MIN_TRANSCRIPT_CONFIDENCE = 0.85
+        private const val MIN_SPEAKER_COVERAGE = 0.75
+        private const val MAX_OTHER_SPEAKER_COVERAGE = 0.20
+    }
+}

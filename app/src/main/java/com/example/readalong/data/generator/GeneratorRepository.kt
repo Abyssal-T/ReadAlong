@@ -66,6 +66,8 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     suspend fun getSourceTranscriptCount(projectId: String) = dao.sourceTranscriptCount(projectId)
     suspend fun getSourceTranscriptMaxEnd(projectId: String) = dao.sourceTranscriptMaxEnd(projectId)
     suspend fun getSourceTranscriptPage(projectId: String, offset: Int, limit: Int = 200) = dao.sourceTranscriptPage(projectId, offset, limit)
+    suspend fun getBestSourceTranscriptsForSpeaker(projectId: String, speakerId: String, minimumConfidence: Double = 0.85, limit: Int = 5) =
+        dao.bestSourceTranscriptsForSpeaker(projectId, speakerId, minimumConfidence, limit)
     suspend fun saveSourceTranscripts(projectId: String, segments: List<com.example.readalong.domain.model.TranscriptSegment>, turns: List<GeneratorSourceSpeakerTurnEntity>) {
         if (segments.isEmpty()) return
         val now = System.currentTimeMillis()

@@ -1099,6 +1099,42 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                             }
                                         },
                                     ) { Text("Match detected voices to characters") }
+                                    OutlinedButton(
+                                        enabled = !loading && diarizationRunningProjectId == null &&
+                                            !diarizationAudioUriByProject[project.id].isNullOrBlank(),
+                                        onClick = {
+                                            scope.launch {
+                                                val state = app.generatorRepository.getDiarizationState(project.id)
+                                                if (state == null) { message = "Choose the source audiobook first."; return@launch }
+                                                diarizationRunningProjectId = project.id
+                                                try {
+                                                    val recovery = com.example.readalong.data.generator.GeneratorSourceVoiceRecovery(
+                                                        context = context,
+                                                        repository = app.generatorRepository,
+                                                        speechGenerator = app.generatorQwenSpeechGenerator,
+                                                    )
+                                                    val result = recovery.recover(
+                                                        projectId = project.id,
+                                                        audioUri = state.audioUri,
+                                                        durationMs = state.durationMs,
+                                                        checkpoint = state.checkpointJson,
+                                                        onProgress = { progress -> qwenProgress = progress },
+                                                    )
+                                                    castByProject = castByProject + (
+                                                        project.id to app.generatorRepository.getCastMembers(project.id)
+                                                    )
+                                                    message = "Recovered ${result.cloned} original character voices locally. ${result.skipped.size} were skipped because no clean, confidently matched sample was available. ${result.failures.size} cloning attempts failed."
+                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                                    throw cancelled
+                                                } catch (failure: Exception) {
+                                                    message = failure.message ?: "Original voice recovery failed."
+                                                } finally {
+                                                    diarizationRunningProjectId = null
+                                                    qwenProgress = null
+                                                }
+                                            }
+                                        },
+                                    ) { Text("Recover original voices locally") }
                                     diarizationProgressByProject[project.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                 }
                             }
