@@ -129,15 +129,15 @@ class GeneratorSegmentAligner(
     ): Int {
         return try {
             val segment = repository.getSegment(segmentId) ?: error("Unknown generator segment.")
-            val audioPath = segment.audioPath
-            val audioSha = segment.audioSha256
-            require(!audioPath.isNullOrBlank() && !audioSha.isNullOrBlank() && audioStore.verifySegment(segmentId)) {
+            val audioPath = segment.audioPath ?: error("Segment $segmentId has no audio path.")
+            val audioSha = segment.audioSha256 ?: error("Segment $segmentId has no audio checksum.")
+            require(audioStore.verifySegment(segmentId)) {
                 "Segment $segmentId has no checksum-verified generated audio."
             }
             val existing = segment.alignmentJson?.let { runCatching { JSONObject(it) }.getOrNull() }
             if (existing?.optString("audio_sha256").equals(audioSha, ignoreCase = true) &&
                 existing?.optLong("duration_ms", 0L)?.let { it > 0L } == true &&
-                existing.optJSONArray("words")?.length()?.let { it > 0 } == true
+                existing?.optJSONArray("words")?.length()?.let { it > 0 } == true
             ) return ALIGNMENT_ALREADY_VALID
             val audioFile = audioStore.resolve(audioPath)
             alignAndSaveUsing(recognizer, segmentId, durationMs(audioFile))
