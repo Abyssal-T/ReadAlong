@@ -223,7 +223,15 @@ jobs:
               -storepass "$READALONG_KEYSTORE_PASSWORD" 2>&1 || true)"
             keystore_cert="$(printf '%s\\n' "$keystore_listing" | \
               awk -F': ' '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')"
-            if ! printf '%s' "$app_cert" | grep -Eq '^[0-9a-f]{64}            echo "APK signer SHA-256: $app_cert"
+            if ! printf '%s' "$app_cert" | grep -Eq '^[0-9a-f]{64}$'; then
+              echo "::error::Could not read a valid SHA-256 signer fingerprint from the built APK."
+              exit 1
+            fi
+            if ! printf '%s' "$keystore_cert" | grep -Eq '^[0-9a-f]{64}$'; then
+              echo "::error::Could not read a valid SHA-256 certificate fingerprint from the configured JKS alias."
+              printf '%s' "$keystore_listing" | sed -E 's/(SHA256:).*/\1 [fingerprint redacted]/'
+              exit 1
+            fi
             echo "Keystore SHA-256: $keystore_cert"
             test "$app_cert" = "$keystore_cert"
             echo "Application APK certificate matches the configured persistent keystore."
