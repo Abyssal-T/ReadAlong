@@ -83,32 +83,63 @@ class GeneratorAnalysisModelStore(context: Context) {
             val partial = File(root, "$MODEL_FILE.partial")
             var connection: HttpURLConnection? = null
             try {
+                var offset = partial.takeIf { it.isFile }?.length() ?: 0L
+                if (offset > MAX_MODEL_BYTES) {
+                    check(partial.delete()) { "Could not remove an oversized partial model download." }
+                    offset = 0L
+                }
+                val requiredBytes = (MAX_MODEL_BYTES - offset).coerceAtLeast(0L) + 64L * 1024L * 1024L
+                require(StatFs(app.filesDir.absolutePath).availableBytes >= requiredBytes) {
+                    "Free at least ${requiredBytes / (1024L * 1024L)} MB to resume the local analysis model download."
+                }
                 connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 30_000
                     readTimeout = 120_000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "ReadAlong-Android")
+                    if (offset > 0L) setRequestProperty("Range", "bytes=$offset-")
                     connect()
                 }
-                require(connection.responseCode == HttpURLConnection.HTTP_OK) {
-                    "Model download failed with HTTP ${connection.responseCode}."
+                var response = connection.responseCode
+                if (response == 416) {
+                    val completePartial = partial.isFile &&
+                        partial.length() in MIN_MODEL_BYTES..MAX_MODEL_BYTES &&
+                        runCatching { sha256(partial) == MODEL_SHA256 }.getOrDefault(false)
+                    if (completePartial) {
+                        if (model.exists()) check(model.delete()) { "Could not replace the old model file." }
+                        check(partial.renameTo(model)) { "Could not publish the verified local analysis model." }
+                        synchronized(this) {
+                            verifiedLength = model.length()
+                            verifiedModified = model.lastModified()
+                            verifiedValue = true
+                        }
+                        return@withContext model
+                    }
+                    partial.delete()
+                    error("The saved partial analysis model could not be resumed; start the download again.")
                 }
-                val total = connection.contentLengthLong.takeIf { it > 0 }
+                if (offset > 0L && response != HttpURLConnection.HTTP_PARTIAL) {
+                    // Some mirrors ignore Range. A 200 response starts at byte zero, so never
+                    // append it to an existing partial file.
+                    check(partial.delete()) { "Could not reset the partial analysis model download." }
+                    offset = 0L
+                }
+                require(response in 200..299) { "Model download failed with HTTP $response." }
+                val responseLength = connection.getHeaderFieldLong("Content-Length", -1L)
+                val total = if (responseLength >= 0L) responseLength + offset else null
                 if (total != null) require(total in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
                     "The model host returned an unexpected file size."
                 }
-                val digest = MessageDigest.getInstance("SHA-256")
-                var downloaded = 0L
                 connection.inputStream.use { input ->
-                    FileOutputStream(partial).use { output ->
+                    FileOutputStream(partial, offset > 0L).use { output ->
                         val buffer = ByteArray(256 * 1024)
+                        var downloaded = offset
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
-                            downloaded += count
+                            downloaded = Math.addExact(downloaded, count.toLong())
                             require(downloaded <= MAX_MODEL_BYTES) { "Model download exceeded the allowed size." }
-                            digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                             onProgress(GeneratorAnalysisModelProgress(downloaded, total))
                         }
@@ -116,10 +147,14 @@ class GeneratorAnalysisModelStore(context: Context) {
                         output.fd.sync()
                     }
                 }
-                require(downloaded in MIN_MODEL_BYTES..MAX_MODEL_BYTES) { "Downloaded model is incomplete." }
-                val actualSha = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                val downloaded = partial.length()
+                require(downloaded in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
+                    "Downloaded model is incomplete. Its partial file has been kept so the download can resume."
+                }
+                val actualSha = sha256(partial)
                 require(actualSha.equals(MODEL_SHA256, ignoreCase = true)) {
-                    "Local analysis model failed SHA-256 verification. The partial file was discarded."
+                    partial.delete()
+                    "Local analysis model failed SHA-256 verification. The invalid partial file was discarded."
                 }
                 if (model.exists()) check(model.delete()) { "Could not replace the old model file." }
                 check(partial.renameTo(model)) { "Could not publish the verified local analysis model." }
@@ -130,9 +165,12 @@ class GeneratorAnalysisModelStore(context: Context) {
                 }
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "model", "Qwen3 0.6B analysis model downloaded and SHA-256 verified; bytes=$downloaded")
                 model
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // Keep the partial file: a later attempt resumes from its verified byte offset.
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "model-download-paused", "Local analysis model download was cancelled; partial bytes were preserved.")
+                throw cancelled
             } catch (failure: Exception) {
-                partial.delete()
-                com.example.readalong.data.diagnostics.DebugLog.record(app, "model-error", "Local analysis model download failed", failure)
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "model-error", "Local analysis model download failed; a valid partial file is retained for retry.", failure)
                 throw failure
             } finally {
                 connection?.disconnect()
