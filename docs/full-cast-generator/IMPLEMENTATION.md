@@ -58,7 +58,7 @@ Only encrypted payload bytes are committed to the temporary branch. The workflow
 ## Provider boundaries
 
 - Gemini: chapter analysis, speaker attribution, performance directions, and compact story-memory updates.
-- Qwen3-TTS VoiceDesign runs on-device using the 1.7B Q4_K_M CPU model to create original synthetic reference WAVs from natural-language voice descriptions. Qwen CustomVoice runs on-device using the 0.6B Q4_K_M CPU model to extract a reusable ICL prompt from each synthetic reference and to synthesize every assigned segment. No existing audiobook/M4B audio is used as the voice source.
+- Qwen3-TTS VoiceDesign runs on-device using the 1.7B Q4_K_M CPU model to create original synthetic reference WAVs from natural-language voice descriptions. Qwen CustomVoice runs on-device using the 0.6B Q4_K_M CPU model to extract reusable ICL prompts and synthesize assigned segments. Optional source-voice recovery uses the same CustomVoice prompt extraction from isolated, user-selected clips of the user's own audiobook after local diarization and transcript matching.
 - Alignment: on-device Whistle ASR maps the recognizer's real word timestamps back to the exact generated audio and source text. This is ASR-assisted alignment, not a dedicated forced-aligner model.
 - FFmpeg: chaptered M4B assembly on the workflow runner; the finished M4B is returned to the phone.
 
