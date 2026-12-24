@@ -208,9 +208,19 @@ jobs:
           "$build_tools/apksigner" verify --verbose "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk"
           "$build_tools/apksigner" verify --verbose "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk"
           if [ "${READALONG_SIGNING_CONFIGURED:-false}" = "true" ]; then
-            app_cert="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk" | grep 'Signer #1 certificate SHA-256 digest')"
-            test_cert="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/test-arm64.apk" | grep 'Signer #1 certificate SHA-256 digest')"
-            test "$app_cert" = "$test_cert"
+            # The app APK must match the configured long-lived keystore. The instrumentation
+            # APK is a separate test package and may be signed by AGP with its test/debug key;
+            # verify it independently above rather than requiring identical certificates.
+            app_cert="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ { gsub(":", "", $2); print tolower($2) }')"
+            keystore_cert="$(keytool -exportcert -rfc \
+              -alias "$READALONG_KEY_ALIAS" \
+              -keystore "$RUNNER_TEMP/readalong-release.jks" \
+              -storepass "$READALONG_KEYSTORE_PASSWORD" | \
+              openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//;s/://g' | tr '[:upper:]' '[:lower:]')"
+            test -n "$app_cert"
+            test -n "$keystore_cert"
+            test "$app_cert" = "$keystore_cert"
+            echo "Application APK certificate matches the configured persistent keystore."
           fi
 
       - name: Upload ARM64 APKs
