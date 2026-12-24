@@ -24,6 +24,7 @@ dependencyResolutionManagement {
         // Keep Maven Central as fallback; the mirror is first to reduce CI rate-limit failures.
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         mavenCentral()
+        maven { url = uri("https://jitpack.io") }
     }
 }
 

@@ -91,6 +91,8 @@ room {
 dependencies {
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("org.jsoup:jsoup:1.23.2")
+    implementation("com.github.k2-fsa:sherpa-onnx:v2.0.1")
+    implementation("org.apache.commons:commons-compress:1.27.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
