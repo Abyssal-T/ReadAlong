@@ -1609,6 +1609,166 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                     }
                                 },
                             ) { Text("Analyze entire book locally") }
+                            Button(
+                                enabled = localAnalysisEngineReady && localAnalysisSelfTestPassed &&
+                                    !loading && (chapterCountByProject[project.id] ?: 0) > 0,
+                                onClick = {
+                                    loading = true
+                                    qwenProgress = "Preparing the complete local audiobook pipeline…"
+                                    scope.launch {
+                                        try {
+                                            val sourceState = app.generatorRepository.getDiarizationState(project.id)
+                                            if (sourceState?.audioUri?.isNotBlank() == true) {
+                                                val pipeline = com.example.readalong.data.generator.GeneratorSourceAudioPipeline(
+                                                    context = context,
+                                                    repository = app.generatorRepository,
+                                                    diarizationModels = diarizationModelStore,
+                                                    speechModel = app.speechModel,
+                                                    transcriptionEngine = app.whistleEngine,
+                                                    speechGenerator = app.generatorQwenSpeechGenerator,
+                                                    chapterReader = app.generatorChapterReader,
+                                                    localAnalysisEngine = app.generatorLocalAnalysisEngine,
+                                                    buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
+                                                )
+                                                pipeline.prepare(
+                                                    projectId = project.id,
+                                                    onProgress = { progress -> scope.launch { qwenProgress = progress } },
+                                                    onDiarizationDownload = { progress ->
+                                                        scope.launch {
+                                                            val total = progress.total?.takeIf { it > 0L }
+                                                            qwenProgress = if (total == null) "${progress.model}: ${progress.downloaded / (1024 * 1024)} MB"
+                                                            else "${progress.model}: ${(progress.downloaded * 100 / total).coerceIn(0, 100)}%"
+                                                        }
+                                                    },
+                                                    onQwenDownload = { progress ->
+                                                        scope.launch {
+                                                            val total = progress.totalBytes?.takeIf { it > 0L }
+                                                            qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
+                                                            else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
+                                                        }
+                                                    },
+                                                )
+                                            } else {
+                                                val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
+                                                    repository = app.generatorRepository,
+                                                    chapterReader = app.generatorChapterReader,
+                                                    engine = app.generatorLocalAnalysisEngine,
+                                                    buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
+                                                    onProgress = { progress -> qwenProgress = progress },
+                                                )
+                                                analyzer.analyzeAll(project.id)
+                                            }
+                                            check(app.speechModel.available()) {
+                                                "Install the offline speech-recognition model in Settings before generating and aligning the audiobook."
+                                            }
+                                            var cast = app.generatorRepository.getCastMembers(project.id)
+                                            var narrator = cast.firstOrNull { it.castRole == "narrator" }
+                                            if (narrator == null) {
+                                                val created = app.generatorRepository.ensureProvisionalCastMember(
+                                                    project.id, "Narrator", "Narration voice for this audiobook.",
+                                                )
+                                                app.generatorRepository.updateCastIdentity(
+                                                    created.id, created.displayName, emptyList(), created.notes,
+                                                    created.identityLocked, "narrator",
+                                                )
+                                                cast = app.generatorRepository.getCastMembers(project.id)
+                                                narrator = cast.firstOrNull { it.castRole == "narrator" }
+                                            }
+                                            cast.forEachIndexed { index, member ->
+                                                val existing = member.voiceProfileId?.let { app.generatorRepository.getVoiceProfile(it) }
+                                                val ready = existing?.let {
+                                                    it.status == "ready" &&
+                                                        !it.reusablePromptPath.isNullOrBlank() &&
+                                                        !it.reusablePromptSha256.isNullOrBlank()
+                                                } == true
+                                                if (!ready) {
+                                                    val voiceType = when (member.genderPresentation) {
+                                                        "feminine" -> "adult feminine"
+                                                        "masculine" -> "adult masculine"
+                                                        "androgynous" -> "adult androgynous"
+                                                        else -> "adult neutral"
+                                                    }
+                                                    val evidence = listOf(member.notes, member.analysisEvidence)
+                                                        .filter { it.isNotBlank() }.joinToString(". ").take(900)
+                                                    val prompt = if (member.castRole == "narrator") {
+                                                        "A clear, expressive audiobook narrator with a natural $voiceType voice, consistent pacing, precise diction, and warm sustained delivery. $evidence"
+                                                    } else {
+                                                        "A distinct, natural $voiceType character voice for ${member.displayName}. Keep it expressive, emotionally nuanced, and consistent. Use only these textual voice cues: $evidence"
+                                                    }.take(2_000)
+                                                    qwenProgress = "Creating a local voice for ${member.displayName} · ${index + 1} of ${cast.size}"
+                                                    app.generatorQwenSpeechGenerator.createDesignedVoice(
+                                                        project.id, member.id, prompt,
+                                                        onProgress = { progress ->
+                                                            scope.launch {
+                                                                val total = progress.totalBytes?.takeIf { it > 0L }
+                                                                qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
+                                                                else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                            castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                            qwenProgress = "Planning all analyzed chapters…"
+                                            var plannedChapters = 0
+                                            var plannedSegments = 0
+                                            com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
+                                                app.generatorRepository, app.generatorChapterReader,
+                                            ).planProjectEach(project.id) { result ->
+                                                plannedChapters++
+                                                plannedSegments += result.createdOrReusedSegments
+                                                qwenProgress = "Planned $plannedSegments speech segments across $plannedChapters chapters"
+                                            }
+                                            val generated = app.generatorQwenSpeechGenerator.generateProjectSegments(project.id) { done, total, segmentId ->
+                                                scope.launch { qwenProgress = "Generated speech $done of $total · ${segmentId.take(14)}" }
+                                            }
+                                            val totalSegments = app.generatorRepository.getProjectSegmentCount(project.id)
+                                            var aligned = 0
+                                            var offset = 0
+                                            while (offset < totalSegments) {
+                                                val page = app.generatorRepository.getProjectSegmentPage(
+                                                    project.id, offset, com.example.readalong.data.generator.GeneratorRepository.DEFAULT_PAGE_SIZE,
+                                                )
+                                                require(page.isNotEmpty()) { "Project segment paging ended unexpectedly during word alignment." }
+                                                for (segment in page) {
+                                                    val audioPath = segment.audioPath ?: error("Generated segment ${segment.id} has no audio.")
+                                                    val alignment = segment.alignmentJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                                                    val alreadyAligned = alignment?.let {
+                                                        it.optString("audio_sha256") == segment.audioSha256 &&
+                                                            it.optLong("duration_ms", 0L) > 0L
+                                                    } == true
+                                                    if (!alreadyAligned) {
+                                                        val audioFile = app.generatorAudioStore.resolve(audioPath)
+                                                        app.generatorSegmentAligner.alignAndSave(segment.id, wavDurationMs(audioFile))
+                                                    }
+                                                    aligned++
+                                                    qwenProgress = "Aligned word timings $aligned of $totalSegments"
+                                                }
+                                                offset += page.size
+                                            }
+                                            loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
+                                            app.generatorM4BExportCoordinator.submitExport(
+                                                project.id,
+                                                onProgress = { progress -> scope.launch { qwenProgress = progress } },
+                                            )
+                                            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+                                            message = "Full audiobook generation is complete on this phone: $plannedChapters chapters, $generated speech segments, and $aligned aligned segments. Encrypted M4B assembly has been submitted; save the returned artifact to your phone when the GitHub job finishes."
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                            throw cancelled
+                                        } catch (failure: Exception) {
+                                            com.example.readalong.data.diagnostics.DebugLog.record(
+                                                app, "full-audiobook-pipeline-error",
+                                                "Full audiobook pipeline stopped. Completed chapter analysis, voice profiles, generated segments, and alignments remain saved for resume.",
+                                                failure,
+                                            )
+                                            message = failure.message ?: "Full audiobook generation stopped."
+                                        } finally {
+                                            loading = false
+                                            qwenProgress = null
+                                        }
+                                    }
+                                },
+                            ) { Text("Generate complete audiobook automatically") }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     enabled = (chapterCountByProject[project.id] ?: 0) > 0 && !loading,

@@ -67,6 +67,15 @@ class GeneratorSourceAudioPipeline(
                 onProgress = onProgress,
             ).analyzeAll(projectId)
         }
+        if (repository.getCastMembers(projectId).none { it.castRole == "narrator" }) {
+            val narrator = repository.ensureProvisionalCastMember(
+                projectId, "Narrator", "Narration voice for this audiobook.",
+            )
+            repository.updateCastIdentity(
+                narrator.id, narrator.displayName, emptyList(), narrator.notes,
+                narrator.identityLocked, "narrator",
+            )
+        }
         var checkpoint = state.checkpointJson
         if (!diarizationModels.status().installed) {
             onProgress("Installing verified local speaker-recognition models…")
