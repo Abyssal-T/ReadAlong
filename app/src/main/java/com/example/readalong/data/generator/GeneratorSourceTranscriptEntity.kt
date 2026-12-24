@@ -5,7 +5,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /** Bounded, resumable local ASR output for the selected source audiobook. */
-@Entity(tableName = "generator_source_transcripts", indices = [Index("projectId"), Index(value = ["projectId", "startMs"])])
+@Entity(tableName = "generator_source_transcripts", indices = [Index("projectId"), Index(value = ["projectId", "startMs"]), Index(value = ["projectId", "speakerId"]) ])
 data class GeneratorSourceTranscriptEntity(
     @PrimaryKey val id: String,
     val projectId: String,
