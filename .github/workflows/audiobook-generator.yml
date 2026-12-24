@@ -221,7 +221,7 @@ jobs:
               -keystore "$RUNNER_TEMP/readalong-release.jks" \
               -storetype JKS \
               -storepass "$READALONG_KEYSTORE_PASSWORD" 2>&1 || true)"
-            keystore_cert="$(printf '%s\\n' "$keystore_listing" | \
+            keystore_cert="$(printf '%s' "$keystore_listing" | \
               awk -F': ' '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')"
             if ! printf '%s' "$app_cert" | grep -Eq '^[0-9a-f]{64}$'; then
               echo "::error::Could not read a valid SHA-256 signer fingerprint from the built APK."
