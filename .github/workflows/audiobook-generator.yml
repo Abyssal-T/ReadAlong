@@ -212,19 +212,26 @@ jobs:
             # APK is a separate test package and may be signed by AGP with its test/debug key;
             # verify it independently above rather than requiring identical certificates.
             app_cert="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ { gsub(":", "", $2); print tolower($2) }')"
-            # keytool already reports the certificate SHA-256 fingerprint; parse it
-            # directly instead of piping PEM through OpenSSL (which can fail on JKS output).
-            # Export the certificate. Some JDK builds return a non-zero status
-            # after writing the DER file while printing the JKS format warning;
-            # validate the actual output file rather than trusting that status.
-            keytool -exportcert \
-              -alias "$READALONG_KEY_ALIAS" \
-              -keystore "$RUNNER_TEMP/readalong-release.jks" \
-              -storepass "$READALONG_KEYSTORE_PASSWORD" \
-              -file "$RUNNER_TEMP/readalong-signing-cert.der" || true
-            test -s "$RUNNER_TEMP/readalong-signing-cert.der"
-            # SHA-256 of the DER certificate is the APK signer fingerprint.
-            keystore_cert="$(sha256sum "$RUNNER_TEMP/readalong-signing-cert.der" | awk '{ print tolower($1) }')"
+            # Convert the persistent JKS to PKCS12 first. Some JDK builds emit a
+            # non-zero status for direct JKS certificate export despite printing
+            # "Certificate stored"; the PKCS12 conversion is more interoperable.
+            keytool -importkeystore \
+              -srckeystore "$RUNNER_TEMP/readalong-release.jks" \
+              -srcstoretype JKS \
+              -srcstorepass "$READALONG_KEYSTORE_PASSWORD" \
+              -srckeypass "$READALONG_KEY_PASSWORD" \
+              -destkeystore "$RUNNER_TEMP/readalong-signing-check.p12" \
+              -deststoretype PKCS12 \
+              -deststorepass "$READALONG_KEYSTORE_PASSWORD" \
+              -destkeypass "$READALONG_KEY_PASSWORD" \
+              -noprompt || true
+            test -s "$RUNNER_TEMP/readalong-signing-check.p12"
+            keystore_cert="$(openssl pkcs12 \
+              -in "$RUNNER_TEMP/readalong-signing-check.p12" \
+              -passin "pass:$READALONG_KEYSTORE_PASSWORD" \
+              -clcerts -nokeys 2>/dev/null | \
+              openssl x509 -noout -fingerprint -sha256 | \
+              sed 's/.*=//; s/://g' | tr '[:upper:]' '[:lower:]')"
             test -n "$app_cert"
             test -n "$keystore_cert"
             echo "APK signer SHA-256: $app_cert"
