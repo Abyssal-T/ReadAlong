@@ -1511,6 +1511,37 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            OutlinedButton(
+                                enabled = localAnalysisEngineReady && localAnalysisSelfTestPassed && !loading &&
+                                    (chapterCountByProject[project.id] ?: 0) > 0,
+                                onClick = {
+                                    loading = true
+                                    qwenProgress = "Starting complete local EPUB analysis…"
+                                    scope.launch {
+                                        try {
+                                            val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
+                                                repository = app.generatorRepository,
+                                                chapterReader = app.generatorChapterReader,
+                                                engine = app.generatorLocalAnalysisEngine,
+                                                buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
+                                                onProgress = { progress -> qwenProgress = progress },
+                                            )
+                                            val result = analyzer.analyzeAll(project.id)
+                                            castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+                                            loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
+                                            message = "Local-only analysis finished: ${result.completedChapters} chapters, ${result.processedChunks} chunks. ${result.remainingChapters} chapters remain."
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                            throw cancelled
+                                        } catch (failure: Exception) {
+                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "local-project-analysis-error", "Complete local EPUB analysis stopped; saved chunk checkpoints can resume.", failure)
+                                            message = failure.message ?: "Complete local EPUB analysis failed."
+                                        } finally {
+                                            loading = false
+                                            qwenProgress = null
+                                        }
+                                    }
+                                },
+                            ) { Text("Analyze entire book locally") }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     enabled = (chapterCountByProject[project.id] ?: 0) > 0 && !loading,
