@@ -99,10 +99,76 @@ class GeneratorLocalProjectAnalyzer(
                 }
                 offset += page.size
             }
-            return GeneratorLocalProjectAnalysisResult(completed, chunks, total - completed)
+            val resolvedDialogueChunks = resolvePendingDialogue(projectId, total)
+            onProgress("Local analysis complete · $completed chapters · $chunks chunks · $resolvedDialogueChunks uncertain dialogue chunks rechecked")
+            return GeneratorLocalProjectAnalysisResult(completed, chunks + resolvedDialogueChunks, total - completed)
         } finally {
             engine.unload()
         }
+    }
+
+    private suspend fun resolvePendingDialogue(projectId: String, total: Int): Int {
+        var rechecked = 0
+        repeat(SPEAKER_RESOLUTION_PASSES) {
+            var offset = 0
+            while (offset < total) {
+                val page = repository.getChapterPage(projectId, offset, CHAPTER_PAGE_SIZE)
+            require(page.isNotEmpty()) { "Indexed chapter page ended unexpectedly during speaker resolution." }
+            for (listedChapter in page) {
+                val chapter = repository.getChapter(listedChapter.id) ?: continue
+                val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
+                val chunks = analysis.optJSONArray("chunks") ?: continue
+                for (chunkIndex in 0 until chunks.length()) {
+                    val record = chunks.optJSONObject(chunkIndex) ?: continue
+                    val chunk = record.optJSONObject("chunk") ?: continue
+                    val dialogue = record.optJSONArray("dialogue") ?: continue
+                    val hasUnresolved = (0 until dialogue.length()).any { index ->
+                        dialogue.optJSONObject(index)?.optString("resolved_speaker_id").isNullOrBlank()
+                    }
+                    if (!hasUnresolved) continue
+                    val excerpt = chapterReader.readTextChunk(
+                        projectId = projectId,
+                        chapterId = chapter.id,
+                        blockOffset = chunk.optInt("block_offset", 0),
+                        charOffset = chunk.optInt("char_offset", 0),
+                        maxChars = MAX_CHARS_PER_CHUNK,
+                    )
+                    if (excerpt.text.isBlank()) continue
+                    val knownCast = buildKnownCast(projectId)
+                    val boundedCast = GeneratorLocalAnalysisPrompts.boundedKnownCast(knownCast, excerpt.text)
+                    val knownIds = (0 until boundedCast.length()).mapNotNull { index ->
+                        boundedCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
+                    }.toSet()
+                    onProgress("Rechecking uncertain dialogue in ${chapter.title} · chunk ${chunk.optInt("chunk_index") + 1}")
+                    val userPrompt = GeneratorLocalAnalysisPrompts.userPrompt(
+                        chapter.id, chapter.title, excerpt.text, boundedCast,
+                    )
+                    val raw = engine.generate(GeneratorLocalAnalysisPrompts.systemPrompt(), userPrompt)
+                    val parsed = try {
+                        GeneratorLocalAnalysisPrompts.parseAndValidate(raw, chapter.id, excerpt.text, knownIds, chunk)
+                    } catch (firstFailure: Exception) {
+                        val retry = engine.generate(
+                            GeneratorLocalAnalysisPrompts.systemPrompt(),
+                            userPrompt + "\n\nResolve speakers only when the updated known-cast evidence is clear. Return valid JSON only.",
+                        )
+                        try {
+                            GeneratorLocalAnalysisPrompts.parseAndValidate(retry, chapter.id, excerpt.text, knownIds, chunk)
+                        } catch (retryFailure: Exception) {
+                            retryFailure.addSuppressed(firstFailure)
+                            continue
+                        }
+                    }
+                    repository.saveChapterAnalysis(
+                        projectId, chapter.id,
+                        GeneratorLocalAnalysisPrompts.attachProvenance(parsed, buildFingerprint).toString(),
+                    )
+                    rechecked++
+                }
+            }
+                offset += page.size
+            }
+        }
+        return rechecked
     }
 
     private suspend fun buildKnownCast(projectId: String): JSONArray = JSONArray().apply {
@@ -120,6 +186,7 @@ class GeneratorLocalProjectAnalyzer(
 
     companion object {
         const val MAX_CHARS_PER_CHUNK = 4_000
+        private const val SPEAKER_RESOLUTION_PASSES = 2
         private const val CHAPTER_PAGE_SIZE = 10
     }
 }

@@ -53,7 +53,13 @@ class GeneratorSourceAudioPipeline(
             val page = repository.getChapterPage(projectId, chapterOffset, 10)
             require(page.isNotEmpty()) { "Indexed chapter list ended unexpectedly." }
             if (page.any { chapter ->
-                chapter.analysisJson?.let { runCatching { JSONObject(it).optBoolean("complete") }.getOrDefault(false) } != true
+                val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                val complete = analysis?.optBoolean("complete") == true
+                val dialogue = analysis?.optJSONArray("dialogue")
+                val unresolved = dialogue != null && (0 until dialogue.length()).any { index ->
+                    dialogue.optJSONObject(index)?.optString("resolved_speaker_id").isNullOrBlank()
+                }
+                !complete || unresolved
             }) hasIncompleteChapters = true
             chapterOffset += page.size
         }
