@@ -3,7 +3,13 @@ package com.example.readalong.data.generator
 import android.content.Context
 import android.net.Uri
 import com.example.readalong.data.transcription.AudioDecoder
-import com.k2fsa.sherpa.onnx.*
+import com.k2fsa.sherpa.onnx.FastClusteringConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarization
+import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationModelConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationPyannoteModelConfig
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -35,58 +41,105 @@ class LocalSpeakerDiarizationEngine(
         val clusterer = SpeakerEmbeddingClusterer(checkpoint = clusterCheckpoint)
         var cursor = saved?.optLong("cursor_ms", 0L) ?: 0L
         cursor = (cursor / WINDOW_HOP_MS) * WINDOW_HOP_MS
-        val segmentation = OfflineSpeakerSegmentationPyannoteModelConfig.builder()
-            .setModel(models.segmentationModel().absolutePath).setWindowShiftRatio(0.1f).build()
-        val segmentationConfig = OfflineSpeakerSegmentationModelConfig.builder().setPyannote(segmentation).setDebug(false).build()
-        val embeddingConfig = SpeakerEmbeddingExtractorConfig.builder().setModel(models.embeddingModel().absolutePath)
-            .setNumThreads(2).setDebug(false).setProvider("cpu").build()
-        val clustering = FastClusteringConfig.builder().setNumClusters(-1).setThreshold(0.5f).setComputeConfidence(true).build()
-        val config = OfflineSpeakerDiarizationConfig.builder().setSegmentation(segmentationConfig)
-            .setEmbedding(embeddingConfig).setClustering(clustering).setMinDurationOn(0.25f).setMinDurationOff(0.35f).build()
-        val diarizer = OfflineSpeakerDiarization(config)
-        val extractor = SpeakerEmbeddingExtractor(embeddingConfig)
+
+        // sherpa-onnx v2.0.1 exposes Kotlin data-class constructors and properties
+        // (not the builder/getter API used by its older Java examples).
+        val embeddingConfig = SpeakerEmbeddingExtractorConfig(
+            model = models.embeddingModel().absolutePath,
+            numThreads = 2,
+            debug = false,
+            provider = "cpu",
+        )
+        val segmentationConfig = OfflineSpeakerSegmentationModelConfig(
+            pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(
+                model = models.segmentationModel().absolutePath,
+                windowShiftRatio = 0.1f,
+            ),
+            numThreads = 2,
+            debug = false,
+            provider = "cpu",
+        )
+        val config = OfflineSpeakerDiarizationConfig(
+            segmentation = segmentationConfig,
+            embedding = embeddingConfig,
+            clustering = FastClusteringConfig(
+                numClusters = -1,
+                threshold = 0.5f,
+                computeConfidence = true,
+            ),
+            minDurationOn = 0.25f,
+            minDurationOff = 0.35f,
+        )
+        val diarizer = OfflineSpeakerDiarization(config = config)
+        val extractor = SpeakerEmbeddingExtractor(config = embeddingConfig)
         val pcmFile = File(app.cacheDir, "diarization-${java.util.UUID.randomUUID()}.pcm")
         val decoder = AudioDecoder(app)
         try {
-            check(diarizer.sampleRate == SAMPLE_RATE) { "Diarization model expects ${diarizer.sampleRate} Hz audio." }
+            check(diarizer.sampleRate() == SAMPLE_RATE) {
+                "Diarization model expects ${diarizer.sampleRate()} Hz audio."
+            }
             while (cursor < durationMs) {
                 currentCoroutineContext().ensureActive()
-                val length = minOf(WINDOW_MS, durationMs - cursor)
+                val windowStartMs = cursor
+                val length = minOf(WINDOW_MS, durationMs - windowStartMs)
                 if (length < 1_000L) break
-                decoder.decode(audioUri, cursor, length, pcmFile)
+                decoder.decode(audioUri, windowStartMs, length, pcmFile)
                 val raw = pcmFile.readBytes()
                 val samples = FloatArray(raw.size / 4)
                 val pcm = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
                 for (i in samples.indices) samples[i] = pcm.float
                 if (samples.size >= SAMPLE_RATE) {
-                    val segments = diarizer.process(samples).sortedBy { it.getStart() }
+                    val segments = diarizer.process(samples).sortedBy { it.start }
                     for (segment in segments) {
                         currentCoroutineContext().ensureActive()
-                        val start = cursor + (segment.getStart() * 1000.0).toLong()
-                        val end = cursor + (segment.getEnd() * 1000.0).toLong()
-                        val left = if (cursor == 0L) 0L else cursor + WINDOW_OVERLAP_MS
-                        val right = minOf(durationMs, cursor + length)
+                        val start = windowStartMs + (segment.start * 1000.0).toLong()
+                        val end = windowStartMs + (segment.end * 1000.0).toLong()
+                        val left = if (windowStartMs == 0L) 0L else windowStartMs + WINDOW_OVERLAP_MS
+                        val right = minOf(durationMs, windowStartMs + length)
                         // Windows overlap by two seconds, but turns are assigned by their start
                         // timestamp to exactly one window so a boundary utterance is not duplicated.
                         if (start < left || start >= right || end <= start) continue
-                        val from = (segment.getStart() * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
-                        val until = (segment.getEnd() * SAMPLE_RATE).toInt().coerceIn(from, samples.size)
+                        val from = (segment.start * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
+                        val until = (segment.end * SAMPLE_RATE).toInt().coerceIn(from, samples.size)
                         if (until - from < SAMPLE_RATE / 2) continue
+
                         val stream = extractor.createStream()
                         val vector = try {
                             stream.acceptWaveform(samples.copyOfRange(from, until), SAMPLE_RATE)
                             stream.inputFinished()
                             if (extractor.isReady(stream)) extractor.compute(stream) else null
-                        } finally { stream.close() }
+                        } finally {
+                            stream.release()
+                        }
                         if (vector == null || vector.size < 2) continue
-                        val confidence = segment.getConfidence().toDouble().coerceIn(0.0, 1.0)
-                        val assignment = clusterer.assign(SpeakerEmbeddingClusterer.Turn(start, end, vector, confidence))
-                        emit(DetectedSpeakerTurn(assignment.speakerId, start, end, confidence, assignment.similarity))
+                        // sherpa reports confidence in [-1, 1], or -2 when unavailable;
+                        // the persistent clusterer deliberately accepts [0, 1].
+                        val rawConfidence = segment.confidence
+                        val confidence = if (rawConfidence in -1f..1f) {
+                            ((rawConfidence + 1f) / 2f).toDouble()
+                        } else 0.5
+                        val assignment = clusterer.assign(
+                            SpeakerEmbeddingClusterer.Turn(start, end, vector, confidence)
+                        )
+                        emit(
+                            DetectedSpeakerTurn(
+                                assignment.speakerId,
+                                start,
+                                end,
+                                confidence,
+                                assignment.similarity,
+                            )
+                        )
                     }
                 }
-                cursor += WINDOW_HOP_MS
-                onCheckpoint(JSONObject().put("schema_version", 1).put("cursor_ms", cursor)
-                    .put("clusterer", clusterer.checkpoint()).toString())
+                cursor = windowStartMs + WINDOW_HOP_MS
+                onCheckpoint(
+                    JSONObject()
+                        .put("schema_version", 1)
+                        .put("cursor_ms", cursor)
+                        .put("clusterer", clusterer.checkpoint())
+                        .toString()
+                )
                 onProgress(DiarizationProgress(minOf(cursor, durationMs), durationMs))
             }
         } finally {
