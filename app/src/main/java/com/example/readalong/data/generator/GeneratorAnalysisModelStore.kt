@@ -77,6 +77,9 @@ class GeneratorAnalysisModelStore(context: Context) {
             val current = status()
             if (current.verified) return@withContext model
             check(root.exists() || root.mkdirs()) { "Could not create local analysis model storage." }
+            // The existing destination is known-invalid (status() just failed its checksum).
+            // Remove it before downloading so the phone does not need space for two full models.
+            if (model.exists()) check(model.delete()) { "Could not remove the invalid local analysis model." }
             val partial = File(root, "$MODEL_FILE.partial")
             var connection: HttpURLConnection? = null
             try {
@@ -228,7 +231,7 @@ class GeneratorAnalysisModelStore(context: Context) {
         const val MODEL_SHA256 = "2b1a7ed56061ad1275847412f61e8e009ada37ef865dccc25747dcc76eea9811"
         const val MIN_MODEL_BYTES = 450L * 1024 * 1024
         const val MAX_MODEL_BYTES = 550L * 1024 * 1024
-        const val REQUIRED_FREE_BYTES = 1536L * 1024 * 1024
+        const val REQUIRED_FREE_BYTES = MAX_MODEL_BYTES + 64L * 1024L * 1024L
         const val MIN_TOTAL_MEMORY_BYTES = 4L * 1024 * 1024 * 1024
         const val MIN_AVAILABLE_MEMORY_BYTES = 1280L * 1024 * 1024
     }
