@@ -61,6 +61,8 @@ class GeneratorProjectArchive(
             val jobs = dao.jobs(projectId)
             val events = dao.events(projectId)
             val exports = dao.exports(projectId)
+            val diarizationState = dao.diarizationState(projectId)
+            val sourceSpeakerTurns = dao.sourceSpeakerTurns(projectId)
 
             val assets = linkedMapOf<String, File>()
             val source = File(project.sourceEpubPath).canonicalFile
@@ -144,6 +146,12 @@ class GeneratorProjectArchive(
                 .put("jobs", encodeEntities(jobs))
                 .put("events", encodeEntities(events))
                 .put("exports", exportJson)
+                // The source audio remains on the originating phone. Preserve the analysis
+                // checkpoint and turns, but require the destination phone to relink its audio.
+                .put("diarization_state", diarizationState?.let {
+                    encodeEntity(it.copy(audioUri = "", status = "needs_audio"))
+                } ?: JSONObject.NULL)
+                .put("source_speaker_turns", encodeEntities(sourceSpeakerTurns))
                 .put("assets", assetManifest)
             sanitizeJson(document)
 
@@ -302,6 +310,13 @@ class GeneratorProjectArchive(
             val events = decodeEntities(document.optJSONArray("events"), GeneratorEventEntity::class.java)
             val exportRows = document.optJSONArray("exports")
             val exports = decodeEntities(exportRows, GeneratorExportEntity::class.java)
+            val diarizationState = document.optJSONObject("diarization_state")
+                ?.let { decodeEntity(it, GeneratorDiarizationStateEntity::class.java) }
+                ?.copy(audioUri = "", status = "needs_audio")
+            val sourceSpeakerTurns = decodeEntities(
+                document.optJSONArray("source_speaker_turns"),
+                GeneratorSourceSpeakerTurnEntity::class.java,
+            )
 
             fun validateProjectIds(values: List<String>) {
                 require(values.all { it == project.id }) { "Archive contains records belonging to another project." }
@@ -313,6 +328,39 @@ class GeneratorProjectArchive(
             validateProjectIds(jobs.map { it.projectId })
             validateProjectIds(events.map { it.projectId })
             validateProjectIds(exports.map { it.projectId })
+            diarizationState?.let { require(it.projectId == project.id) { "Diarization checkpoint belongs to another project." } }
+            validateProjectIds(sourceSpeakerTurns.map { it.projectId })
+            require(diarizationState != null || sourceSpeakerTurns.isEmpty()) {
+                "Archive contains diarization turns without their processing checkpoint."
+            }
+            if (diarizationState != null) {
+                require(diarizationState.audioUri.isBlank() && diarizationState.durationMs > 0 &&
+                    diarizationState.status == "needs_audio" &&
+                    (diarizationState.checkpointJson == null || diarizationState.checkpointJson.length <= 1_000_000)) {
+                    "Archive contains an invalid or non-portable diarization checkpoint."
+                }
+                diarizationState.checkpointJson?.let { checkpoint ->
+                    val root = JSONObject(checkpoint)
+                    require(root.optInt("schema_version") == 1 && root.optLong("cursor_ms") in 0..(diarizationState.durationMs + 30_000L) &&
+                        root.optString("clusterer").isNotBlank() && runCatching { JSONObject(root.optString("clusterer")) }.isSuccess) {
+                        "Archive contains an invalid speaker-clustering checkpoint."
+                    }
+                }
+            }
+            require(sourceSpeakerTurns.map { it.id }.distinct().size == sourceSpeakerTurns.size &&
+                sourceSpeakerTurns.map { it.stableKey }.distinct().size == sourceSpeakerTurns.size) {
+                "Archive contains duplicate source speaker turns."
+            }
+            sourceSpeakerTurns.forEach { turn ->
+                require(turn.speakerId.matches(Regex("speaker-[0-9]{4,}")) &&
+                    turn.stableKey == "${turn.speakerId}:${turn.startMs}:${turn.endMs}" &&
+                    turn.startMs >= 0 && turn.endMs > turn.startMs &&
+                    turn.confidence.isFinite() && turn.confidence in 0.0..1.0 &&
+                    turn.similarity.isFinite() && turn.similarity in -1.0..1.0 &&
+                    diarizationState != null && turn.endMs <= diarizationState.durationMs) {
+                    "Archive contains an invalid source speaker turn."
+                }
+            }
             require(chapters.map { it.id }.distinct().size == chapters.size && chapters.map { it.ordinal }.distinct().size == chapters.size) {
                 "Archive contains duplicate chapter IDs or ordinals."
             }
@@ -418,6 +466,8 @@ class GeneratorProjectArchive(
                 if (jobs.isNotEmpty()) dao.importJobs(jobs)
                 if (events.isNotEmpty()) dao.importEvents(events)
                 if (importedExports.isNotEmpty()) dao.importExports(importedExports)
+                diarizationState?.let { dao.importDiarizationState(it) }
+                if (sourceSpeakerTurns.isNotEmpty()) dao.importSourceSpeakerTurns(sourceSpeakerTurns)
             }
             GeneratorArchiveResult(project.id, project.title, verifiedAssets.size, archive.length()).also {
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-import-complete", "Project archive imported; projectId=${project.id}; assets=${verifiedAssets.size}; bytes=${archive.length()}")

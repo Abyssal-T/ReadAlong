@@ -27,7 +27,8 @@ class SpeakerDiarizationModelStore(context: Context) {
     fun status(): DiarizationModelStatus {
         val hashes = runCatching { manifest.readLines().mapNotNull { it.trim().split(Regex("\\s+")).takeIf { p -> p.size == 2 }?.let { it[0] to it[1] } }.toMap() }.getOrDefault(emptyMap())
         val seg = segmentation.isFile && hashes[SEGMENTATION_FILE] == sha256(segmentation)
-        val emb = embedding.isFile && hashes[EMBEDDING_FILE] == sha256(embedding)
+        val emb = embedding.isFile && hashes[EMBEDDING_FILE] == EMBEDDING_SHA256 &&
+            sha256(embedding).equals(EMBEDDING_SHA256, ignoreCase = true)
         return DiarizationModelStatus(seg && emb, if (seg) segmentation.length() else 0L, if (emb) embedding.length() else 0L, REQUIRED_FREE_BYTES)
     }
 
@@ -40,6 +41,9 @@ class SpeakerDiarizationModelStore(context: Context) {
             downloadSegmentation(onProgress)
             val temporary = File(root, "$EMBEDDING_FILE.partial")
             val embeddingHash = downloadFile(EMBEDDING_URL, temporary, "speaker embeddings", MAX_EMBEDDING_BYTES, onProgress)
+            require(embeddingHash.equals(EMBEDDING_SHA256, ignoreCase = true)) {
+                "Speaker embedding model failed its pinned SHA-256 verification."
+            }
             check(temporary.renameTo(embedding)) { "Could not publish speaker embedding model." }
             manifest.writeText("$SEGMENTATION_FILE ${sha256(segmentation)}\n$EMBEDDING_FILE $embeddingHash\n")
             check(status().installed) { "Downloaded speaker models failed integrity verification." }
@@ -129,12 +133,13 @@ class SpeakerDiarizationModelStore(context: Context) {
 
     companion object {
         const val SEGMENTATION_FILE = "pyannote-segmentation-int8.onnx"
-        const val EMBEDDING_FILE = "3dspeaker-eres2net.onnx"
+        const val EMBEDDING_FILE = "3dspeaker-eres2net-en.onnx"
         const val SEGMENTATION_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
-        const val EMBEDDING_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+        const val EMBEDDING_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
+        const val EMBEDDING_SHA256 = "c4947caf150b8502fdd75bbe4089b971ab1ec42e90ee3ba547faca2cde44d9ee"
         const val REQUIRED_FREE_BYTES = 250L * 1024 * 1024
         private const val MAX_ARCHIVE_BYTES = 100L * 1024 * 1024
         private const val MAX_SEGMENTATION_BYTES = 50L * 1024 * 1024
-        private const val MAX_EMBEDDING_BYTES = 60L * 1024 * 1024
+        private const val MAX_EMBEDDING_BYTES = 30L * 1024 * 1024
     }
 }

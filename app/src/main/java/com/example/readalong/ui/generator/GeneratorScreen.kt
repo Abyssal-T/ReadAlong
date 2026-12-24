@@ -267,7 +267,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 require(duration > 0) { "Selected audio has no playable duration." }
                 diarizationAudioUriByProject = diarizationAudioUriByProject + (projectId to uri.toString())
                 val previous = app.generatorRepository.getDiarizationState(projectId)
-                if (previous?.audioUri != uri.toString()) {
+                val relinkingPortableSource = previous != null && previous.status == "needs_audio" &&
+                    kotlin.math.abs(previous.durationMs - duration) <= 1_000L
+                if (relinkingPortableSource) {
+                    app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration,
+                        previous?.checkpointJson, "ready")
+                } else if (previous?.audioUri != uri.toString()) {
                     app.generatorRepository.clearDiarizationTurns(projectId)
                     app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
                 } else if (previous == null) {
@@ -454,7 +459,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             runCatching {
                 val state = app.generatorRepository.getDiarizationState(project.id)
                 if (state != null) {
-                    diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to state.audioUri)
+                    if (state.audioUri.isNotBlank()) {
+                        diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to state.audioUri)
+                    }
                     val turns = app.generatorRepository.getSourceSpeakerTurns(project.id)
                     diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to turns.size)
                     diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to turns.map { it.speakerId }.distinct().size)
@@ -959,8 +966,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                         OutlinedButton(enabled = !loading && diarizationRunningProjectId == null, onClick = {
                                             pendingDiarizationProjectId = project.id
                                             diarizationAudioLauncher.launch(arrayOf("audio/*"))
-                                        }) { Text(if (diarizationAudioUriByProject[project.id] == null) "Choose audiobook" else "Change audiobook") }
-                                        Button(enabled = diarizationModelsReady && diarizationAudioUriByProject[project.id] != null &&
+                                        }) { Text(if (diarizationAudioUriByProject[project.id].isNullOrBlank()) "Choose audiobook" else "Change audiobook") }
+                                        Button(enabled = diarizationModelsReady && !diarizationAudioUriByProject[project.id].isNullOrBlank() &&
                                             diarizationRunningProjectId == null && !loading, onClick = {
                                             scope.launch {
                                                 val state = app.generatorRepository.getDiarizationState(project.id)

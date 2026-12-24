@@ -64,7 +64,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
 
     suspend fun saveDiarizationState(projectId: String, audioUri: String, durationMs: Long, checkpointJson: String?, status: String) {
         require(projectId.isNotBlank() && audioUri.isNotBlank() && durationMs > 0)
-        require(status in setOf("ready", "running", "paused", "completed", "failed"))
+        require(status in setOf("ready", "running", "paused", "completed", "failed", "needs_audio"))
         dao.putDiarizationState(GeneratorDiarizationStateEntity(projectId, audioUri, durationMs, checkpointJson, status, System.currentTimeMillis()))
     }
 
