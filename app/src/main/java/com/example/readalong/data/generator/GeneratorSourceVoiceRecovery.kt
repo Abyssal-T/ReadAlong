@@ -60,9 +60,13 @@ class GeneratorSourceVoiceRecovery(
         val skipped = mutableListOf<String>()
         val failures = mutableListOf<String>()
         var cloned = 0
-        for (index in 0 until mappings.length()) {
-            val detectedSpeakerId = mappings.names()?.optString(index).orEmpty()
-            val mapping = mappings.optJSONObject(detectedSpeakerId) ?: continue
+        val names = mappings.names()
+        val orderedMappings = (0 until (names?.length() ?: 0)).mapNotNull { index ->
+            val speakerId = names?.optString(index).orEmpty()
+            mappings.optJSONObject(speakerId)?.let { speakerId to it }
+        }.sortedByDescending { it.second.optDouble("confidence", 0.0) }
+        val processedCastIds = mutableSetOf<String>()
+        for ((detectedSpeakerId, mapping) in orderedMappings) {
             val castMemberId = mapping.optString("cast_member_id")
             val mappingConfidence = mapping.optDouble("confidence", 0.0)
             if (castMemberId.isBlank() || mappingConfidence < 0.75) {
@@ -70,7 +74,7 @@ class GeneratorSourceVoiceRecovery(
                 continue
             }
             val castMember = repository.getCastMember(castMemberId)
-            if (castMember == null || castMember.projectId != projectId) {
+            if (castMember == null || castMember.projectId != projectId || castMemberId in processedCastIds) {
                 skipped += detectedSpeakerId
                 continue
             }
@@ -109,6 +113,7 @@ class GeneratorSourceVoiceRecovery(
                         onProgress = onModelProgress,
                     )
                     cloned++
+                    processedCastIds += castMemberId
                     completed = true
                     break
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
