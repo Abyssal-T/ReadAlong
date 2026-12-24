@@ -355,8 +355,10 @@ class GeneratorProjectArchive(
                 }
                 diarizationState.checkpointJson?.let { checkpoint ->
                     val root = JSONObject(checkpoint)
-                    require(root.optInt("schema_version") == 1 && root.optLong("cursor_ms") in 0..(diarizationState.durationMs + 30_000L) &&
-                        root.optString("clusterer").isNotBlank() && runCatching { JSONObject(root.optString("clusterer")) }.isSuccess) {
+                    val hasDiarization = root.optLong("cursor_ms", -1L) in 0..(diarizationState.durationMs + 30_000L) &&
+                        root.optString("clusterer").isNotBlank() && runCatching { JSONObject(root.optString("clusterer")) }.isSuccess
+                    val hasTranscription = root.optLong("transcription_cursor_ms", -1L) in 0..diarizationState.durationMs
+                    require(root.optInt("schema_version") == 1 && (hasDiarization || hasTranscription)) {
                         "Archive contains an invalid speaker-clustering checkpoint."
                     }
                 }

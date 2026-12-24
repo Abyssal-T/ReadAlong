@@ -51,7 +51,8 @@ class GeneratorSourceTranscriber(
             repository.saveSourceTranscripts(projectId, batch, turns)
             saved += batch.size
             cursor = end
-            state.put("transcription_cursor_ms", cursor)
+            state.put("schema_version", 1)
+                .put("transcription_cursor_ms", cursor)
                 .put("transcription_schema_version", 1)
             onCheckpoint(state.toString())
             onProgress(SourceTranscriptionProgress(cursor, durationMs, saved))
