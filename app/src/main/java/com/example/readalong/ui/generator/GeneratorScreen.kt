@@ -1070,7 +1070,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 }
                                             }
                                         },
-                                    )
+                                    ) { Text(if (castMember.voiceProfileId == null) "Create synthetic voice" else "Regenerate synthetic voice") }
                                     OutlinedTextField(
                                         value = cloneTranscriptByCast[castMember.id] ?: "",
                                         onValueChange = { value ->
