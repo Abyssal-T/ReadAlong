@@ -212,30 +212,344 @@ jobs:
             # APK is a separate test package and may be signed by AGP with its test/debug key;
             # verify it independently above rather than requiring identical certificates.
             app_cert="$("$build_tools/apksigner" verify --print-certs "$RUNNER_TEMP/readalong-ci-apks/app-arm64.apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ { gsub(":", "", $2); print tolower($2) }')"
-            # Convert the persistent JKS to PKCS12 first. Some JDK builds emit a
-            # non-zero status for direct JKS certificate export despite printing
-            # "Certificate stored"; the PKCS12 conversion is more interoperable.
-            keytool -importkeystore \
-              -srckeystore "$RUNNER_TEMP/readalong-release.jks" \
-              -srcstoretype JKS \
-              -srcstorepass "$READALONG_KEYSTORE_PASSWORD" \
-              -srcalias "$READALONG_KEY_ALIAS" \
-              -srckeypass "$READALONG_KEY_PASSWORD" \
-              -destalias "$READALONG_KEY_ALIAS" \
-              -destkeystore "$RUNNER_TEMP/readalong-signing-check.p12" \
-              -deststoretype PKCS12 \
-              -deststorepass "$READALONG_KEYSTORE_PASSWORD" \
-              -destkeypass "$READALONG_KEY_PASSWORD" \
-              -noprompt || true
-            test -s "$RUNNER_TEMP/readalong-signing-check.p12"
-            keystore_cert="$(openssl pkcs12 \
-              -in "$RUNNER_TEMP/readalong-signing-check.p12" \
-              -passin "pass:$READALONG_KEYSTORE_PASSWORD" \
-              -clcerts -nokeys 2>/dev/null | \
-              openssl x509 -noout -fingerprint -sha256 | \
-              sed 's/.*=//; s/://g' | tr '[:upper:]' '[:lower:]')"
-            test -n "$app_cert"
-            test -n "$keystore_cert"
+            # Read the certificate fingerprint directly from the JKS metadata.
+            # keytool may return exit code 1 on this runner after printing a JKS
+            # format warning, so validate the parsed 64-hex fingerprint instead
+            # of trusting that exit code or converting the keystore format.
+            keystore_listing="$(keytool -list -v \
+              -alias "$READALONG_KEY_ALIAS" \
+              -keystore "$RUNNER_TEMP/readalong-release.jks" \
+              -storetype JKS \
+              -storepass "$READALONG_KEYSTORE_PASSWORD" 2>&1 || true)"
+            keystore_cert="$(printf '%s\\n' "$keystore_listing" | \
+              awk -F': ' '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')"
+            if ! printf '%s' "$app_cert" | grep -Eq '^[0-9a-f]{64}            echo "APK signer SHA-256: $app_cert"
+            echo "Keystore SHA-256: $keystore_cert"
+            test "$app_cert" = "$keystore_cert"
+            echo "Application APK certificate matches the configured persistent keystore."
+          fi
+
+      - name: Upload ARM64 APKs
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        uses: actions/upload-artifact@v4
+        with:
+          name: readalong-ci-apks
+          path: ${{ runner.temp }}/readalong-ci-apks/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Preserve compile outputs for inspection
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk'))
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-generator-android-build
+          path: |
+            app/build/outputs/apk/github/debug/*.apk
+            app/build/outputs/apk/androidTest/github/debug/*.apk
+            app/build/reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Validate dispatch metadata
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+        env:
+          PROJECT_ID: ${{ inputs.project_id }}
+          JOB_ID: ${{ inputs.job_id }}
+          OPERATION: ${{ inputs.operation }}
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "tools/audiobook_generator")
+          from job_contract import validate_dispatch
+          validate_dispatch(
+              os.environ["PROJECT_ID"],
+              os.environ["JOB_ID"],
+              os.environ["OPERATION"],
+              os.environ["PAYLOAD_URL"],
+              os.environ["PAYLOAD_SHA256"],
+          )
+          print("Dispatch metadata is valid.")
+          PY
+
+      - name: Download, decrypt, and validate encrypted job payload
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+        env:
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          JOB_ID: ${{ inputs.job_id }}
+          OPERATION: ${{ inputs.operation }}
+          GENERATOR_PAYLOAD_KEY_B64: ${{ secrets.GENERATOR_PAYLOAD_KEY_B64 }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          test -n "$GENERATOR_PAYLOAD_KEY_B64" || { echo "Missing GENERATOR_PAYLOAD_KEY_B64 repository secret." >&2; exit 1; }
+          if [ "$OPERATION" = "analyze-chapter" ]; then
+            test -n "$GEMINI_API_KEY" || { echo "Missing GEMINI_API_KEY repository secret." >&2; exit 1; }
+          fi
+          curl --fail --silent --show-error --location --max-time 120 --max-filesize 3145728 "$PAYLOAD_URL" --output "$RUNNER_TEMP/job.encrypted.json"
+          python tools/audiobook_generator/worker.py \
+            --payload-file "$RUNNER_TEMP/job.encrypted.json" \
+            --sha256 "$PAYLOAD_SHA256" \
+            --project-id "$PROJECT_ID" \
+            --job-id "$JOB_ID" \
+            --operation "$OPERATION" \
+            --result-file "$RUNNER_TEMP/generator-result.json"
+
+      - name: Return Gemini chapter analysis as a temporary artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.operation == 'analyze-chapter'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generator-result-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/generator-result.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Return M4B export as a temporary artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.operation == 'assemble-m4b'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generator-export-${{ inputs.job_id }}
+          path: |
+            ${{ runner.temp }}/audiobook.m4b
+            ${{ runner.temp }}/generator-result.json
+            ${{ runner.temp }}/word-timing-manifest.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Record scaffold status
+        if: always()
+        run: |
+          {
+            echo "## Audiobook generator contract checks"
+            echo "- Event: \`${{ github.event_name }}\`"
+            echo "- Project: \`${{ inputs.project_id || 'not-dispatched' }}\`"
+            echo "- Job: \`${{ inputs.job_id || 'not-dispatched' }}\`"
+            echo "- Operation: \`${{ inputs.operation || 'contract-tests-only' }}\`"
+            echo ""
+            echo "This workflow validates encrypted payloads. The analyze-chapter operation calls Gemini; assemble-m4b downloads the encrypted phone archive and returns a seven-day M4B artifact. Qwen speech generation and word alignment run on-device."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup-payload:
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+    needs: [validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Remove encrypted GitHub payload branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          suffix="$(printf '%s' "$JOB_ID" | sha256sum | cut -c1-20)"
+          branch="generator-payload-$suffix"
+          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request DELETE \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/heads/$branch")"
+          if [ "$status" != "204" ] && [ "$status" != "404" ]; then
+            echo "::warning::Could not delete temporary encrypted payload branch (HTTP $status)."
+          fi
+
+          tag="readalong-export-$suffix"
+          release_status="$(curl --silent --show-error --output "$RUNNER_TEMP/release.json" --write-out '%{http_code}' \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          if [ "$release_status" = "200" ]; then
+            release_id="$(jq -r '.id' "$RUNNER_TEMP/release.json")"
+            curl --silent --show-error --output /dev/null --request DELETE \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id" || true
+          fi
+          tag_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request DELETE \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/tags/$tag")"
+          if [ "$tag_status" != "204" ] && [ "$tag_status" != "404" ]; then
+            echo "::warning::Could not delete temporary encrypted export tag (HTTP $tag_status)."
+          fi
+
+; then
+              echo "::error::Could not read a valid SHA-256 signer fingerprint from the built APK."
+              exit 1
+            fi
+            if ! printf '%s' "$keystore_cert" | grep -Eq '^[0-9a-f]{64}            echo "APK signer SHA-256: $app_cert"
+            echo "Keystore SHA-256: $keystore_cert"
+            test "$app_cert" = "$keystore_cert"
+            echo "Application APK certificate matches the configured persistent keystore."
+          fi
+
+      - name: Upload ARM64 APKs
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        uses: actions/upload-artifact@v4
+        with:
+          name: readalong-ci-apks
+          path: ${{ runner.temp }}/readalong-ci-apks/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Preserve compile outputs for inspection
+        if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk'))
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-generator-android-build
+          path: |
+            app/build/outputs/apk/github/debug/*.apk
+            app/build/outputs/apk/androidTest/github/debug/*.apk
+            app/build/reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Validate dispatch metadata
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+        env:
+          PROJECT_ID: ${{ inputs.project_id }}
+          JOB_ID: ${{ inputs.job_id }}
+          OPERATION: ${{ inputs.operation }}
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "tools/audiobook_generator")
+          from job_contract import validate_dispatch
+          validate_dispatch(
+              os.environ["PROJECT_ID"],
+              os.environ["JOB_ID"],
+              os.environ["OPERATION"],
+              os.environ["PAYLOAD_URL"],
+              os.environ["PAYLOAD_SHA256"],
+          )
+          print("Dispatch metadata is valid.")
+          PY
+
+      - name: Download, decrypt, and validate encrypted job payload
+        if: github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+        env:
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          JOB_ID: ${{ inputs.job_id }}
+          OPERATION: ${{ inputs.operation }}
+          GENERATOR_PAYLOAD_KEY_B64: ${{ secrets.GENERATOR_PAYLOAD_KEY_B64 }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          test -n "$GENERATOR_PAYLOAD_KEY_B64" || { echo "Missing GENERATOR_PAYLOAD_KEY_B64 repository secret." >&2; exit 1; }
+          if [ "$OPERATION" = "analyze-chapter" ]; then
+            test -n "$GEMINI_API_KEY" || { echo "Missing GEMINI_API_KEY repository secret." >&2; exit 1; }
+          fi
+          curl --fail --silent --show-error --location --max-time 120 --max-filesize 3145728 "$PAYLOAD_URL" --output "$RUNNER_TEMP/job.encrypted.json"
+          python tools/audiobook_generator/worker.py \
+            --payload-file "$RUNNER_TEMP/job.encrypted.json" \
+            --sha256 "$PAYLOAD_SHA256" \
+            --project-id "$PROJECT_ID" \
+            --job-id "$JOB_ID" \
+            --operation "$OPERATION" \
+            --result-file "$RUNNER_TEMP/generator-result.json"
+
+      - name: Return Gemini chapter analysis as a temporary artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.operation == 'analyze-chapter'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generator-result-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/generator-result.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Return M4B export as a temporary artifact
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.operation == 'assemble-m4b'
+        uses: actions/upload-artifact@v4
+        with:
+          name: generator-export-${{ inputs.job_id }}
+          path: |
+            ${{ runner.temp }}/audiobook.m4b
+            ${{ runner.temp }}/generator-result.json
+            ${{ runner.temp }}/word-timing-manifest.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Record scaffold status
+        if: always()
+        run: |
+          {
+            echo "## Audiobook generator contract checks"
+            echo "- Event: \`${{ github.event_name }}\`"
+            echo "- Project: \`${{ inputs.project_id || 'not-dispatched' }}\`"
+            echo "- Job: \`${{ inputs.job_id || 'not-dispatched' }}\`"
+            echo "- Operation: \`${{ inputs.operation || 'contract-tests-only' }}\`"
+            echo ""
+            echo "This workflow validates encrypted payloads. The analyze-chapter operation calls Gemini; assemble-m4b downloads the encrypted phone archive and returns a seven-day M4B artifact. Qwen speech generation and word alignment run on-device."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup-payload:
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.operation != 'build-apk'
+    needs: [validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Remove encrypted GitHub payload branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          suffix="$(printf '%s' "$JOB_ID" | sha256sum | cut -c1-20)"
+          branch="generator-payload-$suffix"
+          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request DELETE \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/heads/$branch")"
+          if [ "$status" != "204" ] && [ "$status" != "404" ]; then
+            echo "::warning::Could not delete temporary encrypted payload branch (HTTP $status)."
+          fi
+
+          tag="readalong-export-$suffix"
+          release_status="$(curl --silent --show-error --output "$RUNNER_TEMP/release.json" --write-out '%{http_code}' \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          if [ "$release_status" = "200" ]; then
+            release_id="$(jq -r '.id' "$RUNNER_TEMP/release.json")"
+            curl --silent --show-error --output /dev/null --request DELETE \
+              --header "Accept: application/vnd.github+json" \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id" || true
+          fi
+          tag_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --request DELETE \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/tags/$tag")"
+          if [ "$tag_status" != "204" ] && [ "$tag_status" != "404" ]; then
+            echo "::warning::Could not delete temporary encrypted export tag (HTTP $tag_status)."
+          fi
+
+; then
+              echo "::error::Could not read a valid SHA-256 certificate fingerprint from the configured JKS alias."
+              printf '%s\\n' "$keystore_listing" | sed -E 's/(SHA256:).*/\\1 [fingerprint redacted]/'
+              exit 1
+            fi
             echo "APK signer SHA-256: $app_cert"
             echo "Keystore SHA-256: $keystore_cert"
             test "$app_cert" = "$keystore_cert"
