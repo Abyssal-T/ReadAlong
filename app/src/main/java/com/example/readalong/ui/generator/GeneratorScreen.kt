@@ -1677,7 +1677,25 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                                                 cast = app.generatorRepository.getCastMembers(project.id)
                                                 narrator = cast.firstOrNull { it.castRole == "narrator" }
                                             }
-                                            val voiceRequests = cast.mapNotNull { member ->
+                                            val usedCastIds = mutableSetOf<String>()
+                                            var analysisOffset = 0
+                                            val analysisChapterCount = app.generatorRepository.getChapterCount(project.id)
+                                            while (analysisOffset < analysisChapterCount) {
+                                                val analysisPage = app.generatorRepository.getChapterPage(project.id, analysisOffset, 10)
+                                                require(analysisPage.isNotEmpty()) { "Chapter list ended unexpectedly while collecting the speaking cast." }
+                                                for (chapter in analysisPage) {
+                                                    val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                                                    val dialogue = analysis?.optJSONArray("dialogue") ?: continue
+                                                    for (dialogueIndex in 0 until dialogue.length()) {
+                                                        val speakerId = dialogue.optJSONObject(dialogueIndex)
+                                                            ?.optString("resolved_speaker_id").orEmpty()
+                                                        if (speakerId.isNotBlank()) usedCastIds += speakerId
+                                                    }
+                                                }
+                                                analysisOffset += analysisPage.size
+                                            }
+                                            val activeCast = cast.filter { it.castRole == "narrator" || it.id in usedCastIds }
+                                            val voiceRequests = activeCast.mapNotNull { member ->
                                                 val existing = member.voiceProfileId?.let { app.generatorRepository.getVoiceProfile(it) }
                                                 val ready = existing?.let {
                                                     val path = it.reusablePromptPath
