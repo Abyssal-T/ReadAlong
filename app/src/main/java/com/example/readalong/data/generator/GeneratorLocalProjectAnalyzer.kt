@@ -7,6 +7,7 @@ data class GeneratorLocalProjectAnalysisResult(
     val completedChapters: Int,
     val processedChunks: Int,
     val remainingChapters: Int,
+    val narratorFallbacks: Int = 0,
 )
 
 /**
@@ -21,7 +22,17 @@ class GeneratorLocalProjectAnalyzer(
     private val onProgress: suspend (String) -> Unit = {},
 ) {
     suspend fun analyzeAll(projectId: String): GeneratorLocalProjectAnalysisResult {
+        require(projectId.isNotBlank()) { "Project id is required." }
         require(buildFingerprint.isNotBlank()) { "Local analysis build fingerprint is missing." }
+        if (repository.getCastMembers(projectId).none { it.castRole == "narrator" }) {
+            val narrator = repository.ensureProvisionalCastMember(
+                projectId, "Narrator", "Narration voice for this audiobook.",
+            )
+            repository.updateCastIdentity(
+                narrator.id, narrator.displayName, emptyList(), narrator.notes,
+                narrator.identityLocked, "narrator",
+            )
+        }
         val total = repository.getChapterCount(projectId)
         require(total > 0) { "This project has no indexed EPUB chapters." }
         var knownCast = buildKnownCast(projectId)
@@ -35,7 +46,7 @@ class GeneratorLocalProjectAnalyzer(
                 val page = repository.getChapterPage(projectId, offset, CHAPTER_PAGE_SIZE)
                 require(page.isNotEmpty()) { "Indexed chapter page ended unexpectedly." }
                 for (listedChapter in page) {
-                    var chapter = repository.getChapter(listedChapter.id) ?: continue
+                    var chapter = listedChapter
                     var analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                     while (analysis?.optBoolean("complete") != true) {
                         val blockOffset = analysis?.optInt("next_block_offset") ?: 0
@@ -121,7 +132,7 @@ class GeneratorLocalProjectAnalyzer(
                 val page = repository.getChapterPage(projectId, offset, CHAPTER_PAGE_SIZE)
             require(page.isNotEmpty()) { "Indexed chapter page ended unexpectedly during speaker resolution." }
             for (listedChapter in page) {
-                val chapter = repository.getChapter(listedChapter.id) ?: continue
+                val chapter = listedChapter
                 val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
                 val chunks = analysis.optJSONArray("chunks") ?: continue
                 for (chunkIndex in 0 until chunks.length()) {
@@ -185,7 +196,7 @@ class GeneratorLocalProjectAnalyzer(
             val page = repository.getChapterPage(projectId, offset, CHAPTER_PAGE_SIZE)
             require(page.isNotEmpty()) { "Indexed chapter page ended unexpectedly during narrator fallback." }
             for (listedChapter in page) {
-                val chapter = repository.getChapter(listedChapter.id) ?: continue
+                val chapter = listedChapter
                 val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() } ?: continue
                 val chunks = analysis.optJSONArray("chunks") ?: continue
                 for (chunkIndex in 0 until chunks.length()) {
