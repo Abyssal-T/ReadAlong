@@ -46,7 +46,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 internal data class QueueBook(val item: PreparationQueueItem, val book: Book?, val job: ProcessingJobEntity?, val chapter: String)
+internal data class GeneratorQueueEntry(val projectTitle: String, val job: com.example.readalong.data.generator.GeneratorJobEntity)
 class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
+    internal val generatorJobs = app.generatorRepository.observeProjects().mapLatest { projects ->
+        projects.flatMap { project ->
+            app.generatorRepository.getJobs(project.id).map { GeneratorQueueEntry(project.title, it) }
+        }.sortedByDescending { it.job.updatedAt }
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val repository = app.processing
     internal val books = repository.queue.mapLatest { rows -> rows.map { item ->
         val job = app.database.processingDao().find(item.bookId)
@@ -92,8 +98,9 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
 }
 
 @Composable
-fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
+fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> Unit = {}, onOpenGenerator: () -> Unit = {}) {
     val loaded by model.books.collectAsStateWithLifecycle()
+    val generatorJobs by model.generatorJobs.collectAsStateWithLifecycle()
     val loading = loaded == null
     val books = loaded.orEmpty()
     val error by model.error.collectAsStateWithLifecycle()
@@ -147,6 +154,26 @@ fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> U
                         IconButton(onClick = { adding = true }, Modifier.offset(x = 24.dp)) { Icon(painterResource(R.drawable.ic_add), tr("Add book to queue")) }
                     }
                     Text(tr("Queue"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (generatorJobs.isNotEmpty()) {
+                item(key = "generator-queue-heading") {
+                    QueueHeading("Audiobook generation", Modifier.padding(top = 8.dp, bottom = 8.dp))
+                }
+                items(generatorJobs, key = { "generator:${it.job.id}" }) { entry ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(entry.projectTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(entry.job.operation.replace('-', ' ').replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
+                            Text("Status: ${entry.job.status.replace('_', ' ')}" +
+                                (entry.job.remoteRunId?.let { " · GitHub run #$it" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            entry.job.lastError?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            TextButton(onClick = onOpenGenerator) { Text("Open audiobook generator") }
+                        }
+                    }
                 }
             }
             // Placeholders, shaped like the real card and rows, until the queue has loaded.
