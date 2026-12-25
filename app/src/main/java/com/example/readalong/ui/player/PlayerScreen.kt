@@ -70,6 +70,16 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
     fun hideCoverTip() { if (!appSettings.coverTipHidden) tipScope.launch { tipApp?.appPreferences?.update { it.copy(coverTipHidden = true) } } }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    val missingAudioPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) tipScope.launch {
+            val app = context.applicationContext as? com.example.readalong.ReadAlongApplication
+            runCatching { app?.audioImporter?.replaceMissingAudio(book.id, uris) ?: error("ReadAlong is unavailable.") }
+                .onSuccess { android.widget.Toast.makeText(context, it.message, android.widget.Toast.LENGTH_LONG).show() }
+                .onFailure { android.widget.Toast.makeText(context, it.message ?: "Couldn't restore audiobook audio.", android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
     val readingError by reading.error.collectAsStateWithLifecycle()
     val start = state.chapterStartMs
     val chapterDuration = state.chapterDurationMs
@@ -199,7 +209,9 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
                         if (book.mediaState == "MISSING") Surface(shape = RoundedCornerShape(com.example.readalong.ui.theme.Corners.medium), color = colors.errorContainer) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(tr("Can't find this book's audio. Its folder may have moved or been renamed."), color = colors.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-                                TextButton(onClick = onFolders, contentPadding = PaddingValues(0.dp)) { Text(tr("Choose folder again"), color = colors.onErrorContainer) }
+                                TextButton(onClick = { missingAudioPicker.launch(arrayOf("audio/*")) }, contentPadding = PaddingValues(0.dp)) {
+                                    Text(tr("Choose audio file(s)"), color = colors.onErrorContainer)
+                                }
                             }
                         }
                         Box(Modifier.widthIn(max = if (wide) wideCover else tallCover).fillMaxWidth().aspectRatio(1f)) {
