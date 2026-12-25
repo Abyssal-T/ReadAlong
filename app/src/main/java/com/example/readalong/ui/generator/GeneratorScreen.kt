@@ -60,7 +60,7 @@ import java.util.UUID
 private const val GENERATOR_CHAPTER_PAGE_SIZE = 100
 
 @Composable
-fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials: () -> Unit = {}, onAnalysis: () -> Unit = {}) {
+fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials: () -> Unit = {}, onAnalysis: () -> Unit = {}, initialBookId: String? = null) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
@@ -69,6 +69,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
     var aiModePicker by remember { mutableStateOf(false) }
     var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
+    var initialBookHandled by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
     var tokenSaved by remember { mutableStateOf(false) }
     var payloadKey by remember { mutableStateOf("") }
@@ -499,13 +500,44 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     app.database,
                     app.generatorRepository,
                 ).indexEach(project.id, edition.bookId, edition.editionId) { indexedCount++ }
+                val existingSource = app.generatorRepository.getDiarizationState(project.id)
+                if (existingSource == null) {
+                    val sourceAudio = app.database.mediaDao().audioFiles(edition.bookId).singleOrNull()
+                    if (sourceAudio != null) {
+                        val audioUri = Uri.parse(sourceAudio.uri)
+                        val duration = sourceAudio.durationMs ?: withContext(Dispatchers.IO) {
+                            val retriever = android.media.MediaMetadataRetriever()
+                            try {
+                                retriever.setDataSource(context, audioUri)
+                                retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                            } finally { retriever.release() }
+                        }
+                        if (duration != null && duration > 0L) {
+                            app.generatorRepository.saveDiarizationState(project.id, sourceAudio.uri, duration, null, "ready")
+                            diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to sourceAudio.uri)
+                        }
+                    }
+                }
                 loadProjectChapterPage(project.id, 0)
-                message = "Project ready: ${project.title}. Indexed $indexedCount chapter sections in bounded batches. Your EPUB remains on this phone."
+                message = if (existingSource == null && app.database.mediaDao().audioFiles(edition.bookId).size != 1) {
+                    "Project ready: ${project.title}. Indexed $indexedCount chapter sections. Select one complete source audiobook file to clone its narrator voice."
+                } else "Project ready: ${project.title}. Indexed $indexedCount chapter sections in bounded batches. Your matched audiobook and EPUB are linked automatically."
             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                 message = failure.message ?: "Could not create the project."
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(initialBookId, editions) {
+        val bookId = initialBookId
+        if (!initialBookHandled && !bookId.isNullOrBlank()) {
+            val matchedEdition = editions.firstOrNull { it.bookId == bookId }
+            if (matchedEdition != null) {
+                initialBookHandled = true
+                createProject(matchedEdition)
             }
         }
     }
@@ -1488,7 +1520,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                         }
                                     }
                                 },
-                            ) { Text("Generate complete audiobook automatically") }
+                            ) { Text("Activate TTS · Generate complete audiobook") }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     enabled = (chapterCountByProject[project.id] ?: 0) > 0 && !loading,
