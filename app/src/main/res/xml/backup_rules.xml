@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Back up user-owned library, imported EPUBs, generator state, audio, and preferences.
-     Keystore-encrypted credentials live in SharedPreferences and are intentionally excluded:
-     their non-exportable Android Keystore keys cannot be restored to another device. -->
+<!-- Back up user-owned library, imported EPUBs, generator state, and audio.
+     Keystore-encrypted credentials are not included because their non-exportable
+     Android Keystore keys cannot be restored to another device. -->
 <full-backup-content>
     <include domain="database" path="." />
     <include domain="file" path="." />
     <exclude domain="file" path="qwen3-tts-models/" />
     <exclude domain="file" path="generator-analysis-models/" />
-    <exclude domain="file" path="generator-analysis-models/" />
-    <exclude domain="sharedpref" path="." />
 </full-backup-content>
