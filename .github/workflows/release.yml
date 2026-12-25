@@ -1,134 +1,88 @@
-name: Release APK
+name: Android APK
 
-# Push a branch named release/<anything> to build, sign and publish the version in
-# app/build.gradle.kts as tag v<versionName>. Versions ending in -preview are pre-releases.
-#
-# The release starts as a draft holding the APK. The Windows, Linux and macOS jobs add their installers to it,
-# and only then is it published. The apps' update checks read GitHub's "latest" release, so nobody is offered
-# a version whose installer for their computer doesn't exist yet. If a desktop job fails, the release stays a
-# draft: re-run the failed job and "Publish the release" runs after it.
+# main always produces a signed, installable APK artifact.
+# A v* tag additionally publishes that same APK to GitHub Releases.
 on:
   push:
-    branches: ["release/**"]
+    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  android:
+    name: Test, build and sign Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
-      # The runner already has an Android SDK; add what this app needs on top.
-      - name: Install SDK packages
+      - name: Accept Android SDK licenses
         run: |
           sdkmanager="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null || true
-          # Gradle downloads the platform, NDK and CMake versions the build asks for.
-          "$sdkmanager" --list | grep -E "platforms;android-37|ndk;28|cmake;3.22" || true
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Unit tests
-        run: ./gradlew --no-configuration-cache testGithubDebugUnitTest
+      - name: Run unit tests
+        run: ./gradlew --no-configuration-cache :app:testGithubDebugUnitTest
 
-      - name: Build
-        run: ./gradlew --no-configuration-cache assembleGithubRelease
+      - name: Build release APK
+        run: ./gradlew --no-configuration-cache :app:assembleGithubRelease
 
-      - name: Sign
+      - name: Align, sign and verify APK
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo "::error::READALONG_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "::error::READALONG_KEYSTORE_PASSWORD secret is missing"; exit 1; }
+          printf "%s" "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/readalong.keystore"
+          test -s "$RUNNER_TEMP/readalong.keystore" || { echo "::error::Decoded keystore is empty"; exit 1; }
           version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          unsigned=$(ls app/build/outputs/apk/github/release/*.apk | head -1)
+          unsigned=$(find app/build/outputs/apk/github/release -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$unsigned" || { echo "::error::APK was not produced"; exit 1; }
           "$tools/zipalign" -f -p 4 "$unsigned" aligned.apk
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/debug.keystore" --ks-pass pass:android \
-            --ks-key-alias androiddebugkey --key-pass pass:android --out "ReadAlong-$version.apk" aligned.apk
-          "$tools/apksigner" verify --print-certs "ReadAlong-$version.apk" | grep -i "SHA-256"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/readalong.keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias readalong-release --key-pass env:KEYSTORE_PASSWORD --out "ReadAlong-$version.apk" aligned.apk
+          verification=$("$tools/apksigner" verify --verbose --print-certs "ReadAlong-$version.apk")
+          printf '%s\\n' "$verification"
+          expected_cert="369f7ece720edc478b4f55335bdb342bb0a6177af434cb1afb66077623c06153"
+          printf '%s\\n' "$verification" | grep -qi "$expected_cert" || { echo "::error::APK certificate does not match the permanent ReadAlong signing key"; exit 1; }
           sha256sum "ReadAlong-$version.apk" > "ReadAlong-$version.apk.sha256"
-          # The Wear OS app, signed with the same key: the watch only talks to a phone app signed like it.
-          watch=$(ls wear/build/outputs/apk/github/release/*.apk | head -1)
-          "$tools/zipalign" -f -p 4 "$watch" aligned-watch.apk
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/debug.keystore" --ks-pass pass:android \
-            --ks-key-alias androiddebugkey --key-pass pass:android --out "ReadAlong-Watch-$version.apk" aligned-watch.apk
-          sha256sum "ReadAlong-Watch-$version.apk" > "ReadAlong-Watch-$version.apk.sha256"
-          rm "$RUNNER_TEMP/debug.keystore"
+          rm -f "$RUNNER_TEMP/readalong.keystore" aligned.apk
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/heads/release/')
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReadAlong-${{ env.VERSION }}-signed
+          path: |
+            ReadAlong-${{ env.VERSION }}.apk
+            ReadAlong-${{ env.VERSION }}.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ env.VERSION }}
-          target_commitish: ${{ github.sha }}
+          tag_name: ${{ github.ref_name }}
           name: ReadAlong ${{ env.VERSION }}
-          draft: true
+          draft: false
           prerelease: ${{ contains(env.VERSION, 'preview') }}
           generate_release_notes: true
           files: |
             ReadAlong-${{ env.VERSION }}.apk
             ReadAlong-${{ env.VERSION }}.apk.sha256
-            ReadAlong-Watch-${{ env.VERSION }}.apk
-            ReadAlong-Watch-${{ env.VERSION }}.apk.sha256
-
-      - name: Keep the APK (manual runs)
-        if: "!startsWith(github.ref, 'refs/heads/release/')"
-        uses: actions/upload-artifact@v4
-        with:
-          name: ReadAlong-${{ env.VERSION }}
-          path: |
-            ReadAlong-${{ env.VERSION }}.apk*
-            ReadAlong-Watch-${{ env.VERSION }}.apk*
-
-  windows:
-    name: Windows installer
-    needs: release
-    if: startsWith(github.ref, 'refs/heads/release/')
-    uses: ./.github/workflows/desktop-windows.yml
-    with:
-      release: true
-
-  linux:
-    name: Linux Flatpak
-    needs: release
-    if: startsWith(github.ref, 'refs/heads/release/')
-    uses: ./.github/workflows/desktop-linux.yml
-    with:
-      release: true
-
-  macos:
-    name: macOS apps
-    needs: release
-    if: startsWith(github.ref, 'refs/heads/release/')
-    uses: ./.github/workflows/desktop-macos.yml
-    with:
-      release: true
-
-  publish:
-    name: Publish the release
-    needs: [release, windows, linux, macos]
-    if: startsWith(github.ref, 'refs/heads/release/')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Publish once every installer is attached
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          gh release view "v$version" --json assets --jq '.assets[].name'
-          for wanted in "ReadAlong-$version.apk" ReadAlong-Windows.msi ReadAlong-Windows-portable.zip ReadAlong-Linux.flatpak ReadAlong-Linux-x86_64.tar.gz ReadAlong-macOS-AppleSilicon.dmg ReadAlong-macOS-Intel.dmg; do
-            gh release view "v$version" --json assets --jq '.assets[].name' | grep -qx "$wanted" || { echo "::error::$wanted is missing from the release"; exit 1; }
-          done
-          if [[ "$version" == *preview* ]]; then gh release edit "v$version" --draft=false --prerelease
-          else gh release edit "v$version" --draft=false --latest; fi
