@@ -55,7 +55,10 @@ jobs:
           "$tools/zipalign" -f -p 4 "$unsigned" aligned.apk
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/readalong.keystore" --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias readalong-release --key-pass env:KEYSTORE_PASSWORD --out "ReadAlong-$version.apk" aligned.apk
-          "$tools/apksigner" verify --verbose --print-certs "ReadAlong-$version.apk"
+          verification=$("$tools/apksigner" verify --verbose --print-certs "ReadAlong-$version.apk")
+          printf '%s\\n' "$verification"
+          expected_cert="369f7ece720edc478b4f55335bdb342bb0a6177af434cb1afb66077623c06153"
+          printf '%s\\n' "$verification" | grep -qi "$expected_cert" || { echo "::error::Signed APK certificate does not match the permanent ReadAlong key"; exit 1; }
           sha256sum "ReadAlong-$version.apk" > "ReadAlong-$version.apk.sha256"
           rm -f "$RUNNER_TEMP/readalong.keystore" aligned.apk
           echo "VERSION=$version" >> "$GITHUB_ENV"
