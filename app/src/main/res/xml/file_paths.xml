@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="covers" path="covers/" />
-    <files-path name="audio_imports" path="audio-imports/" />
     <files-path name="editions" path="editions/" />
     <files-path name="imported_epubs" path="imported-epubs/" />
     <files-path name="generator_exports" path="generator_exports/" />
