@@ -47,7 +47,27 @@ import kotlinx.coroutines.flow.*
 
 internal data class QueueBook(val item: PreparationQueueItem, val book: Book?, val job: ProcessingJobEntity?, val chapter: String)
 internal data class GeneratorQueueEntry(val projectTitle: String, val job: com.example.readalong.data.generator.GeneratorJobEntity)
+internal data class GeneratorProjectQueueProgress(
+    val projectTitle: String,
+    val analyzedChapters: Int,
+    val totalChapters: Int,
+    val generatingSegments: Int,
+    val failedSegments: Int,
+    val pendingSegments: Int,
+)
 class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
+    internal val generatorProgress = app.generatorRepository.observeProjects().mapLatest { projects ->
+        projects.map { project ->
+            GeneratorProjectQueueProgress(
+                projectTitle = project.title,
+                analyzedChapters = app.generatorRepository.getAnalyzedChapterCount(project.id),
+                totalChapters = app.generatorRepository.getChapterCount(project.id),
+                generatingSegments = app.generatorRepository.getGeneratingSegmentCount(project.id),
+                failedSegments = app.generatorRepository.getFailedSegmentCount(project.id),
+                pendingSegments = app.generatorRepository.getPendingSegmentCount(project.id),
+            )
+        }
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     internal val generatorJobs = app.generatorRepository.observeProjects().mapLatest { projects ->
         projects.flatMap { project ->
             app.generatorRepository.getJobs(project.id).map { GeneratorQueueEntry(project.title, it) }
@@ -101,6 +121,7 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
 fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> Unit = {}, onOpenGenerator: () -> Unit = {}) {
     val loaded by model.books.collectAsStateWithLifecycle()
     val generatorJobs by model.generatorJobs.collectAsStateWithLifecycle()
+    val generatorProgress by model.generatorProgress.collectAsStateWithLifecycle()
     val loading = loaded == null
     val books = loaded.orEmpty()
     val error by model.error.collectAsStateWithLifecycle()
@@ -156,8 +177,23 @@ fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> U
                     Text(tr("Queue"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 }
             }
-            if (generatorJobs.isNotEmpty()) {
+            if (generatorProgress.isNotEmpty() || generatorJobs.isNotEmpty()) {
                 item(key = "generator-queue-heading") {
+                    QueueHeading("Audiobook generation", Modifier.padding(top = 8.dp, bottom = 8.dp))
+                }
+                items(generatorProgress, key = { "generator-progress:${it.projectTitle}" }) { progress ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(progress.projectTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Chapter analysis: ${progress.analyzedChapters} / ${progress.totalChapters}", style = MaterialTheme.typography.bodySmall)
+                            Text("Speech generation: ${progress.generatingSegments} active · ${progress.failedSegments} failed · ${progress.pendingSegments} waiting", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = onOpenGenerator) { Text("Open audiobook generator") }
+                        }
+                    }
+                }
+            }
+            if (generatorJobs.isNotEmpty()) {
+                item(key = "generator-job-heading") {
                     QueueHeading("Audiobook generation", Modifier.padding(top = 8.dp, bottom = 8.dp))
                 }
                 items(generatorJobs, key = { "generator:${it.job.id}" }) { entry ->
