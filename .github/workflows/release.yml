@@ -40,18 +40,21 @@ jobs:
 
       - name: Align, sign and verify phone APK
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$KEYSTORE_BASE64" || { echo "::error::KEYSTORE_BASE64 secret is missing"; exit 1; }
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/readalong.keystore"
+          test -n "$KEYSTORE_BASE64" || { echo "::error::READALONG_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "::error::READALONG_KEYSTORE_PASSWORD secret is missing"; exit 1; }
+          printf "%s" "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/readalong.keystore"
+          test -s "$RUNNER_TEMP/readalong.keystore" || { echo "::error::Decoded keystore is empty"; exit 1; }
           version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           unsigned=$(find app/build/outputs/apk/github/release -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$unsigned" || { echo "::error::Phone APK was not produced"; exit 1; }
           "$tools/zipalign" -f -p 4 "$unsigned" aligned.apk
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/readalong.keystore" --ks-pass pass:android \
-            --ks-key-alias androiddebugkey --key-pass pass:android --out "ReadAlong-$version.apk" aligned.apk
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/readalong.keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias readalong-release --key-pass env:KEYSTORE_PASSWORD --out "ReadAlong-$version.apk" aligned.apk
           "$tools/apksigner" verify --verbose --print-certs "ReadAlong-$version.apk"
           sha256sum "ReadAlong-$version.apk" > "ReadAlong-$version.apk.sha256"
           rm -f "$RUNNER_TEMP/readalong.keystore" aligned.apk
