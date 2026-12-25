@@ -1123,6 +1123,29 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         drafts.map { resolved.getValue(it.stableKey) }
     }
 
+    /** Routes every existing planned segment through the one narrator profile. Audio made with a different profile is invalidated for safe regeneration. */
+    suspend fun enforceSingleNarratorVoice(
+        projectId: String,
+        narratorId: String,
+        profileId: String,
+    ): Int = database.withTransaction {
+        val narrator = dao.castMember(narratorId) ?: error("Unknown narrator.")
+        require(narrator.projectId == projectId && narrator.castRole == "narrator") {
+            "The selected voice owner is not this project's narrator."
+        }
+        val profile = dao.voiceProfile(profileId) ?: error("Narrator voice profile is missing.")
+        require(profile.projectId == projectId && profile.status == "ready") {
+            "The narrator voice profile is not ready for this project."
+        }
+        val changed = dao.enforceProjectNarratorVoice(
+            projectId, narratorId, profileId, System.currentTimeMillis(),
+        )
+        if (changed > 0) {
+            event(projectId, "single_narrator_enforced", "Routed $changed existing segment(s) through the single narrator voice; incompatible audio was marked for regeneration.")
+        }
+        changed
+    }
+
     suspend fun enqueueJob(job: GeneratorJobEntity): GeneratorJobEntity = database.withTransaction {
         require(dao.project(job.projectId) != null) { "Unknown project" }
         val existing = dao.jobByIdempotencyKey(job.projectId, job.idempotencyKey)
