@@ -60,7 +60,7 @@ import java.util.UUID
 private const val GENERATOR_CHAPTER_PAGE_SIZE = 100
 
 @Composable
-fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials: () -> Unit = {}) {
+fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials: () -> Unit = {}, onAnalysis: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
@@ -519,6 +519,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 TextButton(onClick = onBack) { Text("Back") }
                 Text("Full-cast generator", style = MaterialTheme.typography.headlineSmall)
                 TextButton(onClick = onCredentials) { Text("Keys") }
+                TextButton(onClick = onAnalysis) { Text("Analyze") }
             }
 
             Text(
