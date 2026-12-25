@@ -675,7 +675,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("On-device Qwen speech", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Speech can run locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. Download the 0.6B CustomVoice model (~860 MB) for character speech and the 1.7B VoiceDesign model (~1.4 GB) to create original synthetic character voices. Both share the tokenizer.",
+                        "Speech runs locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. The 0.6B CustomVoice model creates one reusable narrator voice from your source audiobook. Character voices and the 1.7B VoiceDesign model are not part of this workflow.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text("Speech model: ${if (qwenSpeechReady) "verified and ready" else "not downloaded"} · VoiceDesign: ${if (qwenVoiceDesignReady) "verified and ready" else "not downloaded"}", style = MaterialTheme.typography.bodySmall)
@@ -1027,7 +1027,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                     castByProject = castByProject + (
                                                         project.id to app.generatorRepository.getCastMembers(project.id)
                                                     )
-                                                    message = "Recovered ${result.cloned} original character voices locally. ${result.skipped.size} were skipped because no clean, confidently matched sample was available. ${result.failures.size} cloning attempts failed."
+                                                    message = "Recovered ${result.cloned} single narrator voice profile locally. ${result.skipped.size} source samples were skipped; ${result.failures.size} attempts failed."
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
                                                 } catch (failure: Exception) {
@@ -1038,7 +1038,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                 }
                                             }
                                         },
-                                    ) { Text("Recover original voices locally") }
+                                    ) { Text("Recover single narrator voice locally") }
                                     diarizationProgressByProject[project.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                 }
                             }
@@ -1214,7 +1214,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                         value = voicePromptByCast[castMember.id] ?: defaultVoicePrompt,
                                         onValueChange = { value -> voicePromptByCast = voicePromptByCast + (castMember.id to value) },
                                         modifier = Modifier.fillMaxWidth(),
-                                        label = { Text("Voice design · ${castMember.displayName}") },
+                                        label = { Text("Voice profile · ${castMember.displayName}") },
                                     )
                                     OutlinedButton(
                                         enabled = qwenVoiceDesignReady && !loading,
@@ -1234,17 +1234,17 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                     )
                                                     castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                                     qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
-                                                    message = "Created an original synthetic voice and reusable Qwen prompt for ${castMember.displayName}."
+                                                    message = "Created a reusable Qwen voice prompt for ${castMember.displayName}."
                                                 } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                                    message = failure.message ?: "Could not create the character voice."
+                                                    message = failure.message ?: "Could not create the voice profile."
                                                 } finally {
                                                     loading = false
                                                     qwenProgress = null
                                                 }
                                             }
                                         },
-                                    ) { Text(if (castMember.voiceProfileId == null) "Create synthetic voice" else "Regenerate synthetic voice") }
+                                    ) { Text(if (castMember.voiceProfileId == null) "Create narrator voice" else "Regenerate narrator voice") }
                                     OutlinedTextField(
                                         value = cloneTranscriptByCast[castMember.id] ?: "",
                                         onValueChange = { value ->
@@ -1433,7 +1433,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             Text(
-                                "Create a synthetic voice for the narrator and each character first. If you create or change a voice after planning, plan again before generating.",
+                                "Create the single narrator voice from your source audiobook first. All narration and dialogue will use that same voice.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1565,56 +1565,22 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                 }
                                                 analysisOffset += analysisPage.size
                                             }
-                                            check(unresolvedDialogue.isEmpty()) {
-                                                "${unresolvedDialogue.size} dialogue passage(s) still need a reliable character assignment. No voice generation was started, and they were not assigned to the narrator. First examples: ${unresolvedDialogue.take(3).joinToString(" | ")}"
-                                            }
+                                            // Dialogue speaker attribution is metadata only: the narrator reads every line.
                                             val narrator = cast.firstOrNull { it.castRole == "narrator" }
                                                 ?: error("The project has no narrator voice role. Re-run local analysis to initialize it.")
-                                            val activeCast = cast.filter { it.castRole == "narrator" || it.id in usedCastIds }
-                                            val voiceRequests = activeCast.mapNotNull { member ->
-                                                val existing = member.voiceProfileId?.let { app.generatorRepository.getVoiceProfile(it) }
-                                                val ready = existing?.let {
-                                                    val path = it.reusablePromptPath
-                                                    val sha = it.reusablePromptSha256
-                                                    it.status == "ready" && !path.isNullOrBlank() &&
-                                                        !sha.isNullOrBlank() && app.generatorVoiceAssetStore.verify(path, sha)
-                                                } == true
-                                                if (ready) null else {
-                                                    val voiceType = when (member.genderPresentation) {
-                                                        "feminine" -> "adult feminine"
-                                                        "masculine" -> "adult masculine"
-                                                        "androgynous" -> "adult androgynous"
-                                                        else -> "adult neutral"
-                                                    }
-                                                    val evidence = listOf(member.notes, member.analysisEvidence)
-                                                        .filter { it.isNotBlank() }.joinToString(". ").take(900)
-                                                    val prompt = (if (member.castRole == "narrator") {
-                                                        "A clear, expressive audiobook narrator with a natural $voiceType voice, consistent pacing, precise diction, and warm sustained delivery. $evidence"
-                                                    } else {
-                                                        "A distinct, natural $voiceType character voice for ${member.displayName}. Keep it expressive, emotionally nuanced, and consistent. Use only these textual voice cues: $evidence"
-                                                    }).take(2_000)
-                                                    com.example.readalong.data.generator.QwenDesignedVoiceRequest(member.id, prompt)
-                                                }
-                                            }
-                                            if (voiceRequests.isNotEmpty()) {
-                                                qwenProgress = "Creating ${voiceRequests.size} remaining local cast voices…"
-                                                val voiceResult = app.generatorQwenSpeechGenerator.createDesignedVoices(
-                                                    projectId = project.id,
-                                                    requests = voiceRequests,
-                                                    onProgress = { done, total, castId ->
-                                                        scope.launch { qwenProgress = "Designed voice ${done + 1} of $total · ${castId.take(14)}" }
-                                                    },
-                                                    onModelProgress = { progress ->
-                                                        scope.launch {
-                                                            val total = progress.totalBytes?.takeIf { it > 0L }
-                                                            qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
-                                                            else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
-                                                        }
-                                                    },
-                                                )
-                                                check(voiceResult.failures.isEmpty()) {
-                                                    "Some local character voices could not be prepared: ${voiceResult.failures.take(3).joinToString("; ")}"
-                                                }
+                                            val narratorProfileId = narrator.voiceProfileId
+                                                ?: error("Recover the single narrator voice from your source audiobook before generating.")
+                                            val narratorProfile = app.generatorRepository.getVoiceProfile(narratorProfileId)
+                                            check(
+                                                narratorProfile?.status == "ready" &&
+                                                    !narratorProfile.reusablePromptPath.isNullOrBlank() &&
+                                                    !narratorProfile.reusablePromptSha256.isNullOrBlank() &&
+                                                    app.generatorVoiceAssetStore.verify(
+                                                        narratorProfile.reusablePromptPath,
+                                                        narratorProfile.reusablePromptSha256,
+                                                    )
+                                            ) {
+                                                "The source-audiobook narrator voice is not ready. Run Recover single narrator voice locally first."
                                             }
 
                                             castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
