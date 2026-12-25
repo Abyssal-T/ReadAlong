@@ -5,7 +5,7 @@ This feature extends ReadAlong. It does not replace the existing player, EPUB re
 ## Locked deployment decisions
 
 - **Processing:** Android performs local Qwen CPU analysis, voice design, speech generation, source-audio recovery, and word alignment. GitHub Actions runs bounded Gemini chapter-analysis jobs when cloud analysis is selected and FFmpeg M4B assembly jobs when the user exports. The phone controls production and remains the permanent project store.
-- **Voice creation:** Qwen3-TTS VoiceDesign is the source of every character voice. For consistency across many passages, generate and save a short synthetic reference with VoiceDesign, then use the 0.6B Qwen CustomVoice model to extract a reusable ICL prompt from that synthetic reference and its transcript. Reuse the prompt for every segment assigned to the character. This is voice-design-based reuse, not cloning from an existing M4B. Existing-M4B voice cloning is not part of the selected workflow.
+- **Voice creation:** exactly one narrator voice per audiobook project. ReadAlong identifies the dominant voice in the user's own source M4B using local diarization, selects a clean high-confidence transcript-matched sample, and uses the local Qwen3-TTS CustomVoice model to extract one reusable ICL prompt. Every EPUB segment, including dialogue, uses that narrator profile. No per-character voices, VoiceDesign-generated character voices, hosted TTS, or paid speech APIs.
 - **Persistent storage:** Android phone. The phone's app-private storage and Room database are authoritative for the project, cast, checkpoints, generated audio, alignments, and exports.
 - **GitHub is not permanent storage.** Workflow workspaces and artifacts are temporary transfer/execution surfaces. The app must download and verify outputs before marking work complete locally.
 
@@ -14,10 +14,10 @@ This feature extends ReadAlong. It does not replace the existing player, EPUB re
 1. Import and fingerprint a DRM-free EPUB.
 2. Parse it incrementally and persist stable chapter/block/paragraph IDs on the phone.
 3. Ask Gemini to analyze one bounded chapter window at a time. Persist structured analysis and story memory locally.
-4. Resolve speakers against a persistent cast registry. Unnamed but potentially recurring speakers receive stable provisional IDs and deterministic provisional voice assignments. Anonymous incidental speakers use a separate neutral pool.
-5. Create/reuse a Qwen VoiceDesign profile for each cast identity. Generate a short, neutral synthetic reference passage from the designed persona, then use the 0.6B Qwen CustomVoice model to extract a reusable ICL prompt from the synthetic reference and transcript. Store the design prompt, reference WAV, reusable prompt, model/provider versions, and profile fingerprint on the phone. Reuse the prompt for every segment assigned to the character.
+4. Keep book-character analysis as reader metadata only; it does not create or assign TTS voices.
+5. Identify the dominant narrator voice in the source M4B, select a clean transcript-matched diarization window, and create/reuse one Qwen CustomVoice reference prompt owned by the narrator cast entry. Store the reference WAV, exact transcript, reusable prompt, model/provider versions, and profile fingerprint on the phone.
 6. Split dialogue/narration into bounded segments with exact source text and stable IDs.
-7. Generate each segment locally with the Qwen CustomVoice CPU runtime. Speech models, reference clips, and generated segment audio remain on the phone; GitHub Actions is not used for speech synthesis.
+7. Generate every segment locally with the same narrator Qwen CustomVoice CPU prompt. Dialogue speaker labels affect neither voice selection nor synthesis. Speech models, the one narrator reference, and generated segment audio remain on the phone; GitHub Actions is not used for speech synthesis.
 8. The phone converts native PCM output to WAV, verifies its checksum, atomically stores the audio, then commits the segment checkpoint in Room.
 9. Align generated speech against the exact source text. Store word timings against stable EPUB IDs. Never distribute duration evenly across words.
 10. Run audio/text quality checks, then submit an encrypted, bounded archive of verified local segments for FFmpeg M4B assembly in GitHub Actions. Download and verify the returned M4B before committing it to phone storage.
@@ -57,8 +57,8 @@ Only encrypted payload bytes are committed to the temporary branch. The workflow
 
 ## Provider boundaries
 
-- Gemini: chapter analysis, speaker attribution, performance directions, and compact story-memory updates.
-- Qwen3-TTS VoiceDesign runs on-device using the 1.7B Q4_K_M CPU model to create original synthetic reference WAVs from natural-language voice descriptions. Qwen CustomVoice runs on-device using the 0.6B Q4_K_M CPU model to extract reusable ICL prompts and synthesize assigned segments. Optional source-voice recovery uses the same CustomVoice prompt extraction from isolated, user-selected clips of the user's own audiobook after local diarization and transcript matching.
+- Gemini/local analysis: chapter understanding and dialogue text boundaries only. Character attribution is optional reader metadata and does not select TTS voices.
+- Qwen3-TTS CustomVoice runs on-device using the 0.6B Q4_K_M CPU model. It extracts one reusable ICL prompt from an isolated, high-confidence narrator clip in the user's own source audiobook and synthesizes every segment with that same prompt. The 1.7B VoiceDesign model is not required for the single-narrator workflow.
 - Alignment: on-device Whistle ASR maps the recognizer's real word timestamps back to the exact generated audio and source text. This is ASR-assisted alignment, not a dedicated forced-aligner model.
 - FFmpeg: chaptered M4B assembly on the workflow runner; the finished M4B is returned to the phone.
 
