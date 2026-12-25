@@ -61,7 +61,7 @@ class AudioImporterTest {
         try {
             val importer = AudioImporter(context, database)
             val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", it) }
-            val result = importer.importFiles(uris, persistAccess = false)
+            val result = importer.importFiles(uris)
             val id = result.bookIds.single()
             assertEquals(listOf(id), result.newBookIds)
             val chapters = database.mediaDao().audioFiles(id)
