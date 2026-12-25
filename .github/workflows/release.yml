@@ -83,6 +83,7 @@ jobs:
           draft: false
           prerelease: ${{ contains(env.VERSION, 'preview') }}
           generate_release_notes: true
+          overwrite_files: true
           files: |
             ReadAlong-${{ env.VERSION }}.apk
             ReadAlong-${{ env.VERSION }}.apk.sha256
