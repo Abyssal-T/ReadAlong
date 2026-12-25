@@ -263,7 +263,8 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
                     if (navController.currentBackStackEntry?.id != entry.id) Unit
                     else if (navController.previousBackStackEntry?.arguments?.getString("bookId") == bookId) navController.popBackStack()
                     else navController.navigate("book/${Uri.encode(bookId)}") { launchSingleTop = true }
-                })
+                },
+                onOpenGenerator = { navController.navigate(Routes.Generator) { launchSingleTop = true } })
         }
         composable(Routes.About) {
             AboutScreen(onBack = { navController.popBackStack() }, onSpeechModel = { navController.navigate("speech-model") })
