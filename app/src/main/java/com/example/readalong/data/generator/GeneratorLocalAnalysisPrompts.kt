@@ -2,6 +2,7 @@ package com.example.readalong.data.generator
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
 
 /** Shared prompt and strict validator for local chapter analysis. */
 object GeneratorLocalAnalysisPrompts {
@@ -178,6 +179,17 @@ object GeneratorLocalAnalysisPrompts {
         }
     }
 
+    /**
+     * Qwen occasionally changes typographic punctuation while preserving every spoken word.
+     * Compare a canonical word sequence, not punctuation glyphs, while still requiring the
+     * complete quote to occur contiguously and in source order.
+     */
     private fun normalizeQuote(value: String): String =
-        value.lowercase().replace(Regex("[\\s\\u00a0]+"), " ").trim()
+        Normalizer.normalize(value, Normalizer.Form.NFKC)
+            .lowercase()
+            .replace("’", "")
+            .replace("'", "")
+            .replace(Regex("[\\p{P}\\p{S}]+"), " ")
+            .replace(Regex("[\\s\\u00a0]+"), " ")
+            .trim()
 }
