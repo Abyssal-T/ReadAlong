@@ -96,7 +96,7 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         // OpenDocument grants temporary read access to selected files. The importer copies
         // audio into app-private storage, so a persistable grant is unnecessary and can be
         // rejected by document providers such as some Samsung/My Files locations.
-        persistAccess: Boolean = false,
+        persistAccess: Boolean = true,
         prepareReading: Boolean = true,
     ): ImportResult = withContext(Dispatchers.IO) {
         debug("audio-import-start", "Selected audio import; uriCount=${uris.size}")
@@ -105,40 +105,17 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
             if (persistAccess) uris.forEach(::persist)
             val selected = uris.distinct().map { Source(it, displayName(it)) }.filter { supported(it.name) }
             require(selected.isNotEmpty()) { "Choose MP3, M4A, M4B, AAC, OGG, FLAC or WAV audio files." }
-            // OpenDocument permissions are not included in a full backup. Keep selected files in
-            // app-owned storage so a restored database never depends on a lost SAF grant.
+            // AudioFileEntity stores the selected document URI, so its read grant must
+            // survive activity/process recreation. OpenDocument grants are persistable.
             val key = selected.map { it.uri.toString() }.sorted().joinToString("\n")
-            val durable = selected.map { source -> copySelectedAudio(source) }
-            val (id, added) = requireNotNull(importGroup(durable, "files:$key", null, null, explicit = true, prepareReading = prepareReading))
+            if (persistAccess) selected.filterNot { it.uri.authority == "${context.packageName}.files" }.forEach(::persist)
+            val (id, added) = requireNotNull(importGroup(selected, "files:$key", null, null, explicit = true, prepareReading = prepareReading))
             debug("audio-import-complete", "Audio import finished; selectedFiles=${selected.size}; newBook=${added}")
             ImportResult(listOf(id), "Audiobook added. Open it to listen.", if (added) listOf(id) else emptyList())
         } catch (failure: Exception) {
             debug("audio-import-error", "Audio file import failed", failure)
             throw failure
         }
-    }
-
-    private fun copySelectedAudio(source: Source): Source {
-        val directory = File(context.filesDir, "audio-imports").apply { mkdirs() }
-        val extension = source.name.substringAfterLast('.', "").lowercase()
-            .takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }?.let { ".$it" } ?: ".audio"
-        val identity = MessageDigest.getInstance("SHA-256")
-            .digest(source.uri.toString().toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        val destination = File(directory, "$identity$extension")
-        if (!destination.isFile || destination.length() == 0L) {
-            val temporary = File(directory, "$identity.partial")
-            try {
-                resolver.openInputStream(source.uri)?.use { input ->
-                    temporary.outputStream().buffered().use { output -> input.copyTo(output, 256 * 1024) }
-                } ?: error("Android couldn't open the selected audio file. Choose the file again.")
-                check(temporary.isFile && temporary.length() > 0L) { "The selected audio file is empty or unreadable." }
-                if (destination.exists()) destination.delete()
-                check(temporary.renameTo(destination)) { "Couldn't save the selected audio file for reliable playback." }
-            } finally { temporary.delete() }
-        }
-        val localUri = FileProvider.getUriForFile(context, "${context.packageName}.files", destination)
-        return Source(localUri, source.name)
     }
 
     /**
