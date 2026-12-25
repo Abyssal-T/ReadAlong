@@ -37,6 +37,12 @@ object GeneratorLocalAnalysisPrompts {
             "attribution_evidence": "why this speaker is supported or uncertain",
             "confidence": 0.0
           }],
+          "performance": {
+            "scene_mood": "neutral|calm|tense|suspenseful|joyful|sad|angry|tender|urgent|reflective",
+            "narration_pacing": "slow|measured|natural|brisk",
+            "emotional_intensity": "subtle|moderate|strong",
+            "scene_summary": "one short factual sentence grounded only in this excerpt"
+          },
           "unresolved_references": ["brief unresolved reference"]
         }
         Use confidence from 0.0 to 1.0. Do not return a dialogue quote unless it appears verbatim
@@ -44,6 +50,10 @@ object GeneratorLocalAnalysisPrompts {
         occurrence, including repeated identical wording, and preserve the order in which those
         utterances appear in the excerpt. Never combine separate occurrences into one record.
         Keep evidence concise. Output empty arrays when there are no findings.
+        Also summarize the immediate scene for narration performance. Choose mood, pacing, and
+        intensity only from the allowed values in the schema; use neutral/natural/subtle when
+        uncertain. The scene summary must be one short factual sentence based only on this excerpt.
+        Do not add events, motives, relationships, or spoilers that are not explicit in the excerpt.
     """.trimIndent()
 
     fun boundedKnownCast(knownCast: JSONArray, excerpt: String, maxEntries: Int = 12): JSONArray {
@@ -99,6 +109,15 @@ object GeneratorLocalAnalysisPrompts {
         val entities = result.optJSONArray("entities") ?: JSONArray()
         val dialogue = result.optJSONArray("dialogue") ?: JSONArray()
         val unresolved = result.optJSONArray("unresolved_references") ?: JSONArray()
+        val rawPerformance = result.optJSONObject("performance") ?: JSONObject()
+        val allowedMoods = setOf("neutral", "calm", "tense", "suspenseful", "joyful", "sad", "angry", "tender", "urgent", "reflective")
+        val allowedPacing = setOf("slow", "measured", "natural", "brisk")
+        val allowedIntensity = setOf("subtle", "moderate", "strong")
+        val performance = JSONObject()
+            .put("scene_mood", rawPerformance.optString("scene_mood").lowercase().takeIf { it in allowedMoods } ?: "neutral")
+            .put("narration_pacing", rawPerformance.optString("narration_pacing").lowercase().takeIf { it in allowedPacing } ?: "natural")
+            .put("emotional_intensity", rawPerformance.optString("emotional_intensity").lowercase().takeIf { it in allowedIntensity } ?: "subtle")
+            .put("scene_summary", rawPerformance.optString("scene_summary").trim().take(240))
         require(entities.length() <= 200 && dialogue.length() <= 500 && unresolved.length() <= 100) {
             "Local analysis returned more records than the supported limits."
         }
@@ -146,6 +165,7 @@ object GeneratorLocalAnalysisPrompts {
             .put("chapter_id", chapterId)
             .put("entities", entities)
             .put("dialogue", dialogue)
+            .put("performance", performance)
             .put("unresolved_references", unresolved)
             .put("chunk", chunk)
             .put("provider", "local")

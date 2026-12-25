@@ -11,6 +11,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import org.json.JSONObject
 
 /**
  * CPU-only, phone-local Qwen3-TTS adapter. The default path creates original synthetic voice
@@ -457,11 +458,13 @@ class QwenLocalSpeechGenerator(
             native.setProgressCallback(onProgress)
             repository.beginSegmentGeneration(segmentId)
             try {
+                val performanceInstruction = buildPerformanceInstruction(segment)
                 val result = native.synthesizeWithIclPrompt(
                     text = segment.sourceText,
                     iclPromptPath = reusablePrompt.absolutePath,
                     params = QwenEngine.NativeParams(
                         languageId = ENGLISH_LANGUAGE_ID,
+                        instruction = performanceInstruction,
                         maxAudioTokens = (segment.sourceText.length * 2).coerceIn(256, 4_096),
                     ),
                 )
@@ -604,6 +607,54 @@ class QwenLocalSpeechGenerator(
         require(notReady.isEmpty()) {
             "${notReady.size} assigned voice profiles are not ready. Finish synthetic voice creation for the narrator and every character before generating speech."
         }
+    }
+
+    private suspend fun buildPerformanceInstruction(segment: GeneratorSegmentEntity): String {
+        val chapter = repository.getChapter(segment.chapterId)
+        val chapterAnalysis = chapter?.analysisJson?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
+        val keyParts = segment.stableKey.split(':')
+        val blockOrdinal = keyParts.getOrNull(keyParts.lastIndex - 2)?.toIntOrNull()
+        val charStart = keyParts.getOrNull(keyParts.lastIndex - 1)?.toIntOrNull()
+        val performance = if (chapterAnalysis != null && blockOrdinal != null && charStart != null) {
+            val chunks = chapterAnalysis.optJSONArray("chunks") ?: org.json.JSONArray()
+            (0 until chunks.length()).asSequence()
+                .mapNotNull { chunks.optJSONObject(it) }
+                .firstOrNull { record ->
+                    val cursor = record.optJSONObject("chunk") ?: return@firstOrNull false
+                    val startBlock = cursor.optInt("block_offset", -1)
+                    val startChar = cursor.optInt("char_offset", 0)
+                    val nextBlock = cursor.optInt("next_block_offset", startBlock)
+                    val nextChar = cursor.optInt("next_char_offset", 0)
+                    val afterStart = blockOrdinal > startBlock || (blockOrdinal == startBlock && charStart >= startChar)
+                    val beforeEnd = blockOrdinal < nextBlock || (blockOrdinal == nextBlock && charStart < nextChar)
+                    afterStart && beforeEnd
+                }?.optJSONObject("performance")
+        } else null
+        val mood = performance?.optString("scene_mood")?.takeIf { it.isNotBlank() } ?: "neutral"
+        val pacing = performance?.optString("narration_pacing")?.takeIf { it.isNotBlank() } ?: "natural"
+        val intensity = performance?.optString("emotional_intensity")?.takeIf { it.isNotBlank() } ?: "subtle"
+        val scene = performance?.optString("scene_summary")?.trim()?.take(180).orEmpty()
+        val character = segment.speakerId?.let { repository.getCastMember(it) }
+        val characterNotes = (character?.analysisEvidence?.takeIf { it.isNotBlank() } ?: character?.notes.orEmpty())
+            .replace(Regex("\\s+"), " ")
+            .take(180)
+        return buildString {
+            append("Perform this as one consistent audiobook narrator using the cloned source voice. ")
+            append("Preserve the narrator's natural accent, vocal identity, and core timbre. ")
+            append("Scene mood: ").append(mood).append("; pacing: ").append(pacing)
+                .append("; emotional intensity: ").append(intensity).append(". ")
+            if (scene.isNotBlank()) append("Immediate story context: ").append(scene).append(". ")
+            if (character != null) {
+                append("This passage is attributed to ").append(character.displayName).append(". ")
+                if (characterNotes.isNotBlank()) {
+                    append("Use only subtle, text-grounded changes in pitch, warmth, and rhythm informed by: ")
+                    append(characterNotes).append(". ")
+                }
+                append("Keep the same narrator voice and accent; do not create a separate voice or caricature.")
+            } else {
+                append("Narrate naturally with clear phrasing, meaningful pauses, and restrained emotional emphasis.")
+            }
+        }.take(900)
     }
 
     private fun ensureMemoryFor(talkerName: String, minimumBytes: Long, modelLabel: String) {

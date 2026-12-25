@@ -57,6 +57,20 @@ class GeneratorLocalAnalysisPromptsTest {
         assertEquals(GeneratorLocalAnalysisEngine.RUNTIME_COMMIT, result.getJSONObject("provenance").getString("runtime_version"))
     }
 
+    @Test fun defaultsMissingPerformanceToNeutralSafeDelivery() {
+        val result = GeneratorLocalAnalysisPrompts.parseAndValidate(
+            validResult().put("performance", JSONObject().put("scene_mood", "invented-mood")).toString(),
+            "chapter-1",
+            "Mira entered quietly.",
+            emptySet(),
+            chunk,
+        )
+        val performance = result.getJSONObject("performance")
+        assertEquals("neutral", performance.getString("scene_mood"))
+        assertEquals("natural", performance.getString("narration_pacing"))
+        assertEquals("subtle", performance.getString("emotional_intensity"))
+    }
+
     @Test fun rejectsCharacterMentionNotPresentInSource() {
         val raw = validResult().put("entities", JSONArray().put(
             JSONObject()
@@ -218,5 +232,10 @@ class GeneratorLocalAnalysisPromptsTest {
         .put("chapter_id", "chapter-1")
         .put("entities", JSONArray())
         .put("dialogue", JSONArray())
+        .put("performance", JSONObject()
+            .put("scene_mood", "suspenseful")
+            .put("narration_pacing", "measured")
+            .put("emotional_intensity", "moderate")
+            .put("scene_summary", "Mira enters a dangerous room."))
         .put("unresolved_references", JSONArray())
 }

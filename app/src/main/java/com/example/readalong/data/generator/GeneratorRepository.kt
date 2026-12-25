@@ -261,6 +261,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             .put("provider", incoming.optString("provider", "cloud"))
             .put("entities", incoming.optJSONArray("entities") ?: JSONArray())
             .put("dialogue", dialogueArray)
+            .put("performance", incoming.optJSONObject("performance") ?: JSONObject())
             .put("unresolved_references", incoming.optJSONArray("unresolved_references") ?: JSONArray())
         val mergedChunks = (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }
             .filter { it.optJSONObject("chunk")?.optInt("chunk_index", -1) != chunkIndex }
