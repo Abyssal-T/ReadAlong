@@ -1,0 +1,94 @@
+package com.example.readalong.data.generator
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** JNI bridge to the pinned llama.cpp Android runtime. */
+internal object NativeLlamaRuntime {
+    @Volatile private var loaded = false
+
+    @Synchronized
+    fun ensureLoaded() {
+        if (!loaded) {
+            System.loadLibrary("readalong_llama_jni")
+            loaded = true
+        }
+    }
+
+    external fun nativeRuntimeInfo(): String
+    external fun nativeLoad(modelPath: String, contextTokens: Int, threads: Int): Long
+    external fun nativeGenerate(handle: Long, systemPrompt: String, userPrompt: String, maxTokens: Int): String
+    external fun nativeRelease(handle: Long)
+}
+
+/**
+ * Single-context, single-request local inference. A mutex prevents overlapping generation from
+ * exhausting the phone's memory or corrupting the llama KV cache.
+ */
+class GeneratorLocalAnalysisEngine(
+    private val modelStore: GeneratorAnalysisModelStore,
+) {
+    private val mutex = Mutex()
+    private var handle: Long = 0L
+
+    suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            NativeLlamaRuntime.ensureLoaded()
+            modelStore.status().verified && modelStore.memoryStatus().ready
+        }.getOrDefault(false)
+    }
+
+    suspend fun runtimeInfo(): String = withContext(Dispatchers.IO) {
+        NativeLlamaRuntime.ensureLoaded()
+        NativeLlamaRuntime.nativeRuntimeInfo()
+    }
+
+    suspend fun load(): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock { loadLocked() }
+    }
+
+    suspend fun generate(
+        systemPrompt: String,
+        userPrompt: String,
+        maxTokens: Int = 1_200,
+    ): String = withContext(Dispatchers.IO) {
+        require(systemPrompt.length <= 8_000) { "Local system prompt is too large." }
+        require(userPrompt.length <= 16_000) { "Local chapter excerpt is too large. Analyze a smaller text chunk." }
+        require(maxTokens in 1..2_048) { "Local generation token limit is outside the safe range." }
+        mutex.withLock {
+            check(loadLocked()) { "Local Qwen3 model could not be loaded." }
+            NativeLlamaRuntime.nativeGenerate(handle, systemPrompt, userPrompt, maxTokens)
+                .also { output ->
+                    require(output.isNotBlank()) { "The local model returned an empty response." }
+                    require(output.length <= 128 * 1024) { "Local analysis output exceeded the response size limit." }
+                }
+        }
+    }
+
+    suspend fun unload() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (handle != 0L) {
+                NativeLlamaRuntime.nativeRelease(handle)
+                handle = 0L
+            }
+        }
+    }
+
+    private fun loadLocked(): Boolean {
+        val memory = modelStore.memoryStatus()
+        check(memory.ready) { memory.message }
+        if (handle != 0L) return true
+        NativeLlamaRuntime.ensureLoaded()
+        val model = modelStore.modelFile()
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+        handle = NativeLlamaRuntime.nativeLoad(model.absolutePath, CONTEXT_TOKENS, threads)
+        return handle != 0L
+    }
+
+    companion object {
+        const val CONTEXT_TOKENS = 4_096
+        const val RUNTIME_COMMIT = "050ee92d04c2e1f639025786dea701c70e7d4204"
+    }
+}

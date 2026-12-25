@@ -40,7 +40,23 @@ android {
         }
     }
 
+    // Optional stable CI signing identity. The keystore is supplied only by GitHub Actions secrets.
+    val ciSigningStoreFile = providers.gradleProperty("readalongSigningStoreFile")
+    if (ciSigningStoreFile.isPresent) {
+        signingConfigs {
+            create("ci") {
+                storeFile = file(ciSigningStoreFile.get())
+                storePassword = providers.gradleProperty("readalongSigningStorePassword").get()
+                keyAlias = providers.gradleProperty("readalongSigningKeyAlias").get()
+                keyPassword = providers.gradleProperty("readalongSigningKeyPassword").get()
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (ciSigningStoreFile.isPresent) signingConfig = signingConfigs.getByName("ci")
+        }
         release {
             optimization {
                 enable = true
@@ -75,6 +91,11 @@ room {
 dependencies {
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("org.jsoup:jsoup:1.23.2")
+    implementation("com.github.k2-fsa:sherpa-onnx:v2.0.1") {
+        // The Android AAR already contains the Java API classes; exclude the duplicate JVM JAR.
+        exclude(group = "com.github.k2-fsa.sherpa-onnx", module = "sherpa-onnx-jvm")
+    }
+    implementation("org.apache.commons:commons-compress:1.27.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

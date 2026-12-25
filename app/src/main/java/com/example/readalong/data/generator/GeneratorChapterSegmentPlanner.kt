@@ -1,0 +1,254 @@
+package com.example.readalong.data.generator
+
+import org.json.JSONObject
+
+data class GeneratorChapterPlanResult(
+    val chapterId: String,
+    val createdOrReusedSegments: Int,
+    val narratorSegments: Int,
+    val dialogueSegments: Int,
+    val unresolvedDialogueQuotes: Int,
+)
+
+/**
+ * Converts a bounded imported-EPUB page at a time into durable speech segments. Dialogue is
+ * assigned only when Gemini's saved speaker attribution is confident or manually reviewed and
+ * the quote is found in the original block. Unresolved dialogue blocks planning; it is never
+ * silently folded into narrator narration.
+ */
+class GeneratorChapterSegmentPlanner(
+    private val repository: GeneratorRepository,
+    private val chapterReader: GeneratorChapterReader,
+    private val pageSize: Int = 100,
+    private val maxSegmentCharacters: Int = 1_800,
+) {
+    init {
+        require(pageSize in 1..200)
+        require(maxSegmentCharacters in 200..2_000)
+    }
+
+    /**
+     * Plans every analyzed chapter while emitting each result immediately. Large books can use
+     * this API to update progress or persist summaries without retaining 10,000 result objects.
+     */
+    suspend fun planProjectEach(
+        projectId: String,
+        onChapterPlanned: suspend (GeneratorChapterPlanResult) -> Unit,
+    ): Int {
+        val chapterCount = repository.getChapterCount(projectId)
+        require(chapterCount > 0) { "This project has no indexed chapters." }
+        var plannedCount = 0
+        var offset = 0
+        while (offset < chapterCount) {
+            val page = repository.getChapterPage(projectId, offset)
+            require(page.isNotEmpty()) { "Indexed chapter page is unexpectedly empty." }
+            for (chapter in page) {
+                val complete = chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true
+                if (complete) {
+                    onChapterPlanned(planChapter(projectId, chapter.id))
+                    plannedCount++
+                }
+            }
+            offset += page.size
+        }
+        require(plannedCount > 0) { "Analyze at least one chapter before planning speech." }
+        return plannedCount
+    }
+
+    /** Compatibility collector for callers that explicitly need the complete result list. */
+    suspend fun planProject(projectId: String): List<GeneratorChapterPlanResult> {
+        val results = ArrayList<GeneratorChapterPlanResult>()
+        planProjectEach(projectId) { results += it }
+        return results
+    }
+
+    suspend fun planChapter(projectId: String, chapterId: String): GeneratorChapterPlanResult {
+        val chapter = repository.getChapter(chapterId) ?: error("Unknown chapter.")
+        require(chapter.projectId == projectId) { "Chapter belongs to another project." }
+        val analysis = chapter.analysisJson?.let(::JSONObject)
+            ?: error("Analyze this chapter before planning its speaker segments.")
+        require(analysis.optBoolean("complete")) {
+            "Chapter analysis is not complete yet. Continue analysis before planning speech."
+        }
+        val cast = repository.getCastMembers(projectId)
+        val castById = cast.associateBy { it.id }
+        val dialogue = analysis.optJSONArray("dialogue")
+        val dialogueEntries = (0 until (dialogue?.length() ?: 0)).mapNotNull { index ->
+            dialogue?.optJSONObject(index)?.let { item ->
+                val speakerId = item.optString("resolved_speaker_id")
+                    .ifBlank { item.optString("matched_speaker_id") }
+                val quote = item.optString("quote").trim()
+                if (quote.isBlank()) null else {
+                    val confidence = item.optDouble("confidence", 0.0)
+                    val manuallyReviewed = item.optBoolean("manual_reviewed")
+                    val narratorFallback = item.optString("speaker_resolution") == "narrator_fallback" &&
+                        castById[speakerId]?.castRole == "narrator"
+                    val acceptedSpeakerId = speakerId.takeIf {
+                        it in castById && (
+                            (castById[it]?.castRole != "narrator" && (confidence >= 0.75 || manuallyReviewed)) ||
+                                narratorFallback
+                            )
+                    }
+                    // A missing or weak attribution is rejected by the guard below, never narrated.
+                    DialogueQuote(quote, acceptedSpeakerId)
+                }
+            }
+        }
+        val unresolvedCount = dialogueEntries.count { it.speakerId == null }
+        require(unresolvedCount == 0) {
+            "$unresolvedCount dialogue passages need a reviewed character assignment before speech planning."
+        }
+
+        // Verify every analyzed quote against the original EPUB before writing any segments.
+        // This prevents a stale/mismatched transcript from silently being folded into narration.
+        val requiredQuoteCounts = dialogueEntries.groupingBy { normalizeQuote(it.text) }.eachCount()
+        val foundQuoteCounts = mutableMapOf<String, Int>()
+        var verifyOffset = 0
+        val blockCount = chapter.sourceEnd - chapter.sourceStart
+        while (verifyOffset < blockCount) {
+            val page = chapterReader.readPage(projectId, chapterId, verifyOffset, pageSize)
+            if (page.isEmpty()) break
+            for (block in page) {
+                locateDialogue(block.text, dialogueEntries).forEach { span ->
+                    val key = normalizeQuote(span.quoteText)
+                    foundQuoteCounts[key] = (foundQuoteCounts[key] ?: 0) + 1
+                }
+            }
+            verifyOffset += page.size
+        }
+        val unmatchedQuotes = requiredQuoteCounts.filter { (quote, count) ->
+            (foundQuoteCounts[quote] ?: 0) < count
+        }
+        require(unmatchedQuotes.isEmpty()) {
+            "${unmatchedQuotes.values.sum()} analyzed dialogue passage(s) could not be matched to the imported EPUB text. Recheck the source alignment before planning."
+        }
+
+        val narrator = cast.firstOrNull { it.castRole == "narrator" }
+            ?: repository.ensureProvisionalCastMember(projectId, "Narrator", "Narration voice.").also { created ->
+                repository.updateCastIdentity(
+                    created.id, created.displayName, emptyList(), created.notes,
+                    created.identityLocked, "narrator",
+                )
+            }
+        val castByIdWithNarrator = (cast + narrator).associateBy { it.id }
+
+        var pageOffset = 0
+        var ordinal = 0
+        var narratorCount = 0
+        var dialogueCount = 0
+        val pendingSegments = ArrayList<GeneratorSegmentDraft>(GeneratorRepository.DEFAULT_PAGE_SIZE)
+        suspend fun flushPendingSegments() {
+            if (pendingSegments.isEmpty()) return
+            repository.ensureSegmentsBatch(projectId, chapterId, pendingSegments)
+            pendingSegments.clear()
+        }
+        while (pageOffset < blockCount) {
+            val page = chapterReader.readPage(projectId, chapterId, pageOffset, pageSize)
+            if (page.isEmpty()) break
+            for (block in page) {
+                val spans = locateDialogue(block.text, dialogueEntries)
+                val planned = buildSpans(block.text, spans, narrator.id)
+                for (span in planned) {
+                    val castMember = span.speakerId?.let { castByIdWithNarrator[it] }
+                    val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
+                    for (piece in pieces) {
+                        if (piece.text.isBlank()) continue
+                        val stableKey = "${chapterId}:${block.ordinal}:${piece.start}:${piece.end}"
+                        pendingSegments += GeneratorSegmentDraft(
+                            stableKey = stableKey,
+                            ordinal = ordinal++,
+                            sourceText = piece.text,
+                            speakerId = castMember?.id,
+                            voiceProfileId = castMember?.voiceProfileId,
+                        )
+                        if (pendingSegments.size >= GeneratorRepository.DEFAULT_PAGE_SIZE) flushPendingSegments()
+                        if (castMember?.id == narrator.id) narratorCount++
+                        else if (castMember != null) dialogueCount++
+                    }
+                }
+            }
+            pageOffset += page.size
+        }
+        flushPendingSegments()
+        return GeneratorChapterPlanResult(
+            chapterId = chapterId,
+            createdOrReusedSegments = ordinal,
+            narratorSegments = narratorCount,
+            dialogueSegments = dialogueCount,
+            unresolvedDialogueQuotes = dialogueEntries.count { it.speakerId == null },
+        )
+    }
+
+    private data class DialogueQuote(val text: String, val speakerId: String?)
+    private data class Span(val start: Int, val end: Int, val speakerId: String?, val quoteText: String)
+    private data class TextSpan(val text: String, val sourceStart: Int, val speakerId: String?)
+    private data class Piece(val text: String, val start: Int, val end: Int)
+
+    private fun normalizeQuote(value: String): String =
+        value.trim().trim('"', '“', '”', '‘', '’', '\'').lowercase()
+
+    private fun locateDialogue(text: String, entries: List<DialogueQuote>): List<Span> {
+        if (text.isEmpty() || entries.isEmpty()) return emptyList()
+        val found = mutableListOf<Span>()
+        entries.forEach { entry ->
+            val quote = entry.text.trim().trim('"', '“', '”', '‘', '’', '\'')
+            if (quote.isBlank()) return@forEach
+            var from = 0
+            while (from < text.length) {
+                val start = text.indexOf(quote, startIndex = from, ignoreCase = true)
+                if (start < 0) break
+                val end = start + quote.length
+                if (found.none { start < it.end && end > it.start }) {
+                    // One analysis record represents one utterance occurrence. Assigning every
+                    // repeated copy to the first speaker corrupts identity when different
+                    // characters use the same wording later in the chapter.
+                    found += Span(start, end, entry.speakerId, quote)
+                    break
+                }
+                from = end
+            }
+        }
+        return found.sortedBy { it.start }
+    }
+
+    private fun buildSpans(text: String, dialogue: List<Span>, narratorId: String): List<TextSpan> {
+        if (dialogue.isEmpty()) return listOf(TextSpan(text, 0, narratorId))
+        val result = mutableListOf<TextSpan>()
+        var cursor = 0
+        dialogue.forEach { span ->
+            if (span.start > cursor) {
+                result += TextSpan(text.substring(cursor, span.start), cursor, narratorId)
+            }
+            result += TextSpan(text.substring(span.start, span.end), span.start, span.speakerId)
+            cursor = span.end
+        }
+        if (cursor < text.length) result += TextSpan(text.substring(cursor), cursor, narratorId)
+        return result
+    }
+
+    private fun splitBounded(text: String, sourceOffset: Int, maximum: Int): List<Piece> {
+        val pieces = mutableListOf<Piece>()
+        var cursor = 0
+        while (cursor < text.length) {
+            while (cursor < text.length && text[cursor].isWhitespace()) cursor++
+            if (cursor >= text.length) break
+            val limit = minOf(cursor + maximum, text.length)
+            var cut = if (limit == text.length) limit else {
+                val punctuation = text.lastIndexOfAny(charArrayOf('.', '?', '!', ';', ':', '\n'), limit - 1)
+                if (punctuation >= cursor + maximum / 2) punctuation + 1
+                else {
+                    val whitespace = text.lastIndexOf(' ', limit - 1)
+                    if (whitespace > cursor) whitespace else limit
+                }
+            }
+            if (cut <= cursor) cut = limit
+            var end = cut
+            while (end > cursor && text[end - 1].isWhitespace()) end--
+            if (end > cursor) {
+                pieces += Piece(text.substring(cursor, end), sourceOffset + cursor, sourceOffset + end)
+            }
+            cursor = cut.coerceAtLeast(cursor + 1)
+        }
+        return pieces
+    }
+}

@@ -22,6 +22,7 @@ object BackgroundFailures {
             return@CoroutineExceptionHandler
         }
         android.util.Log.e("ReadAlong", "$owner background task failed; continuing.", failure)
+        appContext?.let { DebugLog.record(it, "background-error", "$owner background task failed", failure) }
         record(owner, failure)
     }
 

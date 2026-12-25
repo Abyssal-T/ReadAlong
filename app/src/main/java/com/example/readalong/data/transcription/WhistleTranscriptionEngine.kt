@@ -13,6 +13,16 @@ class WhistleTranscriptionEngine(private val context: Context, private val store
     /** A [TranscriptionLanguages] code; "auto" lets Whistle detect the language. */
     private val language: String = TranscriptionLanguages.AUTO,
     private val onProgress: suspend (String) -> Unit = {}) : TranscriptionEngine {
+    /**
+     * Keeps the recognition service bound across a sequence of bounded windows. The caller still
+     * decodes and commits each window separately; this only avoids repeatedly starting the model
+     * service for every 30-second slice of a long audiobook.
+     */
+    suspend fun <T> withPersistentSession(block: suspend (WhistleTranscriptionEngine) -> T): T =
+        connection.withSession { session ->
+            block(WhistleTranscriptionEngine(context, store, id, session, language, onProgress))
+        }
+
     override fun transcribe(input: TranscriptionInput) = flow {
         require(!input.isDemo && input.audioUri != null)
         val duration = input.endMs - input.startMs

@@ -24,6 +24,52 @@ class SentenceTimingTest {
         assertEquals(prefix.length,p.anchors.single().sourceStart)
     }
 
+    @Test fun importedWordTimingsResolveIndividualDisplayedWordsForLiveHighlighting() {
+        val text = "The gorilla rested."
+        val source = spoken.copy(text = "The guerilla rested.", words = spoken.words.take(3))
+        val imported = source.copy(id = "epub", text = text, imported = true, words = emptyList(),
+            anchors = listOf(TranscriptAnchor(source.id, 5_000, 7_800, 0, text.length, 0, source.text.length)))
+        val words = timedParagraphWords(imported, mapOf(source.id to source))
+        assertEquals(3, words.size)
+        assertEquals("The", text.substring(words[0].first.first, words[0].first.last + 1))
+        assertEquals("gorilla", text.substring(words[1].first.first, words[1].first.last + 1))
+        assertEquals(5_300L, words[1].second.startMs)
+        assertEquals("rested", text.substring(words[2].first.first, words[2].first.last + 1))
+    }
+
+    @Test fun generatedImportedWordTimesDriveHighlightingWithoutTranscriptAnchors() {
+        val text = "The silver lantern glowed. Then the keeper left."
+        val words = listOf(
+            TranscriptWord("The", 1_000, 1_150), TranscriptWord("silver", 1_200, 1_500),
+            TranscriptWord("lantern", 1_550, 1_900), TranscriptWord("glowed.", 2_000, 2_400),
+            TranscriptWord("Then", 5_000, 5_250), TranscriptWord("the", 5_300, 5_400),
+            TranscriptWord("keeper", 5_450, 5_800), TranscriptWord("left.", 5_900, 6_200),
+        )
+        val imported = TranscriptSegment("generated-epub", "book", "epub:1", 1_000, 6_200,
+            text, words = words, imported = true)
+        val mapped = timedParagraphWords(imported)
+        assertEquals(8, mapped.size)
+        assertEquals(5_450L, mapped[6].second.startMs)
+        val cues = sentenceCues(imported)
+        assertEquals(1_000L, cues[0].audioStartMs)
+        assertEquals(5_000L, cues[1].audioStartMs)
+        assertEquals(6_200L, cues[1].audioEndMs)
+    }
+
+    @Test fun generatedImportedWordTimingHandlesParagraphsLongerThanFuzzyMatcherLimit() {
+        val tokens = (0 until 420).map { "word$it" }
+        val text = tokens.joinToString(" ")
+        val words = tokens.mapIndexed { index, word ->
+            TranscriptWord(word, index * 100L, index * 100L + 80L)
+        }
+        val imported = TranscriptSegment("long-generated", "book", "epub:1", 0, 42_000,
+            text, words = words, imported = true)
+        val mapped = timedParagraphWords(imported)
+        assertEquals(420, mapped.size)
+        assertEquals("word419", text.substring(mapped.last().first.first, mapped.last().first.last + 1))
+        assertEquals(41_900L, mapped.last().second.startMs)
+    }
+
     @Test fun middleOfAChunkSplitSentenceIsNotAdvertisedAsItsBeginning() {
         val source = spoken.copy(text = "quietly rested.", startMs = 7_000,
             words = listOf(TranscriptWord("quietly", 7_000, 7_300), TranscriptWord("rested.", 7_400, 7_800)))

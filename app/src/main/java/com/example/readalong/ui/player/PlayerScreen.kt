@@ -137,6 +137,9 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
                     .semantics { contentDescription = tr("Close player") }, contentAlignment = Alignment.Center) {
                     Box(Modifier.size(width = 36.dp, height = 4.dp).background(handleColor, RoundedCornerShape(2.dp)))
                 }
+                IconButton(onClick = onFollow, modifier = Modifier.align(Alignment.CenterStart).testTag("switch_to_reader")) {
+                    Icon(painterResource(R.drawable.ic_book), tr("Reader"))
+                }
                 Box(Modifier.align(Alignment.CenterEnd)) {
                     IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.ic_more), tr("More options")) }
                     DropdownMenu(menu, { menu = false }) {

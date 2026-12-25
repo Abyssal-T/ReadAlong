@@ -43,6 +43,8 @@ jobs:
       - name: Screenshots
         run: |
           set -o pipefail
+          # Refresh package indexes first: the hosted Ubuntu image can retain stale mirror URLs.
+          sudo apt-get update -y -q
           sudo apt-get install -y -q espeak-ng > /dev/null
           ./gradlew -p desktop-app --console=plain run --args="--screenshots $PWD/ci-results/screenshots" 2>&1 | tee ci-results/screenshots.log
       - name: Keep the results

@@ -10,6 +10,10 @@ import com.example.readalong.domain.repository.BookRepository
 import com.example.readalong.playback.DemoPlaybackController
 
 class ReadAlongApplication : Application() {
+    @Volatile var isForeground: Boolean = false
+        private set
+    private var startedActivityCount: Int = 0
+
     // One database/repository for the application; no global mutable state or DI framework.
     val database by lazy { ReadAlongDatabase.create(this) }
     val audioImporter by lazy { com.example.readalong.data.importing.AudioImporter(this, database, onEpubFound = { id, uri -> importedEpub.import(id, uri) }, onImported = { processing.imported(it) }, onTranscriptFound = { id, uri ->
@@ -64,16 +68,38 @@ class ReadAlongApplication : Application() {
         super.onCreate()
         val processName = if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName()
             else java.io.File("/proc/self/cmdline").readText().substringBefore('\u0000')
+        val restoreOutcome = if (processName == packageName) {
+            com.example.readalong.data.backup.FullBackupRestoreManager.restorePending(this)
+        } else null
         com.example.readalong.data.diagnostics.CrashDiagnostics.install(this)
+        restoreOutcome?.let {
+            com.example.readalong.data.diagnostics.DebugLog.record(
+                this,
+                if (it.restored) "full-restore" else "full-restore-error",
+                it.message,
+            )
+        }
+        com.example.readalong.data.diagnostics.DebugLog.record(this, "lifecycle", "Application process started; model=${android.os.Build.MODEL}; sdk=${android.os.Build.VERSION.SDK_INT}")
         com.example.readalong.data.diagnostics.BackgroundFailures.install(this)
         if (processName != packageName) return
+        com.example.readalong.data.generator.GeneratorJobSyncScheduler.schedule(this)
+        com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(this)
         com.example.readalong.ui.about.AppLanguage.load(this)
         // Audible books saved in ReadAlong's own storage by 0.49.0/0.49.1 move to shared Documents, where an uninstall can't delete them.
         Thread({ runCatching { com.example.readalong.data.importing.OwnFolderProvider.migrate(this) } }, "own-folder-migration").start()
         // The launcher icon and launch colors switch once no ReadAlong screen is showing (see LaunchAppearance).
         registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity: android.app.Activity) = com.example.readalong.ui.launch.LaunchAppearance.activityStarted()
+            override fun onActivityStarted(activity: android.app.Activity) {
+                startedActivityCount++
+                isForeground = true
+                com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "lifecycle", "Activity started: ${activity.javaClass.simpleName}")
+                com.example.readalong.ui.launch.LaunchAppearance.activityStarted()
+            }
             override fun onActivityStopped(activity: android.app.Activity) {
+                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                isForeground = startedActivityCount > 0
+                if (!isForeground) com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(this@ReadAlongApplication)
+                com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "lifecycle", "Activity stopped: ${activity.javaClass.simpleName}")
                 if (com.example.readalong.ui.launch.LaunchAppearance.activityStopped()) applicationScope.launch {
                     try { com.example.readalong.ui.launch.LaunchAppearance.flush(this@ReadAlongApplication) }
                     catch (cancelled: CancellationException) { throw cancelled }
@@ -125,7 +151,13 @@ class ReadAlongApplication : Application() {
         applicationScope.launch {
             // Each pause writes the book's progress beside it, for ReadAlong for Windows to pick up.
             var wasPlaying: String? = null
+            var previousPlaybackState: String? = null
             playbackStore.state.collect { state ->
+                val playbackSignature = "${state.bookId != null}:${state.isPlaying}"
+                if (playbackSignature != previousPlaybackState) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "playback", "Playback state changed; hasBook=${state.bookId != null}; playing=${state.isPlaying}")
+                    previousPlaybackState = playbackSignature
+                }
                 val stopped = wasPlaying?.takeIf { state.bookId != it || !state.isPlaying }
                 wasPlaying = state.bookId?.takeIf { state.isPlaying }
                 if (stopped != null) launch {
@@ -186,4 +218,51 @@ class ReadAlongApplication : Application() {
     val playbackStore by lazy { com.example.readalong.playback.PlaybackStore() }
     val bookNotes by lazy { com.example.readalong.data.book.BookNotesRepository(database) }
     val playback by lazy { com.example.readalong.playback.PlaybackCoordinator(this, bookRepository, database, playbackStore, bookNotes) }
+
+    /** Generator data and verified audio are local-first and survive remote workflow expiry. */
+    val generatorDatabase by lazy { com.example.readalong.data.generator.GeneratorDatabase.get(this) }
+    val generatorRepository by lazy { com.example.readalong.data.generator.GeneratorRepository(generatorDatabase) }
+    val generatorAudioStore by lazy { com.example.readalong.data.generator.GeneratorAudioStore(this, generatorDatabase) }
+    val generatorProjectArchive by lazy { com.example.readalong.data.generator.GeneratorProjectArchive(this, generatorDatabase, generatorAudioStore, generatorVoiceAssetStore) }
+    val generatorAnalysisModelStore by lazy { com.example.readalong.data.generator.GeneratorAnalysisModelStore(this) }
+    val generatorLocalAnalysisEngine by lazy { com.example.readalong.data.generator.GeneratorLocalAnalysisEngine(generatorAnalysisModelStore) }
+    val generatorLocalAnalysisVerifier by lazy { com.example.readalong.data.generator.GeneratorLocalAnalysisVerifier(this) }
+    val generatorM4BExportStore by lazy { com.example.readalong.data.generator.GeneratorM4BExportStore(this, generatorRepository) }
+    val generatorPlaybackSyncCoordinator by lazy {
+        com.example.readalong.data.generator.GeneratorPlaybackSyncCoordinator(
+            this, database, generatorRepository, generatorM4BExportStore, importedEpub, audioImporter,
+        )
+    }
+    val generatorGitHubTokenVault by lazy { com.example.readalong.data.generator.GitHubTokenVault(this) }
+    val generatorGitHubActions by lazy { com.example.readalong.data.generator.GitHubActionsClient(generatorGitHubTokenVault) }
+    val generatorPayloadKeyVault by lazy { com.example.readalong.data.generator.GeneratorPayloadKeyVault(this) }
+    val generatorPayloadUploader by lazy { com.example.readalong.data.generator.PresignedPayloadUploader() }
+    val generatorGitHubPayloadStager by lazy { com.example.readalong.data.generator.GitHubPayloadStager(generatorGitHubTokenVault) }
+    val generatorChapterReader by lazy { com.example.readalong.data.generator.GeneratorChapterReader(database, generatorDatabase) }
+    val generatorSegmentAligner by lazy { com.example.readalong.data.generator.GeneratorSegmentAligner(whistleEngine, generatorRepository, generatorAudioStore) }
+    val generatorVoiceAssetStore by lazy { com.example.readalong.data.generator.GeneratorVoiceAssetStore(this) }
+    val generatorQwenSpeechGenerator by lazy { com.example.readalong.data.generator.QwenLocalSpeechGenerator(this, generatorRepository, generatorVoiceAssetStore, generatorAudioStore) }
+    val generatorJobMonitor by lazy {
+        com.example.readalong.data.generator.GeneratorJobMonitor(generatorRepository, generatorGitHubActions, generatorGitHubActions) { category, message, failure -> com.example.readalong.data.diagnostics.DebugLog.record(this, category, message, failure) }
+    }
+    val generatorTransferBrokerVault by lazy { com.example.readalong.data.generator.GeneratorTransferBrokerVault(this) }
+    val generatorTransferBrokerClient by lazy {
+        com.example.readalong.data.generator.GeneratorTransferBrokerClient(generatorTransferBrokerVault)
+    }
+    val generatorJobSubmission by lazy {
+        com.example.readalong.data.generator.GeneratorJobSubmission(
+            generatorRepository, generatorPayloadKeyVault, generatorPayloadUploader, generatorGitHubActions,
+            generatorTransferBrokerClient,
+            generatorGitHubPayloadStager,
+        )
+    }
+    val generatorReleaseAssetStager by lazy {
+        com.example.readalong.data.generator.GitHubReleaseAssetStager(generatorGitHubTokenVault)
+    }
+    val generatorM4BExportCoordinator by lazy {
+        com.example.readalong.data.generator.GeneratorM4BExportCoordinator(
+            this, generatorRepository, generatorAudioStore, generatorPayloadKeyVault,
+            generatorReleaseAssetStager, generatorJobSubmission,
+        )
+    }
 }

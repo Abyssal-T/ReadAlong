@@ -9,7 +9,7 @@ import com.example.readalong.domain.model.TranscriptSegment
 /** Preview and reader use the same paragraph and inline typography. */
 internal fun paragraphText(paragraph: TranscriptSegment, family: String, useEpubFonts: Boolean,
     epubFonts: Map<String, FontFamily>, focus: Pair<Int, Int>?, ink: Color, highlightBackground: Color = Color.Transparent,
-    fade: SentenceFade? = null, base: Color = Color.Unspecified) = buildAnnotatedString {
+    fade: SentenceFade? = null, base: Color = Color.Unspecified, underline: Boolean = false) = buildAnnotatedString {
     append(paragraph.text)
     paragraph.formatting?.styles?.forEach { span ->
         if (span.start >= 0 && span.end <= length && span.end > span.start) addStyle(SpanStyle(
@@ -25,7 +25,7 @@ internal fun paragraphText(paragraph: TranscriptSegment, family: String, useEpub
         if (range == null || range.second <= range.first || range.second > length || amount <= 0f) return
         val color = if (amount >= 1f || base == Color.Unspecified) ink else androidx.compose.ui.graphics.lerp(base, ink, amount)
         val background = if (highlightBackground == Color.Transparent) highlightBackground else highlightBackground.copy(alpha = highlightBackground.alpha * amount)
-        addStyle(readingHighlight(color).copy(background = background), range.first, range.second)
+        addStyle(readingHighlight(color, underline).copy(background = background), range.first, range.second)
     }
     if (fade == null) emphasise(focus, 1f)
     else if (fade.current != focus) emphasise(fade.current, 1f) // the hand-off starts next frame; keep the old one lit

@@ -6,6 +6,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.*
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class EpubParserTest {
     @Test fun privateReferenceWhenProvidedPreservesMusicalGlyphsWithoutBundlingItsText() {
@@ -31,6 +32,49 @@ class EpubParserTest {
         ZipOutputStream(file.outputStream()).use { zip -> files.forEach { (path, text) -> zip.putNextEntry(ZipEntry(path)); zip.write(binary[path] ?: text.toByteArray()); zip.closeEntry() } }
         return file
     }
+    @Test fun streamingParserEmitsBoundedOrderedBatchesAndReturnsNavigationMetadata() = runBlocking {
+        val paragraphs = (1..450).joinToString("") { "<p id='p$it'>Paragraph $it keeps its original reading order.</p>" }
+        val file = fixture(mapOf(
+            "OPS/package.opf" to "<package><metadata><title>Streaming fixture</title></metadata><manifest><item id='first' href='first.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='first'/></spine></package>",
+            "OPS/first.xhtml" to "<html><body>$paragraphs</body></html>"))
+        try {
+            val batches = mutableListOf<List<com.example.readalong.domain.epub.EpubBlock>>()
+            val parsed = EpubParser().parseStreaming(file) { batches += it }
+            val all = batches.flatten()
+            assertEquals(450, parsed.blockCount)
+            assertEquals(450, all.size)
+            assertTrue(batches.all { it.size in 1..200 })
+            assertEquals((0 until 450).toList(), all.map { it.ordinal })
+            assertEquals("Paragraph 450 keeps its original reading order.", all.last().text)
+        } finally { file.delete() }
+    }
+
+    @Test fun streamingImportAcceptsBooksBeyondTheFormerEightMillionCharacterCap() = runBlocking {
+        val paragraph = "word ".repeat(2_000)
+        val chapter = "<html><body>" + (1..700).joinToString("") { "<p>$paragraph</p>" } + "</body></html>"
+        val file = fixture(mapOf(
+            "OPS/package.opf" to "<package><metadata><title>Large streaming fixture</title></metadata><manifest>" +
+                "<item id='first' href='first.xhtml' media-type='application/xhtml+xml'/>" +
+                "<item id='second' href='second.xhtml' media-type='application/xhtml+xml'/>" +
+                "</manifest><spine><itemref idref='first'/><itemref idref='second'/></spine></package>",
+            "OPS/first.xhtml" to chapter,
+            "OPS/second.xhtml" to chapter))
+        try {
+            var blocks = 0
+            var characters = 0L
+            var largestBatch = 0
+            val parsed = EpubParser().parseStreaming(file) { batch ->
+                blocks += batch.size
+                characters += batch.sumOf { it.text.length.toLong() }
+                largestBatch = maxOf(largestBatch, batch.size)
+            }
+            assertEquals(1_400, parsed.blockCount)
+            assertEquals(1_400, blocks)
+            assertTrue("The fixture must exceed the old cap", characters > 8_000_000L)
+            assertTrue("No parser callback may retain an unbounded batch", largestBatch <= 200)
+        } finally { file.delete() }
+    }
+
     @Test fun frontMatterKeepsIdentityDedicationAndEpigraphAndNeverDeletesNarrativeLegalWords() {
         val file = fixture(mapOf(
             "OPS/first.xhtml" to """<html><body><section epub:type="copyright-page"><p>Original fixture</p><p>Copyright 2025. All rights reserved.</p></section><section epub:type="dedication"><p>For everyone who listens.</p></section><section epub:type="epigraph"><p>The copyright of our dreams belongs to nobody.</p></section><section epub:type="chapter"><h1>Chapter One</h1><p>He read the copyright notice: all rights reserved.</p></section></body></html>"""))
@@ -159,4 +203,53 @@ class EpubParserTest {
         val file = fixture(mapOf("OPS/style.css" to "unclosed ".repeat(50_000)))
         try { assertTrue(EpubParser().parse(file).blocks.any { it.text == "♪ ♫\n♬" }) } finally { file.delete() }
     }
+
+    @Test fun streamingParserAcceptsTenThousandChaptersAndMoreThanFiftyThousandZipEntries() = runBlocking {
+        val file = File.createTempFile("readalong-10000-chapter", ".epub")
+        val chapterCount = 10_000
+        ZipOutputStream(file.outputStream().buffered()).use { zip ->
+            fun entry(path: String, value: String) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(value.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            entry("mimetype", "application/epub+zip")
+            entry("META-INF/container.xml", """<container><rootfiles><rootfile full-path="OPS/package.opf"/></rootfiles></container>""")
+            val manifest = StringBuilder("<package><metadata><title>Ten thousand chapter fixture</title></metadata><manifest>")
+            manifest.append("<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>")
+            val spine = StringBuilder("<spine>")
+            val nav = StringBuilder("<html><body><nav epub:type='toc'>")
+            repeat(chapterCount) { index ->
+                val number = index + 1
+                val id = "chapter$number"
+                val href = "chapter" + number.toString().padStart(4, '0') + ".xhtml"
+                manifest.append("<item id='$id' href='$href' media-type='application/xhtml+xml'/>")
+                spine.append("<itemref idref='$id'/>")
+                nav.append("<a href='$href#chapter-$number'>Chapter $number</a>")
+            }
+            manifest.append("</manifest>")
+            spine.append("</spine>")
+            entry("OPS/package.opf", manifest.toString() + spine.toString() + "</package>")
+            entry("OPS/nav.xhtml", nav.append("</nav></body></html>").toString())
+            repeat(chapterCount) { index ->
+                val number = index + 1
+                val href = "OPS/chapter" + number.toString().padStart(4, '0') + ".xhtml"
+                entry(href, "<html><body><h1 id='chapter-$number'>Chapter $number</h1><p>Chapter $number begins with a short sentence.</p></body></html>")
+            }
+            repeat(50_001) { index -> entry("OPS/assets/image-$index.bin", "x") }
+        }
+        try {
+            var blocks = 0
+            var largestBatch = 0
+            val parsed = EpubParser().parseStreaming(file) { batch ->
+                blocks += batch.size
+                largestBatch = maxOf(largestBatch, batch.size)
+            }
+            assertEquals(chapterCount * 2, parsed.blockCount)
+            assertEquals(chapterCount * 2, blocks)
+            assertEquals(chapterCount, parsed.contents.size)
+            assertTrue("Streaming callbacks must remain bounded", largestBatch <= 200)
+        } finally { file.delete() }
+    }
+
 }

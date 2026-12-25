@@ -3,6 +3,7 @@ package com.example.readalong.domain.alignment
 import com.example.readalong.domain.epub.EpubBlock
 import com.example.readalong.domain.model.TranscriptAnchor
 import com.example.readalong.domain.model.TranscriptSegment
+import com.example.readalong.domain.model.TranscriptWord
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
@@ -27,15 +28,24 @@ class EpubAligner {
         val recovered = alignPass(blocks.take(boundary + 1), segments.take(speechBoundary + 1), checkpoint, recoverOpening = true)
         var additions = 0
         val merged = original.blocks.mapIndexed { index, block ->
-            val extra = recovered.blocks.getOrNull(index)?.anchors.orEmpty().filter { candidate ->
+            val recoveredBlock = recovered.blocks.getOrNull(index)
+            val extra = recoveredBlock?.anchors.orEmpty().filter { candidate ->
                 !block.block.kind.startsWith("H") && !block.block.text.trim().startsWith("[") &&
                     candidate.startMs <= first.second.startMs &&
                     (index < boundary || candidate.end <= first.second.start) &&
                     block.anchors.none { it.start < candidate.end && candidate.start < it.end }
             }
-            additions += extra.size
-            if (extra.isEmpty()) block else block.copy(anchors = (block.anchors + extra).sortedBy { it.startMs },
-                confidence = maxOf(block.confidence, recovered.blocks[index].confidence))
+            val extraWords = recoveredBlock?.words.orEmpty().filter { candidate ->
+                candidate.startMs <= first.second.startMs &&
+                    (index < boundary || candidate.end <= first.second.start) &&
+                    block.words.none { it.start < candidate.end && candidate.start < it.end }
+            }
+            additions += extra.size + extraWords.size
+            if (extra.isEmpty() && extraWords.isEmpty()) block else block.copy(
+                anchors = (block.anchors + extra).sortedBy { it.startMs },
+                words = (block.words + extraWords).sortedBy { it.startMs },
+                confidence = maxOf(block.confidence, recoveredBlock?.confidence ?: 0f),
+            )
         }
         return if (additions == 0) original else original.copy(blocks = merged)
     }
@@ -110,8 +120,22 @@ class EpubAligner {
             val last = anchors.last()
             gap(last.first + width, min(speech.size, last.first + width + 128), last.second + width, min(book.size, last.second + width + 128))
         }
+        val timedWordsBySegment = segments.map { segment ->
+            var cursor = 0
+            segment.words.mapNotNull { timedWord ->
+                val needle = timedWord.word.trim()
+                if (needle.isEmpty()) null else {
+                    val start = segment.text.indexOf(needle, cursor, ignoreCase = true)
+                    if (start < 0) null else {
+                        cursor = start + needle.length
+                        TimedWordRange(start, cursor, timedWord)
+                    }
+                }
+            }
+        }
         val bySegment = speech.indices.groupBy { speech[it].owner }
         val output = mutableMapOf<Int, MutableList<TranscriptAnchor>>()
+        val wordOutput = mutableMapOf<Int, MutableList<AlignedWord>>()
         val confidence = mutableMapOf<Int, MutableList<Float>>()
         var matchedSegments = 0; var matchedTokens = 0
         bySegment.forEach { (segmentIndex, tokenIndexes) ->
@@ -165,15 +189,39 @@ class EpubAligner {
                 }
                 output.getOrPut(block) { mutableListOf() } += TranscriptAnchor(segment.id, segment.startMs, segment.endMs, start, end,
                     sourceStart, speech[words.last()].end)
+                words.forEach wordLoop@ { speechIndex ->
+                    val speechToken = speech[speechIndex]
+                    val timed = timedWordsBySegment[segmentIndex].firstOrNull {
+                        it.start <= speechToken.start && it.end >= speechToken.end
+                    }?.word ?: return@wordLoop
+                    if (timed.endMs <= timed.startMs) return@wordLoop
+                    val bookToken = book[mapped[speechIndex]]
+                    val targetText = blocks[bookToken.owner].text
+                    val alignedText = targetText.substring(bookToken.start, bookToken.end)
+                    val wordConfidence = minOf(scores[speechIndex], timed.confidence ?: scores[speechIndex])
+                    wordOutput.getOrPut(bookToken.owner) { mutableListOf() } += AlignedWord(
+                        word = alignedText,
+                        startMs = timed.startMs,
+                        endMs = timed.endMs,
+                        start = bookToken.start,
+                        end = bookToken.end,
+                        confidence = wordConfidence,
+                    )
+                }
                 confidence.getOrPut(block) { mutableListOf() } += score.toFloat()
             }
         }
-        return AlignmentResult(blocks.mapIndexed { index, block -> AlignedBlock(block,
-            output[index].orEmpty().sortedBy { it.startMs }, confidence[index]?.average()?.toFloat() ?: 0f) },
+        return AlignmentResult(blocks.mapIndexed { index, block -> AlignedBlock(
+            block,
+            output[index].orEmpty().sortedBy { it.startMs },
+            confidence[index]?.average()?.toFloat() ?: 0f,
+            wordOutput[index].orEmpty().distinctBy { it.start to it.end }.sortedBy { it.startMs },
+        ) },
             matchedSegments, segments.size, matchedTokens, speech.size)
     }
 
     private data class Token(val value: String, val owner: Int, val start: Int, val end: Int)
+    private data class TimedWordRange(val start: Int, val end: Int, val word: TranscriptWord)
     private fun tokens(texts: List<String>, words: HashMap<String, String>, checkpoint: () -> Unit): List<Token> {
         val result = ArrayList<Token>()
         texts.forEachIndexed { owner, text ->
@@ -270,7 +318,20 @@ class EpubAligner {
     }
 }
 
-data class AlignedBlock(val block: EpubBlock, val anchors: List<TranscriptAnchor>, val confidence: Float)
+data class AlignedWord(
+    val word: String,
+    val startMs: Long,
+    val endMs: Long,
+    val start: Int,
+    val end: Int,
+    val confidence: Float,
+)
+data class AlignedBlock(
+    val block: EpubBlock,
+    val anchors: List<TranscriptAnchor>,
+    val confidence: Float,
+    val words: List<AlignedWord> = emptyList(),
+)
 data class AlignmentResult(val blocks: List<AlignedBlock>, val matchedSegments: Int, val totalSegments: Int, val matchedTokens: Int, val totalTokens: Int) {
     val coverage: Float get() = if (totalTokens == 0) 0f else matchedTokens.toFloat() / totalTokens
     val useful: Boolean get() = coverage >= .35f && (matchedSegments >= 2 || matchedTokens >= 12)
