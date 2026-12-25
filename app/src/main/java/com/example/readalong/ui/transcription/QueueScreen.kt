@@ -57,18 +57,20 @@ internal data class GeneratorProjectQueueProgress(
     val pendingSegments: Int,
 )
 class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
-    internal val generatorProgress = app.generatorRepository.observeProjects().mapLatest { projects ->
-        projects.map { project ->
-            GeneratorProjectQueueProgress(
-                projectId = project.id,
-                projectTitle = project.title,
-                analyzedChapters = app.generatorRepository.getAnalyzedChapterCount(project.id),
-                totalChapters = app.generatorRepository.getChapterCount(project.id),
-                generatingSegments = app.generatorRepository.getGeneratingSegmentCount(project.id),
-                failedSegments = app.generatorRepository.getFailedSegmentCount(project.id),
-                pendingSegments = app.generatorRepository.getPendingSegmentCount(project.id),
-            )
+    internal val generatorProgress = app.generatorRepository.observeProjects().flatMapLatest { projects ->
+        val progressFlows = projects.map { project ->
+            combine(
+                app.generatorRepository.observeAnalyzedChapterCount(project.id),
+                app.generatorRepository.observeChapterCount(project.id),
+                app.generatorRepository.observeGeneratingSegmentCount(project.id),
+                app.generatorRepository.observeFailedSegmentCount(project.id),
+                app.generatorRepository.observePendingSegmentCount(project.id),
+            ) { analyzed, total, generating, failed, pending ->
+                GeneratorProjectQueueProgress(project.id, project.title, analyzed, total, generating, failed, pending)
+            }
         }
+        if (progressFlows.isEmpty()) flowOf(emptyList())
+        else combine(progressFlows) { rows -> rows.toList() }
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     internal val generatorJobs = app.generatorRepository.observeProjects().mapLatest { projects ->
         projects.flatMap { project ->
