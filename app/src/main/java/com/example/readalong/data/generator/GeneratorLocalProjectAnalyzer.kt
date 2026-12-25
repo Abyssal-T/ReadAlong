@@ -139,15 +139,11 @@ class GeneratorLocalProjectAnalyzer(
                 }
                 offset += page.size
             }
-            val resolvedDialogueChunks = resolvePendingDialogue(projectId, total)
-            val unresolvedDialogueLines = countUnresolvedDialogue(projectId, total)
-            if (unresolvedDialogueLines > 0) {
-                onProgress("Local analysis complete · $completed chapters · $chunks chunks · $resolvedDialogueChunks rechecks · $unresolvedDialogueLines dialogue lines need speaker review. They have NOT been assigned to the narrator.")
-            } else {
-                onProgress("Local analysis complete · $completed chapters · $chunks chunks · all dialogue speakers resolved.")
-            }
+            // Speaker attribution is optional metadata in the single-narrator workflow.
+            // Do not spend extra full-book passes rechecking dialogue speakers.
+            onProgress("Local analysis complete · $completed chapters · $chunks chunks · one narrator voice will read all passages.")
             return GeneratorLocalProjectAnalysisResult(
-                completed, chunks + resolvedDialogueChunks, total - completed, unresolvedDialogueLines,
+                completed, chunks, total - completed, 0,
             )
         } finally {
             engine.unload()
