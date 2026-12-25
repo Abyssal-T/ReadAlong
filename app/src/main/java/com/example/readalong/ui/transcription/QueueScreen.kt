@@ -72,11 +72,17 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
         if (progressFlows.isEmpty()) flowOf(emptyList())
         else combine(progressFlows) { rows -> rows.toList() }
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    internal val generatorJobs = app.generatorRepository.observeProjects().mapLatest { projects ->
-        projects.flatMap { project ->
-            app.generatorRepository.getJobs(project.id).map { GeneratorQueueEntry(project.title, it) }
-        }.sortedByDescending { it.job.updatedAt }
-    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    internal val generatorJobs = app.generatorRepository.observeProjects().flatMapLatest { projects ->
+        val jobFlows = projects.map { project ->
+            app.generatorRepository.observeJobs(project.id).map { jobs ->
+                jobs.map { GeneratorQueueEntry(project.title, it) }
+            }
+        }
+        if (jobFlows.isEmpty()) flowOf(emptyList())
+        else combine(jobFlows) { groups -> groups.flatMap { it } }
+    }.map { it.sortedByDescending { entry -> entry.job.updatedAt } }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val repository = app.processing
     internal val books = repository.queue.mapLatest { rows -> rows.map { item ->
         val job = app.database.processingDao().find(item.bookId)
