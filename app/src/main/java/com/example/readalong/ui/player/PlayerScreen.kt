@@ -45,7 +45,7 @@ import com.example.readalong.ui.components.navSharedCover
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, onCollapse: () -> Unit, onFinished: (Boolean) -> Unit, reading: com.example.readalong.ui.reading.ReadingViewModel, onSpeechModel: () -> Unit, onFollow: () -> Unit, onFolders: () -> Unit = {}, onQueue: () -> Unit = {}) {
+fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, onCollapse: () -> Unit, onFinished: (Boolean) -> Unit, reading: com.example.readalong.ui.reading.ReadingViewModel, onSpeechModel: () -> Unit, onFollow: () -> Unit, onFolders: () -> Unit = {}, onQueue: () -> Unit = {}, onActivateTts: () -> Unit = {}, onSwitchEdition: (String) -> Unit = {}) {
     LaunchedEffect(book.id) { reading.warmPreview() }
     val appSettings = com.example.readalong.ui.theme.LocalAppSettings.current
     var showText by rememberSaveable(book.id) { mutableStateOf(appSettings.openingView != "COVER") }
@@ -67,6 +67,16 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
     val execution by reading.execution.collectAsStateWithLifecycle()
     val tipScope = rememberCoroutineScope()
     val tipApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as? com.example.readalong.ReadAlongApplication
+    var pairedBookId by remember(book.id) { mutableStateOf<String?>(null) }
+    var pairedBookAction by remember(book.id) { mutableStateOf("Switch to generated audiobook") }
+    LaunchedEffect(book.id, tipApp) {
+        if (tipApp != null) {
+            val generated = tipApp.database.bookDao().metadata("generated_book_for:${book.id}")
+            val original = tipApp.database.bookDao().metadata("original_book_for:${book.id}")
+            pairedBookId = generated ?: original
+            pairedBookAction = if (generated != null) "Switch to generated audiobook" else "Switch to original audiobook"
+        }
+    }
     fun hideCoverTip() { if (!appSettings.coverTipHidden) tipScope.launch { tipApp?.appPreferences?.update { it.copy(coverTipHidden = true) } } }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -163,6 +173,18 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
                                 colors = MenuDefaults.itemColors(textColor = colors.onPrimaryContainer, leadingIconColor = colors.onPrimaryContainer),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(12.dp))
                                     .background(colors.primaryContainer).testTag("menu_add_epub"))
+                            if (epub != null) DropdownMenuItem(
+                                text = { Text(tr("Activate TTS · create a generated audiobook"), fontWeight = FontWeight.SemiBold) },
+                                leadingIcon = { menuIcon(R.drawable.ic_headphones) },
+                                onClick = { menu = false; onActivateTts() },
+                                modifier = Modifier.testTag("menu_activate_tts"),
+                            )
+                            pairedBookId?.let { pairedId -> DropdownMenuItem(
+                                text = { Text(tr(pairedBookAction)) },
+                                leadingIcon = { menuIcon(R.drawable.ic_book) },
+                                onClick = { menu = false; onSwitchEdition(pairedId) },
+                                modifier = Modifier.testTag("menu_switch_generated_edition"),
+                            ) }
                             DropdownMenuItem(text = { Text(tr("Character List")) }, leadingIcon = { menuIcon(R.drawable.ic_people) },
                                 onClick = { panel = "characters"; menu = false }, modifier = Modifier.testTag("menu_characters"))
                             HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
