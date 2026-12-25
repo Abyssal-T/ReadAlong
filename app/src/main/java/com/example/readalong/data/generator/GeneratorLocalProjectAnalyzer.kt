@@ -21,7 +21,10 @@ class GeneratorLocalProjectAnalyzer(
     private val buildFingerprint: String,
     private val onProgress: suspend (String) -> Unit = {},
 ) {
-    suspend fun analyzeAll(projectId: String): GeneratorLocalProjectAnalysisResult {
+    suspend fun analyzeAll(
+        projectId: String,
+        onChapterComplete: (suspend (GeneratorChapterEntity) -> Unit)? = null,
+    ): GeneratorLocalProjectAnalysisResult {
         require(projectId.isNotBlank()) { "Project id is required." }
         require(buildFingerprint.isNotBlank()) { "Local analysis build fingerprint is missing." }
         if (repository.getCastMembers(projectId).none { it.castRole == "narrator" }) {
@@ -50,6 +53,14 @@ class GeneratorLocalProjectAnalyzer(
                     var analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                     if (analysis?.optBoolean("complete") == true) {
                         completed++
+                        if (onChapterComplete != null) {
+                            engine.unload()
+                            try {
+                                onChapterComplete(chapter)
+                            } finally {
+                                check(engine.load()) { "Local analysis model could not be reloaded after chapter generation." }
+                            }
+                        }
                         continue
                     }
                     knownCast = buildKnownCast(projectId)
@@ -135,6 +146,16 @@ class GeneratorLocalProjectAnalyzer(
                     }
                     completed++
                     visited++
+                    if (onChapterComplete != null) {
+                        // Release the analysis model before local TTS and alignment to stay within
+                        // phone memory limits, then reload it for the next chapter.
+                        engine.unload()
+                        try {
+                            onChapterComplete(chapter)
+                        } finally {
+                            check(engine.load()) { "Local analysis model could not be reloaded after chapter generation." }
+                        }
+                    }
                     onProgress("Completed $completed of $total chapters · $chunks local analysis chunks")
                 }
                 offset += page.size
