@@ -236,6 +236,15 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
                 onAnalysis = { navController.navigate(Routes.GeneratorAnalysis) { launchSingleTop = true } },
             )
         }
+        composable("generator/from/{bookId}", arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
+            com.example.readalong.ui.generator.GeneratorScreen(
+                app,
+                onBack = { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
+                onCredentials = { navController.navigate(Routes.GeneratorCredentials) { launchSingleTop = true } },
+                onAnalysis = { navController.navigate(Routes.GeneratorAnalysis) { launchSingleTop = true } },
+                initialBookId = entry.arguments?.getString("bookId"),
+            )
+        }
         composable(Routes.GeneratorAnalysis) { entry ->
             com.example.readalong.ui.generator.GeneratorAnalysisScreen(app) {
                 if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
@@ -359,7 +368,9 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
                     PlayerScreen(book, displayState, playback, { closeFromMini(); navController.popBackStack() }, model::setFinished, reading,
                         { navController.navigate("speech-model") }, { reading.preloadReader(displayState.positionMs); setReaderMode("follow") },
                         onFolders = { navController.navigate("folders") { launchSingleTop = true } },
-                        onQueue = { navController.navigate("queue") { launchSingleTop = true } })
+                        onQueue = { navController.navigate("queue") { launchSingleTop = true } },
+                        onActivateTts = { navController.navigate("generator/from/${Uri.encode(book.id)}") { launchSingleTop = true } },
+                        onSwitchEdition = { pairedId -> navController.navigate("book/${Uri.encode(pairedId)}") { launchSingleTop = true } })
                 }
                 }
                 }
