@@ -101,7 +101,11 @@ fun GeneratorCredentialsScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                             scope.launch {
                                 val value = app.generatorGitHubTokenVault.read()
                                 if (value == null) status = "No readable GitHub token is saved."
-                                else copySecret("ReadAlong GitHub token", value)
+                                else {
+                                    githubToken = value
+                                    revealToken = true
+                                    copySecret("ReadAlong GitHub token", value)
+                                }
                                 busy = false
                             }
                         }) { Text("View & copy") }
