@@ -210,10 +210,10 @@ interface GeneratorDao {
     suspend fun segments(projectId: String): List<GeneratorSegmentEntity>
 
     @Query("UPDATE generator_segments SET speakerId = :speakerId, voiceProfileId = :voiceProfileId, updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
+    suspend fun updateSegmentVoiceAssignment(segmentId: String, speakerId: String?, voiceProfileId: String?, updatedAt: Long): Int
+
     @Query("UPDATE generator_segments SET speakerId = :narratorId, voiceProfileId = :profileId, audioPath = CASE WHEN voiceProfileId = :profileId THEN audioPath ELSE NULL END, audioSha256 = CASE WHEN voiceProfileId = :profileId THEN audioSha256 ELSE NULL END, alignmentJson = CASE WHEN voiceProfileId = :profileId THEN alignmentJson ELSE NULL END, status = CASE WHEN voiceProfileId = :profileId THEN status ELSE 'planned' END, updatedAt = :updatedAt WHERE projectId = :projectId AND (speakerId IS NULL OR speakerId != :narratorId OR voiceProfileId IS NULL OR voiceProfileId != :profileId)")
     suspend fun enforceProjectNarratorVoice(projectId: String, narratorId: String, profileId: String, updatedAt: Long): Int
-
-    suspend fun updateSegmentVoiceAssignment(segmentId: String, speakerId: String?, voiceProfileId: String?, updatedAt: Long): Int
 
     @Query("UPDATE generator_segments SET voiceProfileId = :profileId, audioPath = NULL, audioSha256 = NULL, alignmentJson = NULL, status = 'planned', updatedAt = :updatedAt WHERE speakerId = :castMemberId")
     suspend fun invalidateSegmentsForVoiceChange(castMemberId: String, profileId: String, updatedAt: Long): Int
