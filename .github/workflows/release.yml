@@ -1,12 +1,25 @@
 name: Android APK
 
-# main always produces a signed, installable APK artifact.
-# A v* tag additionally publishes that same APK to GitHub Releases.
+# main produces a signed, installable APK artifact.
+# A v* tag additionally publishes that APK to GitHub Releases.
 on:
   push:
     branches: [main]
     tags: ["v*"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/PULL_REQUEST_TEMPLATE/**"
   workflow_dispatch:
+
+# A newer push to the same ref supersedes an older build. This prevents
+# every commit in a rapid series from consuming a full Android build runner.
+# Branch and tag refs use separate groups, so a tagged release is not
+# cancelled by an unrelated main-branch push.
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
