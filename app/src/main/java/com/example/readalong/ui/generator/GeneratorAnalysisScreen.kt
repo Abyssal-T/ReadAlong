@@ -100,9 +100,10 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 }
             }
             val previous = chapter.analysisJson?.let { JSONObject(it) }
-            var blockOffset = if (testOnly) 0 else previous?.optInt("next_block_offset", 0) ?: 0
-            var charOffset = if (testOnly) 0 else previous?.optInt("next_char_offset", 0) ?: 0
-            var chunkIndex = if (testOnly) 0 else (previous?.optInt("last_chunk_index", -1) ?: -1) + 1
+            val restartCompleted = previous?.optBoolean("complete") == true
+            var blockOffset = if (testOnly || restartCompleted) 0 else previous?.optInt("next_block_offset", 0) ?: 0
+            var charOffset = if (testOnly || restartCompleted) 0 else previous?.optInt("next_char_offset", 0) ?: 0
+            var chunkIndex = if (testOnly || restartCompleted) 0 else (previous?.optInt("last_chunk_index", -1) ?: -1) + 1
             var entityCount = 0
             var dialogueCount = 0
             var checkedCharacters = 0
