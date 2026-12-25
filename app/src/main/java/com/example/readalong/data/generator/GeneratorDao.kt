@@ -250,6 +250,14 @@ interface GeneratorDao {
 
     @Query("SELECT * FROM generator_jobs WHERE projectId = :projectId ORDER BY createdAt")
     suspend fun jobs(projectId: String): List<GeneratorJobEntity>
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId AND status = 'generating'")
+    suspend fun generatingSegmentCount(projectId: String): Int
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId AND status = 'failed'")
+    suspend fun failedSegmentCount(projectId: String): Int
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId AND status IN ('planned', 'pending')")
+    suspend fun pendingSegmentCount(projectId: String): Int
+    @Query("SELECT COUNT(*) FROM generator_chapters WHERE projectId = :projectId AND status = 'analyzed'")
+    suspend fun analyzedChapterCount(projectId: String): Int
 
     @Query("UPDATE generator_segments SET audioPath = :path, audioSha256 = :sha256, alignmentJson = NULL, status = 'audio_ready', updatedAt = :updatedAt WHERE id = :segmentId")
     suspend fun markSegmentAudioReady(segmentId: String, path: String, sha256: String, updatedAt: Long): Int
