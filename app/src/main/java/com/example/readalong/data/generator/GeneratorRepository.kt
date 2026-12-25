@@ -57,6 +57,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     }
     suspend fun getChapter(chapterId: String) = dao.chapter(chapterId)
     suspend fun getProject(projectId: String) = dao.project(projectId)
+    suspend fun getGeneratingSegmentCount(projectId: String) = dao.generatingSegmentCount(projectId)
+    suspend fun getFailedSegmentCount(projectId: String) = dao.failedSegmentCount(projectId)
+    suspend fun getPendingSegmentCount(projectId: String) = dao.pendingSegmentCount(projectId)
+    suspend fun getAnalyzedChapterCount(projectId: String) = dao.analyzedChapterCount(projectId)
 
     suspend fun getDiarizationState(projectId: String) = dao.diarizationState(projectId)
     suspend fun getSourceSpeakerTurns(projectId: String) = dao.sourceSpeakerTurns(projectId)
