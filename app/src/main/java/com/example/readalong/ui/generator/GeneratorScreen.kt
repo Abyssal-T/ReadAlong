@@ -874,7 +874,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                     )
                                                     castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                                     diarizationModelsReady = diarizationModelStore.status().installed
-                                                    message = "Source-audio preparation finished: ${result.detectedSpeakers} speakers, ${result.transcriptPassages} transcript passages, ${result.matchedCharacters} character matches, and ${result.recoveredVoices} recovered voices. ${result.unresolvedSpeakers} voices remain uncertain; ${result.failures.size} clone attempts failed."
+                                                    message = "Source-audio preparation finished: ${result.detectedSpeakers} speakers, ${result.transcriptPassages} transcript passages, and ${result.recoveredVoices} narrator voice recovered. ${result.unresolvedSpeakers} source samples were skipped; ${result.failures.size} attempts failed."
                                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                                     throw cancelled
                                                 } catch (failure: Exception) {
@@ -885,7 +885,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                 }
                                             }
                                         },
-                                    ) { Text("Prepare original audiobook voices automatically") }
+                                    ) { Text("Prepare single narrator voice automatically") }
                                     }
                                     OutlinedButton(
                                         enabled = !loading && diarizationRunningProjectId == null &&
