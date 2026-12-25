@@ -1395,14 +1395,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                     },
                                                 )
                                             }
-                                            val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
-                                                repository = app.generatorRepository,
-                                                chapterReader = app.generatorChapterReader,
-                                                engine = app.generatorLocalAnalysisEngine,
-                                                buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
-                                                onProgress = { progress -> qwenProgress = progress },
-                                            )
-                                            analyzer.analyzeAll(project.id)
+
                                             check(app.speechModel.available()) {
                                                 "Install the offline speech-recognition model in Settings before generating and aligning the audiobook."
                                             }
@@ -1429,35 +1422,48 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             )
 
                                             castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
-                                            qwenProgress = "Planning all analyzed chapters…"
-                                            var plannedChapters = 0
-                                            var plannedSegments = 0
-                                            com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
-                                                app.generatorRepository, app.generatorChapterReader,
-                                            ).planProjectEach(project.id) { result ->
-                                                plannedChapters++
-                                                plannedSegments += result.createdOrReusedSegments
-                                                qwenProgress = "Planned $plannedSegments speech segments across $plannedChapters chapters"
-                                            }
                                             speechGenerationPaused = false
                                             speechGenerationRunning = true
-                                            val generated = try {
-                                                app.generatorQwenSpeechGenerator.generateProjectSegments(project.id) { done, total, segmentId ->
-                                                    scope.launch { qwenProgress = "Generated speech $done of $total · ${segmentId.take(14)}" }
+                                            var plannedChapters = 0
+                                            var plannedSegments = 0
+                                            var generated = 0
+                                            var aligned = 0
+                                            val planner = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
+                                                app.generatorRepository, app.generatorChapterReader,
+                                            )
+                                            val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
+                                                repository = app.generatorRepository,
+                                                chapterReader = app.generatorChapterReader,
+                                                engine = app.generatorLocalAnalysisEngine,
+                                                buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
+                                                onProgress = { progress -> qwenProgress = progress },
+                                            )
+                                            try {
+                                                analyzer.analyzeAll(project.id) { chapter ->
+                                                    val plan = planner.planChapter(project.id, chapter.id)
+                                                    plannedChapters++
+                                                    plannedSegments += plan.createdOrReusedSegments
+                                                    val chapterSegments = app.generatorRepository.getChapterSegmentCount(project.id, chapter.id)
+                                                    if (chapterSegments > 0) {
+                                                        generated += app.generatorQwenSpeechGenerator.generateChapterSegments(
+                                                            project.id, chapter.id,
+                                                        ) { done, total, segmentId ->
+                                                            qwenProgress = "Chapter ${chapter.ordinal + 1}: generated $done of $total · ${segmentId.take(14)}"
+                                                        }
+                                                        val chapterAlignment = app.generatorSegmentAligner.alignChapter(
+                                                            project.id, chapter.id, ::wavDurationMs,
+                                                        ) { done, total, segmentId ->
+                                                            qwenProgress = "Chapter ${chapter.ordinal + 1}: aligned $done of $total · ${segmentId.take(14)}"
+                                                        }
+                                                        aligned += chapterAlignment.aligned + chapterAlignment.alreadyAligned
+                                                        check(chapterAlignment.failed == 0) {
+                                                            "Chapter ${chapter.title} has ${chapterAlignment.failed} segments that need word-alignment retry. Their audio remains saved."
+                                                        }
+                                                    }
+                                                    qwenProgress = "Finished chapter ${chapter.ordinal + 1} · $plannedChapters chapters analyzed · $generated segments generated · $aligned aligned"
                                                 }
                                             } finally {
                                                 speechGenerationRunning = false
-                                            }
-                                            val alignment = app.generatorSegmentAligner.alignProject(
-                                                project.id, ::wavDurationMs,
-                                            ) { checked, total, segmentId ->
-                                                qwenProgress = "Aligned word timings $checked of $total · ${segmentId.take(14)}"
-                                            }
-                                            val aligned = alignment.aligned + alignment.alreadyAligned
-                                            check(alignment.failed == 0) {
-                                                val details = alignment.failures.take(3).joinToString("; ")
-                                                "${alignment.failed} generated segments could not be aligned. Their audio is preserved; retry alignment before export. " +
-                                                    details
                                             }
                                             loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
                                             app.generatorM4BExportCoordinator.submitExport(
