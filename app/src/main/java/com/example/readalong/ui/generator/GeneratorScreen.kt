@@ -60,7 +60,7 @@ import java.util.UUID
 private const val GENERATOR_CHAPTER_PAGE_SIZE = 100
 
 @Composable
-fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
+fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
@@ -518,6 +518,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = onBack) { Text("Back") }
                 Text("Full-cast generator", style = MaterialTheme.typography.headlineSmall)
+                TextButton(onClick = onCredentials) { Text("Keys") }
             }
 
             Text(
@@ -731,172 +732,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
-            }
-
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("GitHub connection", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (tokenSaved) "A GitHub token is encrypted on this device." else "Create a fine-grained token for this repository with Actions: read/write and Contents: read/write permissions.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    OutlinedTextField(
-                        value = token,
-                        onValueChange = { token = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("GitHub token") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = token.isNotBlank(),
-                            onClick = {
-                                scope.launch {
-                                    runCatching { app.generatorGitHubTokenVault.save(token.trim()) }
-                                        .onSuccess {
-                                            token = ""
-                                            tokenSaved = true
-                                            message = "GitHub token saved encrypted on this device."
-                                            com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
-                                        }
-                                        .onFailure { message = it.message ?: "Could not save the token." }
-                                }
-                            },
-                        ) { Text("Save securely") }
-                        TextButton(
-                            enabled = tokenSaved,
-                            onClick = {
-                                scope.launch {
-                                    app.generatorGitHubTokenVault.clear()
-                                    tokenSaved = false
-                                    runs = emptyList()
-                                    message = "GitHub token cleared from this device."
-                                }
-                            },
-                        ) { Text("Clear token") }
-                    }
-                    TextButton(
-                        enabled = tokenSaved && !loading,
-                        onClick = {
-                            loading = true
-                            scope.launch {
-                                try {
-                                    runs = app.generatorGitHubActions.recentRuns(10)
-                                    projects.forEach { project -> app.generatorJobMonitor.sync(project.id) }
-                                    localJobs = projects.flatMap { project -> app.generatorRepository.getJobs(project.id) }
-                                    message = "GitHub connection and local job checkpoints refreshed."
-                                } catch (failure: Exception) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                    message = failure.message ?: "GitHub connection failed."
-                                } finally { loading = false }
-                            }
-                        },
-                    ) { Text("Check workflow connection") }
-                    if (runs.isNotEmpty()) {
-                        Text("Recent workflow runs", style = MaterialTheme.typography.titleSmall)
-                        runs.take(5).forEach { run ->
-                            Text("${run.name} · ${run.status}${run.conclusion?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-
-
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Encrypted GitHub job transfer", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "No separate storage account is needed. The phone encrypts job data and audio archives with AES-256-GCM. Small job payloads use a temporary GitHub branch; large M4B audio archives use temporary encrypted GitHub Release assets. GitHub Actions removes the temporary branch, release, and tag after processing.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        if (payloadKeySaved) "An AES-256 payload key is encrypted on this device."
-                        else "Generate a shared AES-256 key. The phone encrypts each job before upload; GitHub Actions decrypts it only after download.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    OutlinedTextField(
-                        value = payloadKey,
-                        onValueChange = { payloadKey = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Base64 AES-256 key") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = payloadKey.isNotBlank(),
-                            onClick = {
-                                scope.launch {
-                                    runCatching {
-                                        val normalized = app.generatorPayloadKeyVault.normalizeBase64Key(payloadKey.trim())
-                                        app.generatorPayloadKeyVault.save(normalized)
-                                        normalized
-                                    }.onSuccess { normalized ->
-                                            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                                .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", normalized))
-                                            payloadKey = ""
-                                            payloadKeySaved = true
-                                            message = "Payload key saved encrypted and copied. Add it to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
-                                        }
-                                        .onFailure { message = it.message ?: "Could not save the payload key." }
-                                }
-                            },
-                        ) { Text("Save key") }
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    val generated = app.generatorPayloadKeyVault.generateBase64Key()
-                                    try {
-                                        app.generatorPayloadKeyVault.save(generated)
-                                        payloadKey = generated
-                                        payloadKeySaved = true
-                                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                            .setPrimaryClip(ClipData.newPlainText("ReadAlong payload key", generated))
-                                        message = "Random AES-256 key saved and copied. Add it to GitHub Actions secret GENERATOR_PAYLOAD_KEY_B64."
-                                    } catch (failure: Exception) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                        message = failure.message ?: "Could not create the payload key."
-                                    }
-                                }
-                            },
-                        ) { Text("Generate & copy") }
-                        TextButton(
-                            enabled = payloadKeySaved,
-                            onClick = {
-                                scope.launch {
-                                    app.generatorPayloadKeyVault.clear()
-                                    payloadKeySaved = false
-                                    payloadKey = ""
-                                    message = "Payload encryption key cleared from this device."
-                                }
-                            },
-                        ) { Text("Clear") }
-                    }
-                    Text(
-                        "After generating, add the same copied value to this repository's Settings → Secrets and variables → Actions as GENERATOR_PAYLOAD_KEY_B64.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    TextButton(onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/personal-access-tokens/new")))
-                    }) { Text("Create GitHub fine-grained token") }
-                    Text(
-                        "For this repository, give the fine-grained token Actions: write and Contents: write. The token stays encrypted in Android Keystore; the AES key is stored separately as the repository secret.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Abyssal-T/ReadAlong/settings/secrets/actions")))
-                    }) { Text("Open repository Actions secrets") }
-                    Text(
-                        "Chapter analysis uses Gemini. Creating an API key in Google AI Studio can be done in your phone browser; free-tier quotas apply. Add the key as GEMINI_API_KEY in the repository Actions secrets.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/api-keys")))
-                    }) { Text("Get Gemini API key") }
                 }
             }
 
