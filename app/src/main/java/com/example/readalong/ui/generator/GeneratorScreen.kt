@@ -1424,6 +1424,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             ) {
                                                 "The source-audiobook narrator voice is not ready. Run Recover single narrator voice locally first."
                                             }
+                                            app.generatorRepository.enforceSingleNarratorVoice(
+                                                project.id, narrator.id, narratorProfileId,
+                                            )
 
                                             castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
                                             qwenProgress = "Planning all analyzed chapters…"
