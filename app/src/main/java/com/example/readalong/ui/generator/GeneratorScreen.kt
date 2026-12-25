@@ -826,8 +826,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             }
                                         }) { Text(if (diarizationRunningProjectId == project.id) "Detecting…" else "Detect speakers") }
                                     OutlinedButton(
-                                        enabled = localAnalysisEngineReady && localAnalysisSelfTestPassed && !loading &&
-                                            diarizationRunningProjectId == null && !diarizationAudioUriByProject[project.id].isNullOrBlank(),
+                                        enabled = !loading && diarizationRunningProjectId == null &&
+                                            !diarizationAudioUriByProject[project.id].isNullOrBlank(),
                                         onClick = {
                                             scope.launch {
                                                 val state = app.generatorRepository.getDiarizationState(project.id)
@@ -897,7 +897,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                 diarizationRunningProjectId = project.id
                                                 try {
                                                     check(app.speechModel.available()) {
-                                                        "Install the offline speech-recognition model in Settings before transcribing the source audiobook."
+                                                        "Install the offline speech-recognition model in Settings before preparing the narrator voice."
                                                     }
                                                     val transcriber = com.example.readalong.data.generator.GeneratorSourceTranscriber(
                                                         engine = app.whistleEngine,
@@ -940,39 +940,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                         "Local transcript passages: ${sourceTranscriptCountByProject[project.id] ?: 0}",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
-                                    OutlinedButton(
-                                        enabled = !loading && diarizationRunningProjectId == null &&
-                                            (sourceTranscriptCountByProject[project.id] ?: 0) > 0,
-                                        onClick = {
-                                            scope.launch {
-                                                val state = app.generatorRepository.getDiarizationState(project.id)
-                                                if (state == null) { message = "Choose the source audiobook first."; return@launch }
-                                                diarizationRunningProjectId = project.id
-                                                try {
-                                                    val matcher = com.example.readalong.data.generator.GeneratorSourceCharacterMatcher(
-                                                        repository = app.generatorRepository,
-                                                        onProgress = { progress ->
-                                                            diarizationProgressByProject = diarizationProgressByProject + (project.id to progress)
-                                                        },
-                                                    )
-                                                    val result = matcher.match(project.id)
-                                                    val checkpoint = org.json.JSONObject(state.checkpointJson ?: "{}")
-                                                        .put("schema_version", 1)
-                                                        .put("speaker_cast_map", matcher.checkpointMap(result))
-                                                    app.generatorRepository.saveDiarizationState(
-                                                        project.id, state.audioUri, state.durationMs, checkpoint.toString(), "completed",
-                                                    )
-                                                    message = "Matched ${result.matches.size} detected voices to EPUB characters from ${result.checkedDialogue} dialogue lines. ${result.unresolvedSpeakerIds.size} voices remain uncertain and will not be guessed."
-                                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                                    throw cancelled
-                                                } catch (failure: Exception) {
-                                                    message = failure.message ?: "Automatic character matching failed."
-                                                } finally {
-                                                    diarizationRunningProjectId = null
-                                                }
-                                            }
-                                        },
-                                    ) { Text("Match detected voices to characters") }
                                     OutlinedButton(
                                         enabled = !loading && diarizationRunningProjectId == null &&
                                             !diarizationAudioUriByProject[project.id].isNullOrBlank(),
