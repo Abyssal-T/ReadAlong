@@ -481,9 +481,11 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         // A folder scan lists every file the book has there: files deleted or renamed since are dropped,
         // so the player and transcription never reach for audio that's gone.
         val stale = if (replaceExisting) previousFiles else if (folderUri == null) emptyList() else previousFiles.filter { it.folderUri == folderUri && sourceIdentity(Uri.parse(it.uri)) !in selected }
-        if (stale.isEmpty() && known.size == sources.size && known.all { it.durationMs != null }) {
+        // A repair is an explicit replacement, even when Android reports the same document identity.
+        // Never take the unchanged-source shortcut: the selected URI may be the new, readable location.
+        if (!replaceExisting && stale.isEmpty() && known.size == sources.size && known.all { it.durationMs != null }) {
             return database.withTransaction {
-                if (LibraryExclusions.excluded(books, key, sources.map { it.uri }) || books.findBook(id) == null) return@withTransaction null
+                if ((targetBookId == null && LibraryExclusions.excluded(books, key, sources.map { it.uri })) || books.findBook(id) == null) return@withTransaction null
                 if (books.findBook(id)?.mediaState != "AVAILABLE") media.mediaState(id, "AVAILABLE")
                 books.putMetadata(LibraryMetadataEntity("import_group:$id", key))
                 id to false
@@ -498,6 +500,9 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
             try { metadata(it) } catch (_: Exception) { null }
         }
         check(metadata.isNotEmpty()) { "None of the selected audio files could be read." }
+        check(metadata.size == ordered.size) {
+            "Some selected audio files could not be opened. No audio was attached; select the files again from their new folder."
+        }
         val old = books.findBook(id)
         val customCover = books.metadata("override:$id:cover")
         // Embedded art first, then a cover image in the book's folder (cover.jpg, folder.jpg, ...).
@@ -519,7 +524,7 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         val duration = if (metadata.all { it.duration != null }) metadata.sumOf { it.duration!! } else null
         val committed = database.withTransaction {
             // Delete may happen while slow media metadata is being read. Check again atomically.
-            if (LibraryExclusions.excluded(books, key, sources.map { it.uri })) return@withTransaction false
+            if (targetBookId == null && LibraryExclusions.excluded(books, key, sources.map { it.uri })) return@withTransaction false
             books.putMetadata(LibraryMetadataEntity("import_group:$id", key))
             books.upsertBooks(listOf(BookEntity(id, books.metadata("override:$id:title") ?: title,
                 books.metadata("override:$id:author")?.ifEmpty { null } ?: first.author.takeIf { books.metadata("override:$id:author") == null }, cover, null, duration,
@@ -529,7 +534,7 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
             val files = metadata.mapIndexed { index, item ->
                 val retained = bySource[sourceIdentity(item.source.uri)]
                 AudioFileEntity(retained?.id ?: stableId(item.source.uri.toString()), id,
-                retained?.uri ?: item.source.uri.toString(), item.title ?: item.source.name, index, item.duration, folderUri) }
+                (if (replaceExisting) item.source.uri.toString() else retained?.uri ?: item.source.uri.toString()), item.title ?: item.source.name, index, item.duration, folderUri) }
             media.putAudio(files)
             media.putChapters(metadata.flatMapIndexed { fileIndex, item ->
                 item.chapters.mapIndexed { chapterIndex, chapter -> AudioChapterEntity(
