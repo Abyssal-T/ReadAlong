@@ -38,6 +38,7 @@ private object Routes {
     const val About = "about"
     const val Generator = "generator"
     const val GeneratorCredentials = "generator-credentials"
+    const val GeneratorAnalysis = "generator-analysis"
     const val Book = "book/{bookId}?fromMini={fromMini}"
 }
 
@@ -232,7 +233,13 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
                 app,
                 onBack = { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
                 onCredentials = { navController.navigate(Routes.GeneratorCredentials) { launchSingleTop = true } },
+                onAnalysis = { navController.navigate(Routes.GeneratorAnalysis) { launchSingleTop = true } },
             )
+        }
+        composable(Routes.GeneratorAnalysis) { entry ->
+            com.example.readalong.ui.generator.GeneratorAnalysisScreen(app) {
+                if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
+            }
         }
         composable(Routes.GeneratorCredentials) { entry ->
             com.example.readalong.ui.generator.GeneratorCredentialsScreen(app) {
