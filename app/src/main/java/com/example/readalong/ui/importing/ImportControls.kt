@@ -32,7 +32,9 @@ fun ImportControls(model: ImportViewModel, onFolders: () -> Unit, onBook: (Strin
     val epubUploaded by model.epubUploaded.collectAsStateWithLifecycle()
     val add = rememberAddAudiobooks(model, "add_button")
     val epub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::addEpub) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { uri -> model.files(listOf(uri)) } }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) model.files(uris)
+    }
     var audible by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { choosing = true }, enabled = !busy) {
         Icon(androidx.compose.ui.res.painterResource(com.example.readalong.R.drawable.ic_add), tr("Add audiobook"))
@@ -44,7 +46,7 @@ fun ImportControls(model: ImportViewModel, onFolders: () -> Unit, onBook: (Strin
         val shades = sourceShades()
         SourceButton(shades[0], com.example.readalong.R.drawable.ic_bookshelf, "Add one book", null, true,
             Modifier.heightIn(min = 96.dp).testTag("add_one_book"), large = true, hero = true) { choosing = false; add() }
-        SourceButton(shades[1], com.example.readalong.R.drawable.ic_play, "Add audio file", null, true, Modifier.heightIn(min = 64.dp), large = true) {
+        SourceButton(shades[1], com.example.readalong.R.drawable.ic_play, "Add audio files", null, true, Modifier.heightIn(min = 64.dp), large = true) {
             choosing = false; files.launch(arrayOf("audio/*", "application/octet-stream", "video/mp4"))
         }
         SourceButton(shades[2], com.example.readalong.R.drawable.ic_headphones, "Import from Audible", null, true, Modifier.heightIn(min = 64.dp), large = true) {
