@@ -116,6 +116,22 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         }
     }
 
+    /** Replaces inaccessible audio for an existing library book while preserving its ID, EPUB, ReadAlong and listening progress. */
+    suspend fun replaceMissingAudio(bookId: String, uris: List<Uri>): ImportResult = withContext(Dispatchers.IO) {
+        require(books.findBook(bookId) != null) { "This book is no longer in your library." }
+        require(uris.isNotEmpty()) { "Choose at least one audio file." }
+        val selected = uris.distinct().map { Source(it, displayName(it)) }.filter { supported(it.name) }
+        require(selected.isNotEmpty()) { "Choose MP3, M4A, M4B, AAC, OGG, FLAC or WAV audio files." }
+        selected.filterNot { it.uri.authority == "${context.packageName}.files" }.forEach { persist(it.uri) }
+        importLock.withLock {
+            val result = importGroupLocked(selected, "repair:$bookId:${selected.joinToString("\n") { it.uri.toString() }}",
+                null, null, prepareReading = false, targetBookId = bookId, replaceExisting = true)
+            checkNotNull(result) { "The selected audio could not be attached to this book." }
+            media.mediaState(bookId, "AVAILABLE")
+            ImportResult(listOf(bookId), "Audiobook audio restored.", emptyList())
+        }
+    }
+
     /**
      * [restoreDeleted]: the person chose this folder themselves, so books in it they deleted earlier
      * come back. Choosing a folder in the other mode than it was saved with replaces its books, e.g.
@@ -451,19 +467,20 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         } finally { importLock.unlock() }
     }
 
-    private suspend fun importGroupLocked(sources: List<Source>, key: String, folderUri: String?, folderName: String?, folderCover: Uri? = null, index: AudioIndex? = null, prepareReading: Boolean = true): Pair<String, Boolean>? {
+    private suspend fun importGroupLocked(sources: List<Source>, key: String, folderUri: String?, folderName: String?, folderCover: Uri? = null, index: AudioIndex? = null, prepareReading: Boolean = true, targetBookId: String? = null, replaceExisting: Boolean = false): Pair<String, Boolean>? {
         val bySource = index?.get() ?: audioBySource()
         val known = sources.mapNotNull { bySource[sourceIdentity(it.uri)] }.distinctBy { it.id }
         // A persisted document ID is stable across direct-file and tree selections. Reuse
         // the original book/file IDs so saved chapters, transcript clocks and progress survive.
         val owners = known.map { it.bookId }.distinct()
         require(owners.size <= 1) { "These files already belong to different books. Open them from your library." }
-        val id = owners.singleOrNull() ?: stableId(key)
+        require(targetBookId == null || owners.isEmpty() || owners.single() == targetBookId) { "A selected file already belongs to another book." }
+        val id = targetBookId ?: owners.singleOrNull() ?: stableId(key)
         val previousFiles = media.audioFiles(id)
         val selected = sources.associateBy { sourceIdentity(it.uri) }
         // A folder scan lists every file the book has there: files deleted or renamed since are dropped,
         // so the player and transcription never reach for audio that's gone.
-        val stale = if (folderUri == null) emptyList() else previousFiles.filter { it.folderUri == folderUri && sourceIdentity(Uri.parse(it.uri)) !in selected }
+        val stale = if (replaceExisting) previousFiles else if (folderUri == null) emptyList() else previousFiles.filter { it.folderUri == folderUri && sourceIdentity(Uri.parse(it.uri)) !in selected }
         if (stale.isEmpty() && known.size == sources.size && known.all { it.durationMs != null }) {
             return database.withTransaction {
                 if (LibraryExclusions.excluded(books, key, sources.map { it.uri }) || books.findBook(id) == null) return@withTransaction null
@@ -473,8 +490,8 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
             }
         }
         val staleIds = stale.map { it.id }.toSet()
-        val combined = previousFiles.filter { it.id !in staleIds && sourceIdentity(Uri.parse(it.uri)) !in selected }
-            .map { Source(Uri.parse(it.uri), it.name) } + sources
+        val combined = (if (replaceExisting) emptyList() else previousFiles.filter { it.id !in staleIds && sourceIdentity(Uri.parse(it.uri)) !in selected }
+            .map { Source(Uri.parse(it.uri), it.name) }) + sources
         val ordered = combined.distinctBy { sourceIdentity(it.uri) }.sortedWith { a, b -> audioNameComparator.compare(a.orderingName, b.orderingName).takeIf { it != 0 } ?: a.uri.toString().compareTo(b.uri.toString()) }
         val metadata = ordered.mapNotNull {
             coroutineContext.ensureActive()
