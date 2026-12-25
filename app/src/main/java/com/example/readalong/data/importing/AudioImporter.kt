@@ -93,7 +93,10 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
 
     suspend fun importFiles(
         uris: List<Uri>,
-        persistAccess: Boolean = true,
+        // OpenDocument grants temporary read access to selected files. The importer copies
+        // audio into app-private storage, so a persistable grant is unnecessary and can be
+        // rejected by document providers such as some Samsung/My Files locations.
+        persistAccess: Boolean = false,
         prepareReading: Boolean = true,
     ): ImportResult = withContext(Dispatchers.IO) {
         debug("audio-import-start", "Selected audio import; uriCount=${uris.size}")
