@@ -678,7 +678,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         "Speech runs locally on this phone; no cloud GPU, Qwen API key, or paid inference account is required. The 0.6B CustomVoice model creates one reusable narrator voice from your source audiobook. Character voices and the 1.7B VoiceDesign model are not part of this workflow.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Text("Speech model: ${if (qwenSpeechReady) "verified and ready" else "not downloaded"} · VoiceDesign: ${if (qwenVoiceDesignReady) "verified and ready" else "not downloaded"}", style = MaterialTheme.typography.bodySmall)
+                    Text("Speech model: ${if (qwenSpeechReady) "verified and ready" else "not downloaded"}", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(enabled = !loading && !qwenSpeechReady, onClick = {
                             loading = true
@@ -703,29 +703,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 }
                             }
                         }) { Text(if (qwenSpeechReady) "Speech model ready" else "Download speech model") }
-                        Button(enabled = !loading && !qwenVoiceDesignReady, onClick = {
-                            loading = true
-                            qwenProgress = "Preparing VoiceDesign download…"
-                            scope.launch {
-                                try {
-                                    app.generatorQwenSpeechGenerator.downloadVoiceDesignModel { progress ->
-                                        scope.launch {
-                                            val total = progress.totalBytes?.let { " / ${it / (1024 * 1024)} MB" }.orEmpty()
-                                            qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB$total"
-                                        }
-                                    }
-                                    qwenVoiceDesignReady = app.generatorQwenSpeechGenerator.isVoiceDesignModelReady()
-                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "model", "Qwen VoiceDesign model download and checksum verification completed")
-                                    message = "Qwen VoiceDesign model downloaded and SHA-256 verified on this phone."
-                                } catch (failure: Exception) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                    message = failure.message ?: "Could not download Qwen VoiceDesign."
-                                } finally {
-                                    loading = false
-                                    qwenProgress = null
-                                }
-                            }
-                        }) { Text(if (qwenVoiceDesignReady) "VoiceDesign ready" else "Download VoiceDesign") }
                     }
                     qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text(
