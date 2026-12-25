@@ -76,6 +76,39 @@ class GeneratorLocalAnalysisPromptsTest {
         }
     }
 
+    @Test fun acceptsDialogueWhenOnlyPunctuationDiffers() {
+        val raw = validResult().put("dialogue", JSONArray().put(
+            JSONObject()
+                .put("quote", "Stop right there!")
+                .put("speaker_name", "Mira")
+                .put("matched_speaker_id", "")
+                .put("attribution_evidence", "Uncertain")
+                .put("confidence", 0.5)
+        ))
+        val result = GeneratorLocalAnalysisPrompts.parseAndValidate(
+            raw.toString(), "chapter-1", "Mira said, “Stop right there,” then left.",
+            emptySet(), chunk,
+        )
+        assertEquals(1, result.getJSONArray("dialogue").length())
+    }
+
+    @Test fun stillRejectsDialogueWithInventedWordsAfterPunctuationNormalization() {
+        val raw = validResult().put("dialogue", JSONArray().put(
+            JSONObject()
+                .put("quote", "Stop right there forever!")
+                .put("speaker_name", "Mira")
+                .put("matched_speaker_id", "")
+                .put("attribution_evidence", "Uncertain")
+                .put("confidence", 0.5)
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            GeneratorLocalAnalysisPrompts.parseAndValidate(
+                raw.toString(), "chapter-1", "Mira said, “Stop right there,” then left.",
+                emptySet(), chunk,
+            )
+        }
+    }
+
     @Test fun rejectsInventedDialogueQuotes() {
         val raw = validResult().put("dialogue", JSONArray().put(
             JSONObject()
