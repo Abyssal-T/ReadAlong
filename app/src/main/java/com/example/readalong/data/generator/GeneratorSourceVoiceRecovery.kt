@@ -18,8 +18,8 @@ data class SourceVoiceRecoveryResult(
 )
 
 /**
- * Recovers original audiobook voices without manual WAV selection. It only clones from a
- * high-confidence ASR passage whose diarization turns are overwhelmingly one speaker.
+ * Recovers exactly one narrator voice from the user's source audiobook. It chooses the
+ * dominant diarized speaker and clones only a high-confidence ASR passage dominated by them.
  */
 class GeneratorSourceVoiceRecovery(
     context: Context,
@@ -43,23 +43,34 @@ class GeneratorSourceVoiceRecovery(
         val castMembers = repository.getCastMembers(projectId)
         val narrator = castMembers.firstOrNull { it.castRole == "narrator" }
         val mappedNames = mappings.names()
-        val mappedIds = (0 until (mappedNames?.length() ?: 0)).mapNotNull { mappedNames?.optString(it) }.toSet()
-            val likelyNarrator = selectLikelyNarrator(
-                repository.getSourceSpeakerDurations(projectId), mappedIds,
+        // The audiobook's dominant source voice is the single narrator reference.
+        // Character diarization remains useful for diagnostics, but never creates character voices.
+        val likelyNarrator = selectLikelyNarrator(
+            repository.getSourceSpeakerDurations(projectId), emptySet(),
+        )
+        require(likelyNarrator != null) {
+            "Could not confidently identify one narrator voice in the source audiobook. The speaker durations are too close to distinguish a narrator."
+        }
+        val narratorMember = narrator ?: repository.ensureProvisionalCastMember(
+            projectId, "Narrator", "Single narrator voice cloned from the dominant voice in the source audiobook.",
+        )
+        if (narratorMember.castRole != "narrator") {
+            repository.updateCastIdentity(
+                narratorMember.id, narratorMember.displayName, emptyList(), narratorMember.notes,
+                narratorMember.identityLocked, "narrator",
             )
-            if (likelyNarrator != null) {
-                val narratorMember = narrator ?: repository.ensureProvisionalCastMember(
-                    projectId, "Narrator", "Automatically identified as the dominant unmatched voice in the source audiobook.",
-                )
-                if (narratorMember.castRole != "narrator") {
-                    repository.saveCastMember(narratorMember.copy(castRole = "narrator"))
-                }
-                mappings.put(likelyNarrator.speakerId, JSONObject()
-                    .put("cast_member_id", narratorMember.id)
-                    .put("matched_utterances", 0)
-                    .put("confidence", 0.80)
-                    .put("source", "dominant_unmatched_voice"))
-            }
+        }
+        // Discard per-character voice mappings: only the narrator gets a recovered voice profile.
+        val narratorMapping = JSONObject()
+            .put("cast_member_id", narratorMember.id)
+            .put("matched_utterances", 0)
+            .put("confidence", 0.95)
+            .put("source", "dominant_source_narrator")
+        val mappingNames = mappings.names()
+        if (mappingNames != null) {
+            for (mappingIndex in 0 until mappingNames.length()) mappings.remove(mappingNames.optString(mappingIndex))
+        }
+        mappings.put(likelyNarrator.speakerId, narratorMapping)
         val recoveryState = root.optJSONObject("voice_recovery") ?: JSONObject()
         val completedSpeakerIds = linkedSetOf<String>().apply {
             val values = recoveryState.optJSONArray("completed_speaker_ids")
@@ -213,12 +224,12 @@ class GeneratorSourceVoiceRecovery(
     }
 
     companion object {
-        /** Only infer narration from a clearly dominant unmatched speaker; ambiguous voices stay unassigned. */
+        /** Select one clearly dominant speaker from the source audiobook as the single narrator. */
         internal fun selectLikelyNarrator(
             durations: List<GeneratorSpeakerDurationRow>,
             mappedSpeakerIds: Set<String>,
         ): GeneratorSpeakerDurationRow? {
-            val ordered = durations.filter { it.durationMs > 0L && it.speakerId !in mappedSpeakerIds }
+            val ordered = durations.filter { it.durationMs > 0L }
                 .sortedByDescending { it.durationMs }
             val candidate = ordered.firstOrNull() ?: return null
             val total = durations.sumOf { it.durationMs.coerceAtLeast(0L) }
