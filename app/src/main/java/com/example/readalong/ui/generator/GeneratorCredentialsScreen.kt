@@ -45,7 +45,7 @@ fun GeneratorCredentialsScreen(app: ReadAlongApplication, onBack: () -> Unit) {
 
     LaunchedEffect(Unit) {
         tokenSaved = app.generatorGitHubTokenVault.read() != null
-        payloadKeySaved = app.generatorPayloadKeyVault.read() != null
+        keySaved = app.generatorPayloadKeyVault.read() != null
     }
 
     fun copySecret(label: String, value: String) {
