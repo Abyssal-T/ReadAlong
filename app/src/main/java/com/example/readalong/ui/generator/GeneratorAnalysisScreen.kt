@@ -112,7 +112,7 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             do {
                 require(chunksProcessed < 1_000) { "Chapter exceeds the supported analysis chunk count." }
                 val sourceChunk = app.generatorChapterReader.readTextChunk(
-                    project.id, chapter.id, blockOffset, charOffset, 60_000, 200,
+                    project.id, chapter.id, blockOffset, charOffset, 4_000, 200,
                 )
                 require(sourceChunk.text.isNotBlank()) { "The selected chapter has no readable text at its current checkpoint." }
                 val cursor = JSONObject()
@@ -122,13 +122,16 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     .put("next_block_offset", sourceChunk.nextBlockOffset)
                     .put("next_char_offset", sourceChunk.nextCharOffset)
                     .put("end_reached", sourceChunk.endReached)
+                val localCast = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.boundedKnownCast(cast, sourceChunk.text)
                 val raw = app.generatorLocalAnalysisEngine.generate(
                     com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
-                    com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(chapter.id, chapter.title, sourceChunk.text, cast),
-                    maxTokens = 2_000,
+                    com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(chapter.id, chapter.title, sourceChunk.text, localCast),
                 )
+                val localSpeakerIds = (0 until localCast.length()).mapNotNull { index ->
+                    localCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
+                }.toSet()
                 val parsed = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
-                    raw, chapter.id, sourceChunk.text, knownCast.map { it.id }.toSet(), cursor,
+                    raw, chapter.id, sourceChunk.text, localSpeakerIds, cursor,
                 )
                 val result = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.attachProvenance(
                     parsed, com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
