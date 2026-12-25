@@ -45,7 +45,7 @@ fun rememberAddAudiobooks(model: ImportViewModel, origin: String, onAdded: () ->
     // selecting certain roots (and displays "Can't use this folder"); a usable folder is
     // a better first screen while still letting the person navigate elsewhere.
     val initialFolder = remember {
-        android.provider.DocumentsContract.buildDocumentUri(
+        android.provider.DocumentsContract.buildTreeDocumentUri(
             "com.android.externalstorage.documents", "primary:Download"
         )
     }
