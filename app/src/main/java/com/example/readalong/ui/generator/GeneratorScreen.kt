@@ -1394,16 +1394,15 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                         }
                                                     },
                                                 )
-                                            } else {
-                                                val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
-                                                    repository = app.generatorRepository,
-                                                    chapterReader = app.generatorChapterReader,
-                                                    engine = app.generatorLocalAnalysisEngine,
-                                                    buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
-                                                    onProgress = { progress -> qwenProgress = progress },
-                                                )
-                                                analyzer.analyzeAll(project.id)
                                             }
+                                            val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
+                                                repository = app.generatorRepository,
+                                                chapterReader = app.generatorChapterReader,
+                                                engine = app.generatorLocalAnalysisEngine,
+                                                buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
+                                                onProgress = { progress -> qwenProgress = progress },
+                                            )
+                                            analyzer.analyzeAll(project.id)
                                             check(app.speechModel.available()) {
                                                 "Install the offline speech-recognition model in Settings before generating and aligning the audiobook."
                                             }
