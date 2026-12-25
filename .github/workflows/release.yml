@@ -34,7 +34,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
-        run: ./gradlew --no-configuration-cache :app:testGithubDebugUnitTest
+        run: ./gradlew --no-configuration-cache :app:testGithubDebugUnitTest :app:compileGithubDebugAndroidTestKotlin
 
       - name: Build release APK
         run: ./gradlew --no-configuration-cache :app:assembleGithubRelease
