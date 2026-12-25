@@ -29,6 +29,7 @@ import org.json.JSONObject
 private data class AnalysisProjectChapters(
     val project: com.example.readalong.data.generator.GeneratorProjectEntity,
     val chapters: List<GeneratorChapterEntity>,
+    val totalCount: Int,
 )
 
 @Composable
@@ -41,6 +42,7 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     var projectChapters by remember { mutableStateOf<List<AnalysisProjectChapters>>(emptyList()) }
     var selectedProjectId by remember { mutableStateOf<String?>(null) }
     var selectedChapterId by remember { mutableStateOf<String?>(null) }
+    var chapterPage by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var testSummary by remember { mutableStateOf<String?>(null) }
@@ -49,12 +51,24 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         projectChapters = projects.map { project ->
             val count = app.generatorRepository.getChapterCount(project.id)
             val chapters = if (count == 0) emptyList() else app.generatorRepository.getChapterPage(project.id, 0, 100)
-            AnalysisProjectChapters(project, chapters)
+            AnalysisProjectChapters(project, chapters, count)
         }
         if (selectedProjectId !in projectChapters.map { it.project.id }) {
             selectedProjectId = projectChapters.firstOrNull()?.project?.id
             selectedChapterId = null
         }
+    }
+    LaunchedEffect(selectedProjectId, chapterPage) {
+        val project = projects.firstOrNull { it.id == selectedProjectId } ?: return@LaunchedEffect
+        val count = app.generatorRepository.getChapterCount(project.id)
+        val lastPage = if (count == 0) 0 else (count - 1) / 100
+        val page = chapterPage.coerceIn(0, lastPage)
+        if (page != chapterPage) chapterPage = page
+        val pageRows = if (count == 0) emptyList() else app.generatorRepository.getChapterPage(project.id, page * 100, 100)
+        projectChapters = projectChapters.map { entry ->
+            if (entry.project.id == project.id) entry.copy(chapters = pageRows, totalCount = count) else entry
+        }
+        if (selectedChapterId !in pageRows.map { it.id }) selectedChapterId = pageRows.firstOrNull()?.id
     }
     val selectedProject = projectChapters.firstOrNull { it.project.id == selectedProjectId }
     val chapters = selectedProject?.chapters.orEmpty()
@@ -140,6 +154,7 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 projectChapters.forEach { entry ->
                     Card(Modifier.fillMaxWidth().clickable {
                         selectedProjectId = entry.project.id
+                        chapterPage = 0
                         selectedChapterId = entry.chapters.firstOrNull()?.id
                     }) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -149,7 +164,12 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         }
                     }
                 }
-                Text("Chapters · $completeCount analyzed in the loaded page", style = MaterialTheme.typography.titleMedium)
+                Text("Chapters · $completeCount analyzed on this page · ${selectedProject?.totalCount ?: 0} total", style = MaterialTheme.typography.titleMedium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(enabled = chapterPage > 0 && !busy, onClick = { chapterPage-- }) { Text("Previous 100") }
+                    Text("Page ${chapterPage + 1} / ${(((selectedProject?.totalCount ?: 0) + 99) / 100).coerceAtLeast(1)}", style = MaterialTheme.typography.bodySmall)
+                    TextButton(enabled = (chapterPage + 1) * 100 < (selectedProject?.totalCount ?: 0) && !busy, onClick = { chapterPage++ }) { Text("Next 100") }
+                }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(chapters, key = { it.id }) { chapter ->
                         val chosen = chapter.id == selectedChapterId
