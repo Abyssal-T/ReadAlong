@@ -86,10 +86,9 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         status = if (testOnly) "Testing selected chapter…" else "Analyzing selected chapter…"
         testSummary = null
         try {
-            val chunk = app.generatorChapterReader.readTextChunk(project.id, chapter.id, 0, 0, 60_000, 200)
-            require(chunk.text.isNotBlank()) { "The selected chapter has no readable text." }
+            val knownCast = app.generatorRepository.getCastMembers(project.id)
             val cast = JSONArray().apply {
-                app.generatorRepository.getCastMembers(project.id).forEach { member ->
+                knownCast.forEach { member ->
                     put(JSONObject()
                         .put("speaker_id", member.id)
                         .put("canonical_name", member.displayName)
@@ -100,35 +99,63 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                         .put("voice_profile_id", member.voiceProfileId ?: ""))
                 }
             }
-            val cursor = JSONObject()
-                .put("chunk_index", 0)
-                .put("block_offset", chunk.nextBlockOffset)
-                .put("char_offset", chunk.nextCharOffset)
-                .put("end_reached", chunk.endReached)
-            val raw = app.generatorLocalAnalysisEngine.generate(
-                com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
-                com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(chapter.id, chapter.title, chunk.text, cast),
-                maxTokens = 2_000,
-            )
-            val parsed = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
-                raw, chapter.id, chunk.text, app.generatorRepository.getCastMembers(project.id).map { it.id }.toSet(), cursor,
-            )
-            val result = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.attachProvenance(
-                parsed, com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
-            )
-            val entities = result.optJSONArray("entities")?.length() ?: 0
-            val dialogue = result.optJSONArray("dialogue")?.length() ?: 0
+            val previous = chapter.analysisJson?.let { JSONObject(it) }
+            var blockOffset = if (testOnly) 0 else previous?.optInt("next_block_offset", 0) ?: 0
+            var charOffset = if (testOnly) 0 else previous?.optInt("next_char_offset", 0) ?: 0
+            var chunkIndex = if (testOnly) 0 else (previous?.optInt("last_chunk_index", -1) ?: -1) + 1
+            var entityCount = 0
+            var dialogueCount = 0
+            var checkedCharacters = 0
+            var chunksProcessed = 0
+            var reachedEnd = false
+            do {
+                require(chunksProcessed < 1_000) { "Chapter exceeds the supported analysis chunk count." }
+                val sourceChunk = app.generatorChapterReader.readTextChunk(
+                    project.id, chapter.id, blockOffset, charOffset, 60_000, 200,
+                )
+                require(sourceChunk.text.isNotBlank()) { "The selected chapter has no readable text at its current checkpoint." }
+                val cursor = JSONObject()
+                    .put("chunk_index", chunkIndex)
+                    .put("block_offset", blockOffset)
+                    .put("char_offset", charOffset)
+                    .put("next_block_offset", sourceChunk.nextBlockOffset)
+                    .put("next_char_offset", sourceChunk.nextCharOffset)
+                    .put("end_reached", sourceChunk.endReached)
+                val raw = app.generatorLocalAnalysisEngine.generate(
+                    com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
+                    com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(chapter.id, chapter.title, sourceChunk.text, cast),
+                    maxTokens = 2_000,
+                )
+                val parsed = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
+                    raw, chapter.id, sourceChunk.text, knownCast.map { it.id }.toSet(), cursor,
+                )
+                val result = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.attachProvenance(
+                    parsed, com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
+                )
+                entityCount += result.optJSONArray("entities")?.length() ?: 0
+                dialogueCount += result.optJSONArray("dialogue")?.length() ?: 0
+                checkedCharacters += sourceChunk.text.length
+                if (!testOnly) app.generatorRepository.saveChapterAnalysis(project.id, chapter.id, result.toString())
+                blockOffset = sourceChunk.nextBlockOffset
+                charOffset = sourceChunk.nextCharOffset
+                reachedEnd = sourceChunk.endReached
+                chunkIndex++
+                chunksProcessed++
+                if (testOnly) break
+                status = "Analyzed chunk $chunksProcessed of ${chapter.title}…"
+            } while (!reachedEnd)
             if (testOnly) {
-                testSummary = "Test passed · $entities character mentions · $dialogue dialogue lines · ${chunk.text.length} source characters checked. Nothing was saved."
+                testSummary = "Test passed · $entityCount character mentions · $dialogueCount dialogue lines · $checkedCharacters source characters checked. Nothing was saved."
                 status = "Selected-chapter test completed."
             } else {
-                app.generatorRepository.saveChapterAnalysis(project.id, chapter.id, result.toString())
+                val refreshed = app.generatorRepository.getChapterPage(project.id, chapter.ordinal, 1).firstOrNull()
                 projectChapters = projectChapters.map { entry ->
                     if (entry.project.id == project.id) entry.copy(chapters = entry.chapters.map {
-                        if (it.id == chapter.id) it.copy(analysisJson = result.toString(), status = "analyzed") else it
+                        if (it.id == chapter.id) refreshed ?: it else it
                     }) else entry
                 }
-                status = "Saved analysis for ${chapter.title}: $entities character mentions and $dialogue dialogue lines."
+                status = if (reachedEnd) "Finished analyzing ${chapter.title}: $entityCount character mentions and $dialogueCount dialogue lines across $chunksProcessed chunk(s)."
+                    else "Saved a resumable analysis checkpoint for ${chapter.title}."
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
