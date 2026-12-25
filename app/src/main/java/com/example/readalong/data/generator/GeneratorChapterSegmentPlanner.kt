@@ -11,10 +11,9 @@ data class GeneratorChapterPlanResult(
 )
 
 /**
- * Converts a bounded imported-EPUB page at a time into durable speech segments. Dialogue is
- * assigned only when Gemini's saved speaker attribution is confident or manually reviewed and
- * the quote is found in the original block. Unresolved dialogue blocks planning; it is never
- * silently folded into narrator narration.
+ * Converts a bounded imported-EPUB page at a time into durable speech segments. This app uses
+ * one narrator cloned from the source audiobook, so all prose and dialogue intentionally share
+ * that narrator voice. Dialogue quote matching still preserves text boundaries and source order.
  */
 class GeneratorChapterSegmentPlanner(
     private val repository: GeneratorRepository,
@@ -79,26 +78,11 @@ class GeneratorChapterSegmentPlanner(
                     .ifBlank { item.optString("matched_speaker_id") }
                 val quote = item.optString("quote").trim()
                 if (quote.isBlank()) null else {
-                    val confidence = item.optDouble("confidence", 0.0)
-                    val manuallyReviewed = item.optBoolean("manual_reviewed")
-                    val narratorFallback = item.optString("speaker_resolution") == "narrator_fallback" &&
-                        castById[speakerId]?.castRole == "narrator"
-                    val acceptedSpeakerId = speakerId.takeIf {
-                        it in castById && (
-                            (castById[it]?.castRole != "narrator" && (confidence >= 0.75 || manuallyReviewed)) ||
-                                narratorFallback
-                            )
-                    }
-                    // A missing or weak attribution is rejected by the guard below, never narrated.
-                    DialogueQuote(quote, acceptedSpeakerId)
+                    // Speaker identity is intentionally ignored: the single narrator reads all text.
+                    DialogueQuote(quote, "narrator")
                 }
             }
         }
-        val unresolvedCount = dialogueEntries.count { it.speakerId == null }
-        require(unresolvedCount == 0) {
-            "$unresolvedCount dialogue passages need a reviewed character assignment before speech planning."
-        }
-
         // Verify every analyzed quote against the original EPUB before writing any segments.
         // This prevents a stale/mismatched transcript from silently being folded into narration.
         val requiredQuoteCounts = dialogueEntries.groupingBy { normalizeQuote(it.text) }.eachCount()
@@ -149,7 +133,8 @@ class GeneratorChapterSegmentPlanner(
                 val spans = locateDialogue(block.text, dialogueEntries)
                 val planned = buildSpans(block.text, spans, narrator.id)
                 for (span in planned) {
-                    val castMember = span.speakerId?.let { castByIdWithNarrator[it] }
+                    // Every segment, including quoted dialogue, uses the same recovered narrator profile.
+                    val castMember = narrator
                     val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
                     for (piece in pieces) {
                         if (piece.text.isBlank()) continue
@@ -175,7 +160,7 @@ class GeneratorChapterSegmentPlanner(
             createdOrReusedSegments = ordinal,
             narratorSegments = narratorCount,
             dialogueSegments = dialogueCount,
-            unresolvedDialogueQuotes = dialogueEntries.count { it.speakerId == null },
+            unresolvedDialogueQuotes = 0,
         )
     }
 
