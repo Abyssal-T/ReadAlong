@@ -347,6 +347,69 @@ class FullBackupRestoreManagerTest {
     }
 
     @Test
+    fun backupEmbedsExternalAudiobookAndRewritesItsRestoredUri() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
+        val token = UUID.randomUUID().toString()
+        val bookId = "backup-audio-$token"
+        val fileId = "backup-audio-file-$token"
+        val source = File(File(app.cacheDir, "exports").apply { mkdirs() }, "$token.m4b")
+        source.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6))
+        val sourceUri = androidx.core.content.FileProvider.getUriForFile(
+            app, "${app.packageName}.files", source,
+        )
+        try {
+            app.database.bookDao().upsertBooks(listOf(
+                com.example.readalong.data.local.BookEntity(
+                    bookId, "Backup audio test", null, null, null, 1_000L,
+                    System.currentTimeMillis(), false, 0, "AVAILABLE",
+                ),
+            ))
+            app.database.mediaDao().putAudio(listOf(
+                com.example.readalong.data.local.AudioFileEntity(
+                    fileId, bookId, sourceUri.toString(), source.name, 0, 1_000L, null,
+                ),
+            ))
+
+            val output = ByteArrayOutputStream()
+            FullBackupRestoreManager.export(app, output)
+            val prepared = FullBackupRestoreManager.prepareRestore(
+                app, ByteArrayInputStream(output.toByteArray()),
+            )
+            try {
+                val staged = File(app.noBackupFilesDir, "full-restore-staged")
+                val mediaFile = File(staged, "files/backup-media/$fileId.m4b")
+                assertTrue("External audio must be present in the backup", mediaFile.isFile)
+                assertEquals(source.length(), mediaFile.length())
+                val restoredDatabase = SQLiteDatabase.openDatabase(
+                    File(staged, "databases/readalong.db").absolutePath,
+                    null,
+                    SQLiteDatabase.OPEN_READONLY,
+                )
+                try {
+                    restoredDatabase.rawQuery(
+                        "SELECT uri FROM audio_files WHERE id=?",
+                        arrayOf(fileId),
+                    ).use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                        assertTrue(
+                            "Restored audio must point into the app-owned FileProvider storage",
+                            cursor.getString(0).contains("/backup_media/"),
+                        )
+                    }
+                } finally {
+                    restoredDatabase.close()
+                }
+            } finally {
+                FullBackupRestoreManager.cancelPreparedRestore(app)
+            }
+        } finally {
+            app.database.mediaDao().deleteAudio(listOf(fileId))
+            app.database.bookDao().removeBook(bookId)
+            source.delete()
+        }
+    }
+
+    @Test
     fun exportedBackupCanBeFullyValidatedAndStaged() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<ReadAlongApplication>()
         val output = ByteArrayOutputStream()
