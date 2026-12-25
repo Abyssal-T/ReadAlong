@@ -73,6 +73,10 @@ object FullBackupRestoreManager {
                 files += "databases/$READALONG_DB" to readalongSnapshot
                 files += "databases/$GENERATOR_DB" to generatorSnapshot
                 collectFiles(app.filesDir, app.filesDir, files)
+                // External document-provider grants are not restored by Android. Snapshot every
+                // referenced audiobook into app-owned backup media and rewrite only the backup DB
+                // to point at the restored FileProvider URI.
+                files += snapshotExternalAudio(app, readalongSnapshot, snapshotRoot)
                 require(files.size <= MAX_FILES) { "The backup contains too many files." }
 
                 var totalBytes = 0L
@@ -127,7 +131,7 @@ object FullBackupRestoreManager {
                         .put("app_version", versionName)
                         .put("readalong_db_version", dbVersion(readalongSnapshot))
                         .put("generator_db_version", dbVersion(generatorSnapshot))
-                        .put("external_media_note", "Audio and documents stored outside ReadAlong's private app storage are references only and may need to be selected again after restore.")
+                        .put("external_media_note", "Referenced audiobook audio is included in the backup and restored into ReadAlong storage. Other external documents may need to be selected again.")
                         .put("credentials_note", "Encrypted cloud credentials and Android Keystore keys are not exported. Re-enter provider credentials after restoring on another device.")
                         .put("files", manifestFiles)
                     zip.putNextEntry(ZipEntry(MANIFEST))
@@ -247,6 +251,69 @@ object FullBackupRestoreManager {
             }
         }
 
+
+    /**
+     * Copies external audio referenced by the database into the backup and rewrites only the
+     * database snapshot. Android does not restore SAF URI grants, so keeping the original URI
+     * would restore a book row that cannot open its audio on the receiving installation.
+     */
+    private fun snapshotExternalAudio(
+        app: ReadAlongApplication,
+        databaseSnapshot: File,
+        snapshotRoot: File,
+    ): List<Pair<String, File>> {
+        val database = SQLiteDatabase.openDatabase(databaseSnapshot.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            val rows = mutableListOf<Triple<String, String, String>>()
+            database.rawQuery("SELECT id, uri, name FROM audio_files ORDER BY id", null).use { cursor ->
+                while (cursor.moveToNext()) rows += Triple(cursor.getString(0), cursor.getString(1), cursor.getString(2))
+            }
+            val copied = mutableListOf<Pair<String, File>>()
+            rows.forEach { (id, rawUri, name) ->
+                val uri = android.net.Uri.parse(rawUri)
+                // Files already in our private FileProvider roots are collected with filesDir.
+                if (uri.authority == "${app.packageName}.files") return@forEach
+                val safeId = id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+                require(safeId.isNotBlank()) { "An audiobook has an invalid internal file ID." }
+                val extension = name.substringAfterLast('.', "").lowercase()
+                    .filter { it.isLetterOrDigit() }.take(8).ifBlank { "audio" }
+                val relativePath = "backup-media/$safeId.$extension"
+                val destination = File(snapshotRoot, "files/$relativePath")
+                check(destination.parentFile?.mkdirs() == true || destination.parentFile?.isDirectory == true) {
+                    "Could not prepare audiobook backup storage."
+                }
+                val source = app.contentResolver.openInputStream(uri)
+                    ?: error("Cannot read audiobook audio for backup: $name. Re-add the audiobook from device storage, then create a new backup.")
+                var copiedBytes = 0L
+                source.buffered().use { input ->
+                    FileOutputStream(destination).buffered().use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            copiedBytes = Math.addExact(copiedBytes, count.toLong())
+                            require(copiedBytes <= MAX_FILE_BYTES) { "Audiobook audio exceeds the 8 GB per-file backup limit: $name" }
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                require(copiedBytes > 0L) { "Audiobook audio is empty and cannot be backed up: $name" }
+                FileOutputStream(destination, true).use { it.fd.sync() }
+                val restoredFile = File(app.filesDir, relativePath)
+                val restoredUri = androidx.core.content.FileProvider.getUriForFile(
+                    app, "${app.packageName}.files", restoredFile,
+                ).toString()
+                val values = ContentValues().apply { put("uri", restoredUri) }
+                check(database.update("audio_files", values, "id=?", arrayOf(id)) == 1) {
+                    "Could not update the audiobook reference in the backup snapshot: $name"
+                }
+                copied += "files/$relativePath" to destination
+            }
+            return copied
+        } finally {
+            database.close()
+        }
+    }
 
     private fun isGzip(file: File): Boolean = FileInputStream(file).use { input ->
         input.read() == 0x1f && input.read() == 0x8b
