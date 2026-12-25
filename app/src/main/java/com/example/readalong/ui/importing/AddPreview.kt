@@ -41,11 +41,11 @@ fun rememberAddAudiobooks(model: ImportViewModel, origin: String, onAdded: () ->
         uri?.let { model.previewFolder(it, origin) }
     }
     AddPreviewDialog(model, origin, onAdded)
-    // Start in Downloads instead of the storage root. Android 11+ deliberately blocks
-    // selecting certain roots (and displays "Can't use this folder"); a usable folder is
-    // a better first screen while still letting the person navigate elsewhere.
+    // Open at Downloads for convenience. Android deliberately prevents granting a tree
+    // permission to the Downloads directory itself; users can select a child folder,
+    // or use the multi-file picker to add audio files stored directly in Downloads.
     val initialFolder = remember {
-        android.provider.DocumentsContract.buildTreeDocumentUri(
+        android.provider.DocumentsContract.buildDocumentUri(
             "com.android.externalstorage.documents", "primary:Download"
         )
     }
