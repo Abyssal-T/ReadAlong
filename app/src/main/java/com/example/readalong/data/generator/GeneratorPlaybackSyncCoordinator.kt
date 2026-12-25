@@ -65,6 +65,14 @@ class GeneratorPlaybackSyncCoordinator(
             }
         }
         val count = importedEpub.applyGeneratedWordTimingsFromFile(bookId, edition.editionId, timingFile)
+        project.sourceBookId?.takeIf { it.isNotBlank() && it != bookId }?.let { originalBookId ->
+            database.bookDao().putMetadata(
+                com.example.readalong.data.local.LibraryMetadataEntity("generated_book_for:$originalBookId", bookId),
+            )
+            database.bookDao().putMetadata(
+                com.example.readalong.data.local.LibraryMetadataEntity("original_book_for:$bookId", originalBookId),
+            )
+        }
         return GeneratorPlayableBookResult(bookId, count, existingEdition != null)
     }
 }
