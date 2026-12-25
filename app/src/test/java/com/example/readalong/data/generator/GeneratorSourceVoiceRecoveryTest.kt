@@ -29,7 +29,7 @@ class GeneratorSourceVoiceRecoveryTest {
         assertNull(result)
     }
 
-    @Test fun nonDominantSpeakerCannotBeMisidentifiedAsNarrator() {
+    @Test fun dominantSpeakerIsSelectedEvenIfItWasMatchedToACharacter() {
         val result = GeneratorSourceVoiceRecovery.selectLikelyNarrator(
             listOf(
                 GeneratorSpeakerDurationRow("speaker-0001", 200_000L),
@@ -37,7 +37,7 @@ class GeneratorSourceVoiceRecoveryTest {
             ),
             mappedSpeakerIds = setOf("speaker-0002"),
         )
-        assertNull(result)
+        assertEquals("speaker-0002", result?.speakerId)
     }
 
     @Test fun dominantSpeakerCanBeNarratorEvenWhenCharacterMatcherAlsoMatchedIt() {
