@@ -258,6 +258,16 @@ interface GeneratorDao {
     suspend fun pendingSegmentCount(projectId: String): Int
     @Query("SELECT COUNT(*) FROM generator_chapters WHERE projectId = :projectId AND status = 'analyzed'")
     suspend fun analyzedChapterCount(projectId: String): Int
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId AND status = 'generating'")
+    fun observeGeneratingSegmentCount(projectId: String): Flow<Int>
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId AND status = 'failed'")
+    fun observeFailedSegmentCount(projectId: String): Flow<Int>
+    @Query("SELECT COUNT(*) FROM generator_segments WHERE projectId = :projectId AND status IN ('planned', 'pending')")
+    fun observePendingSegmentCount(projectId: String): Flow<Int>
+    @Query("SELECT COUNT(*) FROM generator_chapters WHERE projectId = :projectId AND status = 'analyzed'")
+    fun observeAnalyzedChapterCount(projectId: String): Flow<Int>
+    @Query("SELECT COUNT(*) FROM generator_chapters WHERE projectId = :projectId")
+    fun observeChapterCount(projectId: String): Flow<Int>
 
     @Query("UPDATE generator_segments SET audioPath = :path, audioSha256 = :sha256, alignmentJson = NULL, status = 'audio_ready', updatedAt = :updatedAt WHERE id = :segmentId")
     suspend fun markSegmentAudioReady(segmentId: String, path: String, sha256: String, updatedAt: Long): Int
