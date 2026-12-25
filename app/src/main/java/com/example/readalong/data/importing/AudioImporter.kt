@@ -101,13 +101,12 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
         debug("audio-import-start", "Selected audio import; uriCount=${uris.size}")
         try {
             require(uris.isNotEmpty()) { "No audio files selected." }
-            if (persistAccess) uris.forEach(::persist)
             val selected = uris.distinct().map { Source(it, displayName(it)) }.filter { supported(it.name) }
             require(selected.isNotEmpty()) { "Choose MP3, M4A, M4B, AAC, OGG, FLAC or WAV audio files." }
             // AudioFileEntity stores the selected document URI, so its read grant must
             // survive activity/process recreation. OpenDocument grants are persistable.
             val key = selected.map { it.uri.toString() }.sorted().joinToString("\n")
-            if (persistAccess) selected.filterNot { it.uri.authority == "${context.packageName}.files" }.forEach(::persist)
+            if (persistAccess) selected.filterNot { it.uri.authority == "${context.packageName}.files" }.forEach { persist(it.uri) }
             val (id, added) = requireNotNull(importGroup(selected, "files:$key", null, null, explicit = true, prepareReading = prepareReading))
             debug("audio-import-complete", "Audio import finished; selectedFiles=${selected.size}; newBook=${added}")
             ImportResult(listOf(id), "Audiobook added. Open it to listen.", if (added) listOf(id) else emptyList())
