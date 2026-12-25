@@ -1,19 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Keep user data portable while excluding large, re-downloadable model weights and credentials. -->
+<!-- Keep user data portable while excluding large, re-downloadable model weights.
+     SharedPreferences are not included, so keystore-bound credentials remain device-local. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="database" path="." />
         <include domain="file" path="." />
-            <exclude domain="file" path="qwen3-tts-models/" />
-    <exclude domain="file" path="generator-analysis-models/" />
+        <exclude domain="file" path="qwen3-tts-models/" />
         <exclude domain="file" path="generator-analysis-models/" />
-        <exclude domain="sharedpref" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="." />
         <include domain="file" path="." />
         <exclude domain="file" path="qwen3-tts-models/" />
         <exclude domain="file" path="generator-analysis-models/" />
-        <exclude domain="sharedpref" path="." />
     </device-transfer>
 </data-extraction-rules>
