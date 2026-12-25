@@ -18,7 +18,7 @@ data class GeneratorSourceAudioPipelineResult(
     val failures: List<String>,
 )
 
-/** One resumable, local-only operation for diarization → ASR → EPUB matching → voice cloning. */
+/** One resumable, local-only operation for diarization → ASR → single narrator voice cloning. */
 class GeneratorSourceAudioPipeline(
     context: Context,
     private val repository: GeneratorRepository,
@@ -45,33 +45,6 @@ class GeneratorSourceAudioPipeline(
         }
         check(speechModel.available()) {
             "Install the offline speech-recognition model in Settings before preparing source voices."
-        }
-        var hasIncompleteChapters = false
-        var chapterOffset = 0
-        val chapterCount = repository.getChapterCount(projectId)
-        while (chapterOffset < chapterCount) {
-            val page = repository.getChapterPage(projectId, chapterOffset, 10)
-            require(page.isNotEmpty()) { "Indexed chapter list ended unexpectedly." }
-            if (page.any { chapter ->
-                val analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-                val complete = analysis?.optBoolean("complete") == true
-                val dialogue = analysis?.optJSONArray("dialogue")
-                val unresolved = dialogue != null && (0 until dialogue.length()).any { index ->
-                    dialogue.optJSONObject(index)?.optString("resolved_speaker_id").isNullOrBlank()
-                }
-                !complete || unresolved
-            }) hasIncompleteChapters = true
-            chapterOffset += page.size
-        }
-        if (hasIncompleteChapters) {
-            onProgress("Analyzing the complete EPUB locally before matching its original cast…")
-            GeneratorLocalProjectAnalyzer(
-                repository = repository,
-                chapterReader = chapterReader,
-                engine = localAnalysisEngine,
-                buildFingerprint = buildFingerprint,
-                onProgress = onProgress,
-            ).analyzeAll(projectId)
         }
         if (repository.getCastMembers(projectId).none { it.castRole == "narrator" }) {
             val narrator = repository.ensureProvisionalCastMember(
@@ -136,16 +109,15 @@ class GeneratorSourceAudioPipeline(
         checkpoint = state.checkpointJson
         val transcriptCount = repository.getSourceTranscriptCount(projectId)
 
-        onProgress("Matching source voices to validated EPUB dialogue…")
-        val matcher = GeneratorSourceCharacterMatcher(repository) { progress -> onProgress(progress) }
-        val matches = matcher.match(projectId)
-        val updatedCheckpoint = JSONObject(checkpoint ?: "{}")
+        // Voice identity is independent of character analysis: the dominant source voice
+        // becomes the one narrator profile, and every generated passage will use it.
+        checkpoint = JSONObject(checkpoint ?: "{}")
             .put("schema_version", 1)
-            .put("speaker_cast_map", matcher.checkpointMap(matches))
-        checkpoint = updatedCheckpoint.toString()
+            .put("speaker_cast_map", JSONObject())
+            .toString()
         repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "completed")
 
-        onProgress("Cloning matched character and narration voices locally…")
+        onProgress("Cloning the single narrator voice from the source audiobook locally…")
         val recovery = GeneratorSourceVoiceRecovery(app, repository, speechGenerator)
         val recovered = recovery.recover(
             projectId = projectId,
@@ -164,9 +136,9 @@ class GeneratorSourceAudioPipeline(
             detectedSpeakers = detectedSpeakers,
             diarizedTurns = diarizedTurnCount,
             transcriptPassages = transcriptCount,
-            matchedCharacters = matches.matches.size,
+            matchedCharacters = 0,
             recoveredVoices = recovered.cloned,
-            unresolvedSpeakers = (matches.unresolvedSpeakerIds.toSet() - recovered.recoveredSpeakerIds.toSet() + recovered.skipped.toSet()).size,
+            unresolvedSpeakers = recovered.skipped.size,
             failures = recovered.failures,
         )
         } catch (cancelled: CancellationException) {
