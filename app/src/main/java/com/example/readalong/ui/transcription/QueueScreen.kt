@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.*
 internal data class QueueBook(val item: PreparationQueueItem, val book: Book?, val job: ProcessingJobEntity?, val chapter: String)
 internal data class GeneratorQueueEntry(val projectTitle: String, val job: com.example.readalong.data.generator.GeneratorJobEntity)
 internal data class GeneratorProjectQueueProgress(
+    val projectId: String,
     val projectTitle: String,
     val analyzedChapters: Int,
     val totalChapters: Int,
@@ -59,6 +60,7 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
     internal val generatorProgress = app.generatorRepository.observeProjects().mapLatest { projects ->
         projects.map { project ->
             GeneratorProjectQueueProgress(
+                projectId = project.id,
                 projectTitle = project.title,
                 analyzedChapters = app.generatorRepository.getAnalyzedChapterCount(project.id),
                 totalChapters = app.generatorRepository.getChapterCount(project.id),
@@ -181,7 +183,7 @@ fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> U
                 item(key = "generator-queue-heading") {
                     QueueHeading("Audiobook generation", Modifier.padding(top = 8.dp, bottom = 8.dp))
                 }
-                items(generatorProgress, key = { "generator-progress:${it.projectTitle}" }) { progress ->
+                items(generatorProgress, key = { "generator-progress:${it.projectId}" }) { progress ->
                     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(progress.projectTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
