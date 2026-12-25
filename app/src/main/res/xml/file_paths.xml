@@ -7,4 +7,5 @@
     <cache-path name="exports" path="exports/" />
     <cache-path name="downloads" path="downloads/" />
     <files-path name="audible" path="audible/books/" />
+    <files-path name="backup_media" path="backup-media/" />
 </paths>
