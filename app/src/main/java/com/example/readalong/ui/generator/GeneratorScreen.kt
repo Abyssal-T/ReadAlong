@@ -729,7 +729,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     }
                     qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text(
-                        "Model files stay in private phone storage. The first download is large; interrupted downloads resume and each file is checksum-verified. VoiceDesign needs roughly 4.5 GB of free RAM while loading; close background apps if it reports low memory.",
+                        "Model files stay in private phone storage. The first download is large; interrupted downloads resume and each file is checksum-verified.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1204,67 +1204,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             }
                                         }
                                     }
-                                    val defaultVoicePrompt = when (castMember.genderPresentation) {
-                                        "feminine" -> "A natural adult feminine voice, expressive but restrained, clear diction, warm mid-range tone."
-                                        "masculine" -> "A natural adult masculine voice, expressive but restrained, clear diction, warm mid-range tone."
-                                        "androgynous" -> "A natural androgynous adult voice, expressive but restrained, clear diction, balanced mid-range tone."
-                                        else -> "A natural adult neutral voice, expressive but restrained, clear diction, warm balanced tone."
-                                    }
-                                    OutlinedTextField(
-                                        value = voicePromptByCast[castMember.id] ?: defaultVoicePrompt,
-                                        onValueChange = { value -> voicePromptByCast = voicePromptByCast + (castMember.id to value) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        label = { Text("Voice profile · ${castMember.displayName}") },
-                                    )
-                                    OutlinedButton(
-                                        enabled = qwenVoiceDesignReady && !loading,
-                                        onClick = {
-                                            loading = true
-                                            qwenProgress = "Designing voice for ${castMember.displayName}…"
-                                            scope.launch {
-                                                try {
-                                                    val prompt = voicePromptByCast[castMember.id] ?: defaultVoicePrompt
-                                                    app.generatorQwenSpeechGenerator.createDesignedVoice(
-                                                        projectId = project.id,
-                                                        castMemberId = castMember.id,
-                                                        designPrompt = prompt,
-                                                        onProgress = { progress ->
-                                                            scope.launch { qwenProgress = "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB" }
-                                                        },
-                                                    )
-                                                    castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
-                                                    qwenSpeechReady = app.generatorQwenSpeechGenerator.isSpeechModelReady()
-                                                    message = "Created a reusable Qwen voice prompt for ${castMember.displayName}."
-                                                } catch (failure: Exception) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                                    message = failure.message ?: "Could not create the voice profile."
-                                                } finally {
-                                                    loading = false
-                                                    qwenProgress = null
-                                                }
-                                            }
-                                        },
-                                    ) { Text(if (castMember.voiceProfileId == null) "Create narrator voice" else "Regenerate narrator voice") }
-                                    OutlinedTextField(
-                                        value = cloneTranscriptByCast[castMember.id] ?: "",
-                                        onValueChange = { value ->
-                                            cloneTranscriptByCast = cloneTranscriptByCast + (castMember.id to value.take(500))
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        label = { Text("Reference clip transcript · exact words spoken") },
-                                        supportingText = { Text("For original-audiobook voice recovery: use a clean WAV clip with one speaker and enter its verbatim transcript (max 500 characters).") },
-                                        minLines = 2,
-                                    )
-                                    OutlinedButton(
-                                        enabled = qwenSpeechReady && !loading &&
-                                            !cloneTranscriptByCast[castMember.id].isNullOrBlank() &&
-                                            cloneTranscriptByCast[castMember.id].orEmpty().length <= 500,
-                                        onClick = {
-                                            pendingCloneCastMemberId = castMember.id
-                                            pendingCloneProjectId = project.id
-                                            cloneReferenceLauncher.launch(arrayOf("audio/wav", "audio/x-wav", "audio/wave", "application/octet-stream"))
-                                        },
-                                    ) { Text("Clone voice from reference WAV") }
+
                                 }
                             }
                             if (castByProject[project.id].orEmpty().none { it.castRole == "narrator" }) {
