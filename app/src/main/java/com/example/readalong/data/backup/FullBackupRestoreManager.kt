@@ -272,7 +272,7 @@ object FullBackupRestoreManager {
             rows.forEach { (id, rawUri, name) ->
                 val uri = android.net.Uri.parse(rawUri)
                 // Files already in our private FileProvider roots are collected with filesDir.
-                if (uri.authority == "${app.packageName}.files") return@forEach
+                if (uri.authority == "${app.packageName}.files" && uri.pathSegments.firstOrNull() !in setOf("exports", "downloads")) return@forEach
                 val safeId = id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
                 require(safeId.isNotBlank()) { "An audiobook has an invalid internal file ID." }
                 val extension = name.substringAfterLast('.', "").lowercase()
