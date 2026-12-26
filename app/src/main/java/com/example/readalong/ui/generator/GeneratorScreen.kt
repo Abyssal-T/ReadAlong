@@ -568,10 +568,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                             "ReadAlong uses your original audiobook as the voice reference, then creates the new narration on this phone. It keeps one consistent narrator and adds natural changes in delivery as the story changes.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            androidx.compose.material3.AssistChip(onClick = {}, label = { Text("One narrator") })
-                            androidx.compose.material3.AssistChip(onClick = {}, label = { Text("Runs on your phone") })
-                        }
+                        Text(
+                            "ONE NARRATOR  ·  ON-DEVICE",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
                 Text("Your audiobook projects", style = MaterialTheme.typography.titleLarge)
@@ -659,10 +660,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onBack) { Text("Back") }
-                    Text("Audiobook workspace", style = MaterialTheme.typography.headlineSmall)
-                    TextButton(onClick = onCredentials) { Text("Settings") }
+                    Text("Audiobook workspace", style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { showStudioTools = false }) { Text("Simple view") }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onAnalysis) { Text("Story setup") }
-                TextButton(onClick = { showStudioTools = false }) { Text("Simple view") }
+                    TextButton(onClick = onCredentials) { Text("Settings") }
                 }
     
                 Text(
