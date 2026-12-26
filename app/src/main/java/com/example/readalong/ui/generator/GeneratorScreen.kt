@@ -1382,7 +1382,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 },
                             ) { Text("Analyze entire book locally") }
                             Button(
-                                enabled = localAnalysisEngineReady && localAnalysisSelfTestPassed &&
+                                enabled = localAnalysisEngineReady &&
                                     !loading && (chapterCountByProject[project.id] ?: 0) > 0,
                                 onClick = {
                                     loading = true
@@ -2037,7 +2037,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             val providerPlan = com.example.readalong.data.generator.GeneratorAnalysisProviderPolicy.plan(
                                                 analysisMode,
                                                 com.example.readalong.data.generator.GeneratorAnalysisAvailability(
-                                                    localReady = localAnalysisEngineReady && localAnalysisSelfTestPassed,
+                                                    localReady = localAnalysisEngineReady,
                                                     cloudReady = tokenSaved && payloadKeySaved,
                                                     cloudPermitted = generatorPreferences.generatorCloudAllowed,
                                                 ),
