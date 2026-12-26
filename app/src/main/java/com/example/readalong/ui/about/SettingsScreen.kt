@@ -202,13 +202,13 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                 PreferenceSwitch("Only while charging", preferences.chargingOnly, summary = "Pauses when you unplug and picks up again when you charge") { value -> scope.launch { app.appPreferences.update { it.copy(chargingOnly = value) }; app.processing.chargingPreferenceChanged() } }
                 PreferenceSwitch("Fast transcription", preferences.aggressiveTranscription, summary = "Keeps going when the phone is warm or on battery saver. Uses more battery, and still pauses if the phone gets hot") { value -> save { it.copy(aggressiveTranscription = value) } }
                 SettingsRow("Offline speech models", onClick = onModel)
+                SettingsRow("Full-cast audiobook generator", summary = "Continue a matched audiobook in the background", onClick = onGenerator)
                 SettingsRow("Background work and battery", onClick = { battery = true })
             }
         }
         SettingsSection("Devices") {
             SettingsGroup {
                 SettingsRow("Link a computer", onClick = onLink)
-                SettingsRow("Full-cast audiobook generator", summary = "Create a narrated audiobook from an EPUB", onClick = onGenerator)
             }
         }
         SettingsSection("About") {
