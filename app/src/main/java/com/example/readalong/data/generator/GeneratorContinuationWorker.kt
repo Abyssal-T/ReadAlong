@@ -39,7 +39,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 app.generatorAnalysisModelStore.download { progress ->
                     val total = progress.totalBytes?.takeIf { it > 0L }
                     val pct = total?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    runBlocking { report("Downloading story model · ${progress.downloadedBytes / (1024 * 1024)} MB", pct, null, startedAt) }
+                    runBlocking { report("Downloading story model · ${progress.downloadedBytes / (1024 * 1024)} MB", 1 + pct * 3 / 100, null, startedAt) }
                 }
             }
             val memory = app.generatorAnalysisModelStore.memoryStatus()
@@ -67,11 +67,11 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 onProgress = { value -> runBlocking { report(value, 2, null, startedAt) } },
                 onDiarizationDownload = { progress ->
                     val pct = progress.total?.takeIf { it > 0L }?.let { (progress.downloaded * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    runBlocking { report("Preparing original audiobook · ${progress.model}", pct, null, startedAt) }
+                    runBlocking { report("Preparing original audiobook · ${progress.model}", 4 + pct * 3 / 100, null, startedAt) }
                 },
                 onQwenDownload = { progress ->
                     val pct = progress.totalBytes?.takeIf { it > 0L }?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    runBlocking { report("Preparing local voice model · ${progress.fileName}", pct, null, startedAt) }
+                    runBlocking { report("Preparing local voice model · ${progress.fileName}", 7 + pct / 50, null, startedAt) }
                 },
             )
             val narrator = app.generatorRepository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }

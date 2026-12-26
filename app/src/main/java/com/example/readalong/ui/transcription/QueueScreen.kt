@@ -209,15 +209,14 @@ fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> U
                 items(continuationWork, key = { "continuation-work:${it.second.id}" }) { (title, info) ->
                     val progress = info.progress
                     val percent = progress.getInt(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_PERCENT, 0)
-                    val stage = progress.getString(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_STAGE)
-                        ?: when (info.state) {
-                            WorkInfo.State.ENQUEUED -> "Waiting to start"
-                            WorkInfo.State.RUNNING -> "Starting"
-                            WorkInfo.State.SUCCEEDED -> "Finished"
-                            WorkInfo.State.FAILED -> info.outputData.getString("error") ?: "Needs attention"
-                            WorkInfo.State.BLOCKED -> "Waiting"
-                            WorkInfo.State.CANCELLED -> "Cancelled"
-                        }
+                    val stage = when (info.state) {
+                        WorkInfo.State.ENQUEUED -> "Waiting to start"
+                        WorkInfo.State.RUNNING -> progress.getString(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_STAGE) ?: "Starting"
+                        WorkInfo.State.SUCCEEDED -> "Finished"
+                        WorkInfo.State.FAILED -> info.outputData.getString("error") ?: "Needs attention"
+                        WorkInfo.State.BLOCKED -> "Waiting"
+                        WorkInfo.State.CANCELLED -> "Cancelled"
+                    }
                     val etaMs = progress.getLong(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_ETA_MS, -1L)
                     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
