@@ -37,9 +37,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Observer
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.getWorkInfosForUniqueWorkFlow
 import java.util.concurrent.TimeUnit
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.R
@@ -47,6 +47,7 @@ import com.example.readalong.data.local.*
 import com.example.readalong.data.processing.*
 import com.example.readalong.domain.model.Book
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
 
 internal data class QueueBook(val item: PreparationQueueItem, val book: Book?, val job: ProcessingJobEntity?, val chapter: String)
@@ -89,9 +90,16 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     internal val continuationWork = app.generatorRepository.observeProjects().flatMapLatest { projects ->
         val flows = projects.map { project ->
-            WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(
-                com.example.readalong.data.generator.GeneratorContinuationWork.uniqueName(project.id)
-            ).map { infos -> infos.map { info -> project.title to info } }
+            callbackFlow {
+                val liveData = WorkManager.getInstance(app).getWorkInfosForUniqueWorkLiveData(
+                    com.example.readalong.data.generator.GeneratorContinuationWork.uniqueName(project.id)
+                )
+                val observer = Observer<List<WorkInfo>> { infos ->
+                    trySend(infos.orEmpty().map { info -> project.title to info })
+                }
+                liveData.observeForever(observer)
+                awaitClose { liveData.removeObserver(observer) }
+            }
         }
         if (flows.isEmpty()) flowOf(emptyList()) else combine(flows) { it.flatMap { group -> group } }
     }.map { rows -> rows.filter { (_, info) -> info.state != WorkInfo.State.CANCELLED } }
