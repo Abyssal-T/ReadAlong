@@ -36,9 +36,6 @@ private data class AnalysisProjectChapters(
 fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
-    val preferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
-    val validated = preferences.generatorLocalAnalysisValidatedVersion ==
-        com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
     var projectChapters by remember { mutableStateOf<List<AnalysisProjectChapters>>(emptyList()) }
     var selectedProjectId by remember { mutableStateOf<String?>(null) }
     var selectedChapterId by remember { mutableStateOf<String?>(null) }
@@ -81,7 +78,6 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
         val project = selectedProject?.project ?: error("Create or resume an audiobook project first.")
         val chapter = selectedChapter ?: error("Select a chapter first.")
         check(app.generatorLocalAnalysisEngine.isAvailable()) { "The local Qwen analysis engine is not ready." }
-        check(validated) { "Run the local model self-test in Generator setup before analyzing chapters." }
         busy = true
         status = if (testOnly) "Testing selected chapter…" else "Analyzing selected chapter…"
         testSummary = null
@@ -177,8 +173,7 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                 TextButton(onClick = onBack) { Text("Back") }
                 Text("Chapter analysis", style = MaterialTheme.typography.headlineSmall)
             }
-            Text("Choose a project and chapter. Test selected chapter runs the real local analysis and validation pipeline without saving its result. Analyze selected chapter saves the verified result to the project.", style = MaterialTheme.typography.bodySmall)
-            if (!validated) Text("Local analysis is locked until the model self-test passes in Generator setup.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text("Choose a chapter to test the analysis or save its results. The optional model self-test is not required.", style = MaterialTheme.typography.bodySmall)
             if (projectChapters.isEmpty()) {
                 Text("No audiobook projects yet. Create or resume a project from an imported EPUB in Full-cast generator.")
             } else {
@@ -216,8 +211,8 @@ fun GeneratorAnalysisScreen(app: ReadAlongApplication, onBack: () -> Unit) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy && selectedChapter != null && validated, onClick = { scope.launch { analyzeSelected(true) } }) { Text("Test selected chapter") }
-                    Button(enabled = !busy && selectedChapter != null && validated, onClick = { scope.launch { analyzeSelected(false) } }) { Text("Analyze & save") }
+                    Button(enabled = !busy && selectedChapter != null, onClick = { scope.launch { analyzeSelected(true) } }) { Text("Test selected chapter") }
+                    Button(enabled = !busy && selectedChapter != null, onClick = { scope.launch { analyzeSelected(false) } }) { Text("Analyze & save") }
                 }
             }
             if (busy) CircularProgressIndicator()

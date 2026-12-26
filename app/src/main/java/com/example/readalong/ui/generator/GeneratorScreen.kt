@@ -69,6 +69,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
     var aiModePicker by remember { mutableStateOf(false) }
     var showStudioTools by remember { mutableStateOf(false) }
+    var showAdvancedWorkspace by remember { mutableStateOf(false) }
+    var activeProjectId by remember { mutableStateOf<String?>(null) }
     var editions by remember { mutableStateOf<List<ImportedEpubEntity>>(emptyList()) }
     var initialBookHandled by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
@@ -520,6 +522,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     }
                 }
                 loadProjectChapterPage(project.id, 0)
+                activeProjectId = project.id
+                showStudioTools = true
+                showAdvancedWorkspace = false
                 message = if (existingSource == null && app.database.mediaDao().audioFiles(edition.bookId).size != 1) {
                     "Project ready: ${project.title}. Indexed $indexedCount chapter sections. Select one complete source audiobook file to clone its narrator voice."
                 } else "Project ready: ${project.title}. Indexed $indexedCount chapter sections in bounded batches. Your matched audiobook and EPUB are linked automatically."
@@ -529,6 +534,116 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
             } finally {
                 loading = false
             }
+        }
+    }
+
+    suspend fun continueAudiobook(project: com.example.readalong.data.generator.GeneratorProjectEntity) {
+        if (loading) return
+        loading = true
+        speechGenerationRunning = true
+        speechGenerationPaused = false
+        message = null
+        qwenProgress = "Getting your original audiobook ready…"
+        try {
+            check(app.speechModel.available()) {
+                "ReadAlong needs its offline speech-recognition model. Install it once in the app's Speech settings, then tap Continue again."
+            }
+            val sourceState = app.generatorRepository.getDiarizationState(project.id)
+                ?: error("I couldn't find the audiobook already matched to this book. Reopen the book and check its audio attachment.")
+            check(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) {
+                "The matched audiobook is unavailable. Reopen the book and check its audio attachment."
+            }
+            val sourcePipeline = com.example.readalong.data.generator.GeneratorSourceAudioPipeline(
+                context = context,
+                repository = app.generatorRepository,
+                diarizationModels = diarizationModelStore,
+                speechModel = app.speechModel,
+                transcriptionEngine = app.whistleEngine,
+                speechGenerator = app.generatorQwenSpeechGenerator,
+                chapterReader = app.generatorChapterReader,
+                localAnalysisEngine = app.generatorLocalAnalysisEngine,
+                buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
+            )
+            sourcePipeline.prepare(
+                projectId = project.id,
+                onProgress = { progress -> qwenProgress = progress },
+                onDiarizationDownload = { progress ->
+                    val total = progress.total?.takeIf { it > 0L }
+                    qwenProgress = if (total == null) "${progress.model}: ${progress.downloaded / (1024 * 1024)} MB"
+                    else "${progress.model}: ${(progress.downloaded * 100 / total).coerceIn(0, 100)}%"
+                },
+                onQwenDownload = { progress ->
+                    val total = progress.totalBytes?.takeIf { it > 0L }
+                    qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
+                    else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
+                },
+            )
+            val cast = app.generatorRepository.getCastMembers(project.id)
+            val narrator = cast.firstOrNull { it.castRole == "narrator" }
+                ?: error("The narrator profile wasn't created. Your source-audio preparation is saved; tap Continue to retry.")
+            val narratorProfileId = narrator.voiceProfileId
+                ?: error("The original narrator voice wasn't recovered yet. Your source-audio preparation is saved; tap Continue to retry.")
+            val narratorProfile = app.generatorRepository.getVoiceProfile(narratorProfileId)
+            check(
+                narratorProfile?.status == "ready" &&
+                    !narratorProfile.reusablePromptPath.isNullOrBlank() &&
+                    !narratorProfile.reusablePromptSha256.isNullOrBlank() &&
+                    app.generatorVoiceAssetStore.verify(narratorProfile.reusablePromptPath, narratorProfile.reusablePromptSha256)
+            ) { "The original narrator voice is not ready yet. Your source-audio preparation is saved; tap Continue to retry." }
+            app.generatorRepository.enforceSingleNarratorVoice(project.id, narrator.id, narratorProfileId)
+            castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
+            val planner = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
+                app.generatorRepository, app.generatorChapterReader,
+            )
+            val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
+                repository = app.generatorRepository,
+                chapterReader = app.generatorChapterReader,
+                engine = app.generatorLocalAnalysisEngine,
+                buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
+                onProgress = { progress -> qwenProgress = progress },
+            )
+            var plannedChapters = 0
+            var aligned = 0
+            analyzer.analyzeAll(project.id) { chapter ->
+                qwenProgress = "Preparing ${chapter.title}…"
+                val plan = planner.planChapter(project.id, chapter.id)
+                plannedChapters++
+                if (plan.createdOrReusedSegments > 0) {
+                    app.generatorQwenSpeechGenerator.generateChapterSegments(project.id, chapter.id) { done, total, _ ->
+                        qwenProgress = "Creating chapter ${chapter.ordinal + 1} · part $done of $total"
+                    }
+                    val alignment = app.generatorSegmentAligner.alignChapter(project.id, chapter.id, ::wavDurationMs) { done, total, _ ->
+                        qwenProgress = "Syncing chapter ${chapter.ordinal + 1} · part $done of $total"
+                    }
+                    aligned += alignment.aligned + alignment.alreadyAligned
+                    check(alignment.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
+                }
+            }
+            loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
+            val export = runCatching {
+                app.generatorM4BExportCoordinator.submitExport(project.id) { progress -> qwenProgress = progress }
+            }
+            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
+            message = if (export.isSuccess) {
+                "Your generated narration is ready: $plannedChapters chapters processed and $aligned parts synced. ReadAlong is packaging the audiobook now."
+            } else {
+                "Your generated narration is saved on this phone: $plannedChapters chapters processed and $aligned parts synced. Packaging can be finished later."
+            }
+            if (export.isFailure) com.example.readalong.data.diagnostics.DebugLog.record(
+                app, "generator-export-pending", "Narration generated but M4B packaging was not submitted.", export.exceptionOrNull(),
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            com.example.readalong.data.diagnostics.DebugLog.record(
+                app, "full-audiobook-pipeline-error", "One-tap audiobook creation stopped; completed checkpoints remain saved.", failure,
+            )
+            message = failure.message ?: "ReadAlong couldn't continue this audiobook yet."
+        } finally {
+            speechGenerationRunning = false
+            speechGenerationPaused = false
+            loading = false
+            qwenProgress = null
         }
     }
 
@@ -551,7 +666,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onBack) { Text("Back") }
-                    TextButton(onClick = onAnalysis) { Text("Story setup") }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Make an audiobook", style = MaterialTheme.typography.headlineLarge)
@@ -594,8 +708,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(project.title, style = MaterialTheme.typography.titleMedium)
                             Text("Your work is saved on this phone. You can leave and continue later.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Button(onClick = { showStudioTools = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Continue this audiobook")
+                            Button(onClick = { activeProjectId = project.id; showStudioTools = true; showAdvancedWorkspace = false }, modifier = Modifier.fillMaxWidth()) {
+                                Text("Continue")
                             }
                         }
                     }
@@ -609,7 +723,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 Text(edition.title.ifBlank { book?.title ?: "Imported book" }, style = MaterialTheme.typography.titleMedium)
                                 Text("Already in your library", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Button(enabled = !loading, onClick = {
-                                    showStudioTools = true
                                     createProject(edition)
                                 }, modifier = Modifier.fillMaxWidth()) {
                                     Text("Use this book")
@@ -618,40 +731,49 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         }
                     }
                 }
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("How it works", style = MaterialTheme.typography.titleMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("1", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Choose your book", style = MaterialTheme.typography.titleSmall)
-                                Text("ReadAlong uses the EPUB and its matching audiobook.", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("2", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Learn the narrator", style = MaterialTheme.typography.titleSmall)
-                                Text("The original recording provides the voice reference.", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("3", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Create and read along", style = MaterialTheme.typography.titleSmall)
-                                Text("Your finished book gets its own library entry with synced text and audio.", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-                OutlinedButton(onClick = { showStudioTools = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open all audiobook tools")
-                }
-                TextButton(onClick = onCredentials, modifier = Modifier.fillMaxWidth()) {
-                    Text("Optional account and connection settings")
-                }
                 if (loading) CircularProgressIndicator()
                 message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
+            }
+        } else if (!showAdvancedWorkspace) {
+            val activeProject = projects.firstOrNull { it.id == activeProjectId } ?: projects.firstOrNull()
+            Column(
+                Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { showStudioTools = false; showAdvancedWorkspace = false }) { Text("My books") }
+                    Text("Audiobook", style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { showAdvancedWorkspace = true }) { Text("More") }
+                }
+                if (activeProject == null) {
+                    Text("Choose a book first", style = MaterialTheme.typography.headlineSmall)
+                    Text("Open a book in your library and attach its EPUB and original audiobook.")
+                } else {
+                    Text(activeProject.title, style = MaterialTheme.typography.headlineLarge)
+                    Text("ReadAlong uses the audiobook already attached to this book to learn its narrator, then creates synced narration on this phone.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("One narrator, like the original", style = MaterialTheme.typography.titleMedium)
+                            Text("No voice assignment or speech settings. ReadAlong handles narrator recovery, story analysis, audio and word timing automatically.", style = MaterialTheme.typography.bodyMedium)
+                            Text("Your original audiobook stays untouched.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Button(
+                        enabled = !loading && !speechGenerationRunning && localAnalysisEngineReady,
+                        onClick = { scope.launch { continueAudiobook(activeProject) } },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (loading) "Working…" else "Continue audiobook")
+                    }
+                    if (!localAnalysisEngineReady) {
+                        Text("The on-device story model needs to be installed before you can continue. Open More to install it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (loading) {
+                        CircularProgressIndicator()
+                        qwenProgress?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+                message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary) }
             }
         } else {
             Column(
@@ -660,8 +782,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onBack) { Text("Back") }
-                    Text("Audiobook workspace", style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = { showStudioTools = false }) { Text("Simple view") }
+                    Text("Advanced audiobook tools", style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = { showAdvancedWorkspace = false }) { Text("Simple view") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onAnalysis) { Text("Story setup") }
@@ -1631,7 +1753,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             }
                                         }
                                     },
-                                ) { Text("Activate TTS · Generate complete audiobook") }
+                                ) { Text("Run full generation pipeline") }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         enabled = (chapterCountByProject[project.id] ?: 0) > 0 && !loading,
