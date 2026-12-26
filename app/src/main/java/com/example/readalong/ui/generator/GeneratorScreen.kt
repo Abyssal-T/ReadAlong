@@ -545,6 +545,20 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         message = null
         qwenProgress = "Getting your original audiobook ready…"
         try {
+            if (!app.generatorAnalysisModelStore.status().verified) {
+                qwenProgress = "Downloading the on-device story model…"
+                app.generatorAnalysisModelStore.download { progress ->
+                    val total = progress.totalBytes?.takeIf { it > 0L }
+                    qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
+                    else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
+                }
+            }
+            val analysisMemory = app.generatorAnalysisModelStore.memoryStatus()
+            check(analysisMemory.ready) { analysisMemory.message }
+            check(app.generatorLocalAnalysisEngine.load()) {
+                "The on-device story model couldn't start. Close other apps and try again."
+            }
+            localAnalysisEngineReady = true
             check(app.speechModel.available()) {
                 "ReadAlong needs its offline speech-recognition model. Install it once in the app's Speech settings, then tap Continue again."
             }
@@ -743,7 +757,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { showStudioTools = false; showAdvancedWorkspace = false }) { Text("My books") }
                     Text("Audiobook", style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = { showAdvancedWorkspace = true }) { Text("More") }
                 }
                 if (activeProject == null) {
                     Text("Choose a book first", style = MaterialTheme.typography.headlineSmall)
@@ -759,14 +772,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         }
                     }
                     Button(
-                        enabled = !loading && !speechGenerationRunning && localAnalysisEngineReady,
+                        enabled = !loading && !speechGenerationRunning,
                         onClick = { scope.launch { continueAudiobook(activeProject) } },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (loading) "Working…" else "Continue audiobook")
-                    }
-                    if (!localAnalysisEngineReady) {
-                        Text("The on-device story model needs to be installed before you can continue. Open More to install it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (loading) {
                         CircularProgressIndicator()
