@@ -609,29 +609,43 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
             val planner = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
                 app.generatorRepository, app.generatorChapterReader,
             )
-            val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
-                repository = app.generatorRepository,
-                chapterReader = app.generatorChapterReader,
-                engine = app.generatorLocalAnalysisEngine,
-                buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
-                onProgress = { progress -> qwenProgress = progress },
-            )
+            qwenProgress = "Finding the exact place your original audiobook stops…"
+            val continuation = com.example.readalong.data.generator.GeneratorSourceEndpointMatcher(
+                app.generatorRepository, app.generatorChapterReader,
+            ).find(project.id)
+            val chapterCount = app.generatorRepository.getChapterCount(project.id)
+            check(continuation.chapterOrdinal in 0 until chapterCount) {
+                "Your original audiobook already reaches the end of this EPUB. There is nothing left to narrate."
+            }
             var plannedChapters = 0
             var aligned = 0
-            analyzer.analyzeAll(project.id) { chapter ->
-                qwenProgress = "Preparing ${chapter.title}…"
-                val plan = planner.planChapter(project.id, chapter.id)
-                plannedChapters++
-                if (plan.createdOrReusedSegments > 0) {
-                    app.generatorQwenSpeechGenerator.generateChapterSegments(project.id, chapter.id) { done, total, _ ->
-                        qwenProgress = "Creating chapter ${chapter.ordinal + 1} · part $done of $total"
+            var chapterOffset = continuation.chapterOrdinal
+            while (chapterOffset < chapterCount) {
+                val page = app.generatorRepository.getChapterPage(project.id, chapterOffset, GENERATOR_CHAPTER_PAGE_SIZE)
+                check(page.isNotEmpty()) { "Chapter paging ended unexpectedly during continuation." }
+                for (chapter in page) {
+                    if (chapter.ordinal < continuation.chapterOrdinal) continue
+                    qwenProgress = if (chapter.ordinal == continuation.chapterOrdinal && (continuation.startBlockOffset > 0 || continuation.startCharOffset > 0)) {
+                        "Finishing the rest of ${chapter.title}…"
+                    } else "Preparing ${chapter.title}…"
+                    val plan = planner.planChapterFromCursor(
+                        project.id, chapter.id,
+                        if (chapter.ordinal == continuation.chapterOrdinal) continuation.startBlockOffset else 0,
+                        if (chapter.ordinal == continuation.chapterOrdinal) continuation.startCharOffset else 0,
+                    )
+                    plannedChapters++
+                    if (plan.createdOrReusedSegments > 0) {
+                        app.generatorQwenSpeechGenerator.generateChapterSegments(project.id, chapter.id) { done, total, _ ->
+                            qwenProgress = "Creating chapter ${chapter.ordinal + 1} · part $done of $total"
+                        }
+                        val alignment = app.generatorSegmentAligner.alignChapter(project.id, chapter.id, ::wavDurationMs) { done, total, _ ->
+                            qwenProgress = "Syncing chapter ${chapter.ordinal + 1} · part $done of $total"
+                        }
+                        aligned += alignment.aligned + alignment.alreadyAligned
+                        check(alignment.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
                     }
-                    val alignment = app.generatorSegmentAligner.alignChapter(project.id, chapter.id, ::wavDurationMs) { done, total, _ ->
-                        qwenProgress = "Syncing chapter ${chapter.ordinal + 1} · part $done of $total"
-                    }
-                    aligned += alignment.aligned + alignment.alreadyAligned
-                    check(alignment.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
                 }
+                chapterOffset += page.size
             }
             loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
             val export = runCatching {

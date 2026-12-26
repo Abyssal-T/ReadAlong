@@ -61,6 +61,62 @@ class GeneratorChapterSegmentPlanner(
         return results
     }
 
+
+    /**
+     * Plans narration from an exact source-EPUB cursor. Used when the source audiobook ends
+     * partway through a chapter; all generated text starts strictly after the matched final word.
+     * It intentionally does not require chapter analysis because this project uses one narrator.
+     */
+    suspend fun planChapterFromCursor(
+        projectId: String,
+        chapterId: String,
+        startBlockOffset: Int = 0,
+        startCharOffset: Int = 0,
+    ): GeneratorChapterPlanResult {
+        val chapter = repository.getChapter(chapterId) ?: error("Unknown chapter.")
+        require(chapter.projectId == projectId) { "Chapter belongs to another project." }
+        val blockCount = chapter.sourceEnd - chapter.sourceStart
+        require(startBlockOffset in 0..blockCount && startCharOffset >= 0) {
+            "The source-audio continuation cursor is outside this chapter."
+        }
+        val narrator = repository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
+            ?: error("The recovered narrator profile is missing.")
+        require(!narrator.voiceProfileId.isNullOrBlank()) { "The recovered narrator voice is not ready." }
+        var blockOffset = startBlockOffset
+        var ordinal = 0
+        var narratorCount = 0
+        val pending = ArrayList<GeneratorSegmentDraft>(GeneratorRepository.DEFAULT_PAGE_SIZE)
+        suspend fun flush() {
+            if (pending.isEmpty()) return
+            repository.ensureSegmentsBatch(projectId, chapterId, pending)
+            pending.clear()
+        }
+        while (blockOffset < blockCount) {
+            val page = chapterReader.readPage(projectId, chapterId, blockOffset, pageSize)
+            if (page.isEmpty()) break
+            for (block in page) {
+                val localStart = if (blockOffset == startBlockOffset) startCharOffset else 0
+                require(localStart <= block.text.length) { "Continuation character offset is outside its EPUB block." }
+                val source = block.text.substring(localStart)
+                for (piece in splitBounded(source, localStart, maxSegmentCharacters)) {
+                    if (piece.text.isBlank()) continue
+                    pending += GeneratorSegmentDraft(
+                        stableKey = "${chapterId}:${block.ordinal}:${piece.start}:${piece.end}",
+                        ordinal = ordinal++,
+                        sourceText = piece.text,
+                        speakerId = narrator.id,
+                        voiceProfileId = narrator.voiceProfileId,
+                    )
+                    narratorCount++
+                    if (pending.size >= GeneratorRepository.DEFAULT_PAGE_SIZE) flush()
+                }
+                blockOffset++
+            }
+        }
+        flush()
+        return GeneratorChapterPlanResult(chapterId, ordinal, narratorCount, 0, 0)
+    }
+
     suspend fun planChapter(projectId: String, chapterId: String): GeneratorChapterPlanResult {
         val chapter = repository.getChapter(chapterId) ?: error("Unknown chapter.")
         require(chapter.projectId == projectId) { "Chapter belongs to another project." }
