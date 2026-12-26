@@ -549,8 +549,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 qwenProgress = "Downloading the on-device story model…"
                 app.generatorAnalysisModelStore.download { progress ->
                     val total = progress.totalBytes?.takeIf { it > 0L }
-                    qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
-                    else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
+                    qwenProgress = if (total == null) "Downloaded ${progress.downloadedBytes / (1024 * 1024)} MB"
+                    else "Downloading local story model · ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
                 }
             }
             val analysisMemory = app.generatorAnalysisModelStore.memoryStatus()
@@ -635,7 +635,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
             }
             loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
             val export = runCatching {
-                app.generatorM4BExportCoordinator.submitExport(project.id) { progress -> qwenProgress = progress }
+                app.generatorM4BExportCoordinator.submitExport(project.id, onProgress = { progress -> qwenProgress = progress })
             }
             localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
             message = if (export.isSuccess) {
