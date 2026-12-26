@@ -537,142 +537,13 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         }
     }
 
-    suspend fun continueAudiobook(project: com.example.readalong.data.generator.GeneratorProjectEntity) {
+    fun continueAudiobook(project: com.example.readalong.data.generator.GeneratorProjectEntity) {
         if (loading) return
         loading = true
-        speechGenerationRunning = true
-        speechGenerationPaused = false
         message = null
-        qwenProgress = "Getting your original audiobook ready…"
-        try {
-            if (!app.generatorAnalysisModelStore.status().verified) {
-                qwenProgress = "Downloading the on-device story model…"
-                app.generatorAnalysisModelStore.download { progress ->
-                    val total = progress.totalBytes?.takeIf { it > 0L }
-                    qwenProgress = if (total == null) "Downloaded ${progress.downloadedBytes / (1024 * 1024)} MB"
-                    else "Downloading local story model · ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
-                }
-            }
-            val analysisMemory = app.generatorAnalysisModelStore.memoryStatus()
-            check(analysisMemory.ready) { analysisMemory.message }
-            check(app.generatorLocalAnalysisEngine.load()) {
-                "The on-device story model couldn't start. Close other apps and try again."
-            }
-            localAnalysisEngineReady = true
-            check(app.speechModel.available()) {
-                "ReadAlong needs its offline speech-recognition model. Install it once in the app's Speech settings, then tap Continue again."
-            }
-            val sourceState = app.generatorRepository.getDiarizationState(project.id)
-                ?: error("I couldn't find the audiobook already matched to this book. Reopen the book and check its audio attachment.")
-            check(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) {
-                "The matched audiobook is unavailable. Reopen the book and check its audio attachment."
-            }
-            val sourcePipeline = com.example.readalong.data.generator.GeneratorSourceAudioPipeline(
-                context = context,
-                repository = app.generatorRepository,
-                diarizationModels = diarizationModelStore,
-                speechModel = app.speechModel,
-                transcriptionEngine = app.whistleEngine,
-                speechGenerator = app.generatorQwenSpeechGenerator,
-                chapterReader = app.generatorChapterReader,
-                localAnalysisEngine = app.generatorLocalAnalysisEngine,
-                buildFingerprint = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current(),
-            )
-            sourcePipeline.prepare(
-                projectId = project.id,
-                onProgress = { progress -> qwenProgress = progress },
-                onDiarizationDownload = { progress ->
-                    val total = progress.total?.takeIf { it > 0L }
-                    qwenProgress = if (total == null) "${progress.model}: ${progress.downloaded / (1024 * 1024)} MB"
-                    else "${progress.model}: ${(progress.downloaded * 100 / total).coerceIn(0, 100)}%"
-                },
-                onQwenDownload = { progress ->
-                    val total = progress.totalBytes?.takeIf { it > 0L }
-                    qwenProgress = if (total == null) "${progress.fileName}: ${progress.downloadedBytes / (1024 * 1024)} MB"
-                    else "${progress.fileName}: ${(progress.downloadedBytes * 100 / total).coerceIn(0, 100)}%"
-                },
-            )
-            val cast = app.generatorRepository.getCastMembers(project.id)
-            val narrator = cast.firstOrNull { it.castRole == "narrator" }
-                ?: error("The narrator profile wasn't created. Your source-audio preparation is saved; tap Continue to retry.")
-            val narratorProfileId = narrator.voiceProfileId
-                ?: error("The original narrator voice wasn't recovered yet. Your source-audio preparation is saved; tap Continue to retry.")
-            val narratorProfile = app.generatorRepository.getVoiceProfile(narratorProfileId)
-            check(
-                narratorProfile?.status == "ready" &&
-                    !narratorProfile.reusablePromptPath.isNullOrBlank() &&
-                    !narratorProfile.reusablePromptSha256.isNullOrBlank() &&
-                    app.generatorVoiceAssetStore.verify(narratorProfile.reusablePromptPath, narratorProfile.reusablePromptSha256)
-            ) { "The original narrator voice is not ready yet. Your source-audio preparation is saved; tap Continue to retry." }
-            app.generatorRepository.enforceSingleNarratorVoice(project.id, narrator.id, narratorProfileId)
-            castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
-            val planner = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
-                app.generatorRepository, app.generatorChapterReader,
-            )
-            qwenProgress = "Finding the exact place your original audiobook stops…"
-            val continuation = com.example.readalong.data.generator.GeneratorSourceEndpointMatcher(
-                app.generatorRepository, app.generatorChapterReader,
-            ).find(project.id)
-            val chapterCount = app.generatorRepository.getChapterCount(project.id)
-            check(continuation.chapterOrdinal in 0 until chapterCount) {
-                "Your original audiobook already reaches the end of this EPUB. There is nothing left to narrate."
-            }
-            var plannedChapters = 0
-            var aligned = 0
-            var chapterOffset = continuation.chapterOrdinal
-            while (chapterOffset < chapterCount) {
-                val page = app.generatorRepository.getChapterPage(project.id, chapterOffset, GENERATOR_CHAPTER_PAGE_SIZE)
-                check(page.isNotEmpty()) { "Chapter paging ended unexpectedly during continuation." }
-                for (chapter in page) {
-                    if (chapter.ordinal < continuation.chapterOrdinal) continue
-                    qwenProgress = if (chapter.ordinal == continuation.chapterOrdinal && (continuation.startBlockOffset > 0 || continuation.startCharOffset > 0)) {
-                        "Finishing the rest of ${chapter.title}…"
-                    } else "Preparing ${chapter.title}…"
-                    val plan = planner.planChapterFromCursor(
-                        project.id, chapter.id,
-                        if (chapter.ordinal == continuation.chapterOrdinal) continuation.startBlockOffset else 0,
-                        if (chapter.ordinal == continuation.chapterOrdinal) continuation.startCharOffset else 0,
-                    )
-                    plannedChapters++
-                    if (plan.createdOrReusedSegments > 0) {
-                        app.generatorQwenSpeechGenerator.generateChapterSegments(project.id, chapter.id) { done, total, _ ->
-                            qwenProgress = "Creating chapter ${chapter.ordinal + 1} · part $done of $total"
-                        }
-                        val alignment = app.generatorSegmentAligner.alignChapter(project.id, chapter.id, ::wavDurationMs) { done, total, _ ->
-                            qwenProgress = "Syncing chapter ${chapter.ordinal + 1} · part $done of $total"
-                        }
-                        aligned += alignment.aligned + alignment.alreadyAligned
-                        check(alignment.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
-                    }
-                }
-                chapterOffset += page.size
-            }
-            loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
-            val export = runCatching {
-                app.generatorM4BExportCoordinator.submitExport(project.id, onProgress = { progress -> qwenProgress = progress })
-            }
-            localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
-            message = if (export.isSuccess) {
-                "Your generated narration is ready: $plannedChapters chapters processed and $aligned parts synced. ReadAlong is packaging the audiobook now."
-            } else {
-                "Your generated narration is saved on this phone: $plannedChapters chapters processed and $aligned parts synced. Packaging can be finished later."
-            }
-            if (export.isFailure) com.example.readalong.data.diagnostics.DebugLog.record(
-                app, "generator-export-pending", "Narration generated but M4B packaging was not submitted.", export.exceptionOrNull(),
-            )
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            com.example.readalong.data.diagnostics.DebugLog.record(
-                app, "full-audiobook-pipeline-error", "One-tap audiobook creation stopped; completed checkpoints remain saved.", failure,
-            )
-            message = failure.message ?: "ReadAlong couldn't continue this audiobook yet."
-        } finally {
-            speechGenerationRunning = false
-            speechGenerationPaused = false
-            loading = false
-            qwenProgress = null
-        }
+        com.example.readalong.data.generator.GeneratorContinuationWork.enqueue(context, project.id)
+        message = "Your audiobook is queued. You can leave this screen; progress and the time estimate are on the Queue page."
+        loading = false
     }
 
     LaunchedEffect(initialBookId, editions) {
@@ -787,7 +658,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     }
                     Button(
                         enabled = !loading && !speechGenerationRunning,
-                        onClick = { scope.launch { continueAudiobook(activeProject) } },
+                        onClick = { continueAudiobook(activeProject) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(if (loading) "Working…" else "Continue audiobook")

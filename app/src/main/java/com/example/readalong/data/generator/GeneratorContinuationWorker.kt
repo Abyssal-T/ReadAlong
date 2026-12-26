@@ -1,0 +1,231 @@
+package com.example.readalong.data.generator
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.core.app.NotificationCompat
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.workDataOf
+import com.example.readalong.ReadAlongApplication
+import com.example.readalong.R
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+
+/**
+ * Durable, foreground continuation work. WorkManager persists the request and progress across
+ * navigation and process death; generated segment/audio checkpoints remain in the generator DB.
+ */
+class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    private val channelId = "audiobook_generation"
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? ReadAlongApplication ?: return Result.failure()
+        val projectId = inputData.getString(KEY_PROJECT_ID) ?: return Result.failure()
+        val project = app.generatorRepository.getProject(projectId) ?: return Result.failure()
+        val startedAt = System.currentTimeMillis()
+        try {
+            setForeground(foregroundInfo(project.title, "Preparing your audiobook…"))
+            report("Preparing your audiobook", 0, null, startedAt)
+            if (!app.generatorAnalysisModelStore.status().verified) {
+                report("Downloading the on-device story model", 0, null, startedAt)
+                app.generatorAnalysisModelStore.download { progress ->
+                    val total = progress.totalBytes?.takeIf { it > 0L }
+                    val pct = total?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
+                    runBlocking { report("Downloading story model · ${progress.downloadedBytes / (1024 * 1024)} MB", pct, null, startedAt) }
+                }
+            }
+            val memory = app.generatorAnalysisModelStore.memoryStatus()
+            check(memory.ready) { memory.message }
+            check(app.generatorLocalAnalysisEngine.load()) { "The on-device story model couldn't start. Close other apps and try again." }
+            check(app.speechModel.available()) { "ReadAlong needs its offline speech-recognition model. Install it once in Speech settings, then retry." }
+            val sourceState = app.generatorRepository.getDiarizationState(projectId)
+                ?: error("I couldn't find the audiobook already matched to this book. Reopen the book and check its audio attachment.")
+            check(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) { "The matched audiobook is unavailable." }
+
+            val diarizationModels = SpeakerDiarizationModelStore(applicationContext)
+            val pipeline = GeneratorSourceAudioPipeline(
+                context = applicationContext,
+                repository = app.generatorRepository,
+                diarizationModels = diarizationModels,
+                speechModel = app.speechModel,
+                transcriptionEngine = app.whistleEngine,
+                speechGenerator = app.generatorQwenSpeechGenerator,
+                chapterReader = app.generatorChapterReader,
+                localAnalysisEngine = app.generatorLocalAnalysisEngine,
+                buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
+            )
+            pipeline.prepare(
+                projectId = projectId,
+                onProgress = { value -> runBlocking { report(value, 2, null, startedAt) } },
+                onDiarizationDownload = { progress ->
+                    val pct = progress.total?.takeIf { it > 0L }?.let { (progress.downloaded * 100 / it).toInt().coerceIn(0, 100) } ?: 0
+                    runBlocking { report("Preparing original audiobook · ${progress.model}", pct, null, startedAt) }
+                },
+                onQwenDownload = { progress ->
+                    val pct = progress.totalBytes?.takeIf { it > 0L }?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
+                    runBlocking { report("Preparing local voice model · ${progress.fileName}", pct, null, startedAt) }
+                },
+            )
+            val narrator = app.generatorRepository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
+                ?: error("The original narrator voice wasn't recovered. Your preparation is saved; retry to continue.")
+            val profileId = narrator.voiceProfileId ?: error("The original narrator voice wasn't recovered. Retry to continue.")
+            val profile = app.generatorRepository.getVoiceProfile(profileId)
+            check(profile?.status == "ready" && !profile.reusablePromptPath.isNullOrBlank() &&
+                !profile.reusablePromptSha256.isNullOrBlank() &&
+                app.generatorVoiceAssetStore.verify(profile.reusablePromptPath, profile.reusablePromptSha256)) {
+                "The original narrator voice is not ready yet. Your preparation is saved; retry to continue."
+            }
+            app.generatorRepository.enforceSingleNarratorVoice(projectId, narrator.id, profileId)
+
+            report("Finding where the original audiobook stops", 8, null, startedAt)
+            val cursor = GeneratorSourceEndpointMatcher(app.generatorRepository, app.generatorChapterReader).find(projectId)
+            val chapterCount = app.generatorRepository.getChapterCount(projectId)
+            check(cursor.chapterOrdinal in 0 until chapterCount) { "Your original audiobook already reaches the end of this EPUB." }
+            val planner = GeneratorChapterSegmentPlanner(app.generatorRepository, app.generatorChapterReader)
+            val chapters = ArrayList<GeneratorChapterEntity>()
+            var offset = cursor.chapterOrdinal
+            while (offset < chapterCount) {
+                val page = app.generatorRepository.getChapterPage(projectId, offset, 100)
+                check(page.isNotEmpty()) { "Chapter paging ended unexpectedly." }
+                for (chapter in page) {
+                    val plan = planner.planChapterFromCursor(
+                        projectId, chapter.id,
+                        if (chapter.ordinal == cursor.chapterOrdinal) cursor.startBlockOffset else 0,
+                        if (chapter.ordinal == cursor.chapterOrdinal) cursor.startCharOffset else 0,
+                    )
+                    if (plan.createdOrReusedSegments > 0) chapters += chapter
+                }
+                offset += page.size
+            }
+            val totalSegments = chapters.sumOf { app.generatorRepository.getChapterSegmentCount(projectId, it.id) }.coerceAtLeast(1)
+            var generated = 0
+            var aligned = 0
+            val generationStarted = System.currentTimeMillis()
+            for (chapter in chapters) {
+                report("Creating chapter ${chapter.ordinal + 1} of $chapterCount", 10 + (generated * 55 / totalSegments), eta(generated, totalSegments, generationStarted), startedAt)
+                app.generatorQwenSpeechGenerator.generateChapterSegments(projectId, chapter.id) { done, total, _ ->
+                    val current = generated + done.coerceAtMost(total)
+                    val pct = 10 + (current * 55 / totalSegments)
+                    runBlocking { report("Creating chapter ${chapter.ordinal + 1} · part $done of $total", pct, eta(current, totalSegments, generationStarted), startedAt) }
+                }
+                generated += app.generatorRepository.getChapterSegmentCount(projectId, chapter.id)
+            }
+            val alignStarted = System.currentTimeMillis()
+            var alignedUnits = 0
+            for (chapter in chapters) {
+                val count = app.generatorRepository.getChapterSegmentCount(projectId, chapter.id).coerceAtLeast(1)
+                val result = app.generatorSegmentAligner.alignChapter(projectId, chapter.id, ::wavDurationMs) { done, total, _ ->
+                    val current = alignedUnits + done.coerceAtMost(total)
+                    runBlocking { report("Syncing chapter ${chapter.ordinal + 1} · part $done of $total", 65 + (current * 30 / totalSegments), eta(current, totalSegments, alignStarted), startedAt) }
+                }
+                aligned += result.aligned + result.alreadyAligned
+                check(result.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
+                alignedUnits += count
+            }
+            report("Packaging your audiobook", 97, null, startedAt)
+            app.generatorM4BExportCoordinator.submitExport(projectId, onProgress = { value ->
+                runBlocking { report(value, 98, null, startedAt) }
+            })
+            report("Audiobook continuation submitted for packaging", 100, 0L, startedAt)
+            return Result.success(workDataOf("project_id" to projectId, "aligned" to aligned))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            com.example.readalong.data.diagnostics.DebugLog.record(app, "full-audiobook-pipeline-error", "Background audiobook continuation stopped; saved segment checkpoints are retained.", failure)
+            return Result.failure(workDataOf("error" to (failure.message ?: "Audiobook continuation failed.")))
+        }
+    }
+
+    private suspend fun report(stage: String, percent: Int, etaMs: Long?, startedAt: Long) {
+        val safePercent = percent.coerceIn(0, 100)
+        setProgress(workDataOf(
+            KEY_STAGE to stage,
+            KEY_PERCENT to safePercent,
+            KEY_ETA_MS to (etaMs ?: -1L),
+            KEY_ELAPSED_MS to (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+        ))
+        applicationContext.getSystemService(NotificationManager::class.java)?.notify(
+            NOTIFICATION_ID,
+            notification("Audiobook continuation", "$stage · $safePercent%"),
+        )
+    }
+
+    private fun eta(done: Int, total: Int, stageStartedAt: Long): Long? {
+        if (done < 2 || total <= done) return null
+        val elapsed = (System.currentTimeMillis() - stageStartedAt).coerceAtLeast(1L)
+        return (elapsed.toDouble() / done * (total - done)).toLong().coerceAtLeast(0L)
+    }
+
+    private fun foregroundInfo(title: String, message: String): ForegroundInfo {
+        val manager = applicationContext.getSystemService(NotificationManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            manager?.createNotificationChannel(NotificationChannel(channelId, "Audiobook generation", NotificationManager.IMPORTANCE_LOW))
+        }
+        return ForegroundInfo(NOTIFICATION_ID, notification(title, message))
+    }
+
+    private fun notification(title: String, message: String) =
+        NotificationCompat.Builder(applicationContext, channelId)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .build()
+
+    private fun wavDurationMs(file: File): Long {
+        require(file.isFile && file.length() >= 44L) { "Generated WAV file is missing or truncated." }
+        val header = ByteArray(44)
+        file.inputStream().use { input ->
+            var offset = 0
+            while (offset < header.size) {
+                val count = input.read(header, offset, header.size - offset)
+                if (count < 0) error("Generated WAV header is incomplete.")
+                offset += count
+            }
+        }
+        val buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        require(buffer.get(0) == 'R'.code.toByte() && buffer.get(1) == 'I'.code.toByte() &&
+            buffer.get(2) == 'F'.code.toByte() && buffer.get(3) == 'F'.code.toByte() &&
+            buffer.get(8) == 'W'.code.toByte() && buffer.get(9) == 'A'.code.toByte() &&
+            buffer.get(10) == 'V'.code.toByte() && buffer.get(11) == 'E'.code.toByte()) {
+            "Generated audio is not a valid WAV file."
+        }
+        val byteRate = buffer.getInt(28)
+        val dataSize = buffer.getInt(40).toLong() and 0xffffffffL
+        require(byteRate > 0 && dataSize > 0L) { "Generated WAV duration is invalid." }
+        return dataSize * 1000L / byteRate
+    }
+
+    companion object {
+        const val KEY_PROJECT_ID = "project_id"
+        const val KEY_STAGE = "stage"
+        const val KEY_PERCENT = "percent"
+        const val KEY_ETA_MS = "eta_ms"
+        const val KEY_ELAPSED_MS = "elapsed_ms"
+        private const val NOTIFICATION_ID = 4812
+    }
+}
+
+object GeneratorContinuationWork {
+    fun uniqueName(projectId: String) = "readalong-generator-continuation-$projectId"
+
+    fun enqueue(context: Context, projectId: String) {
+        val request = OneTimeWorkRequestBuilder<GeneratorContinuationWorker>()
+            .setInputData(workDataOf(GeneratorContinuationWorker.KEY_PROJECT_ID to projectId))
+            .addTag("readalong-generator-continuation")
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            uniqueName(projectId), ExistingWorkPolicy.KEEP, request,
+        )
+    }
+}

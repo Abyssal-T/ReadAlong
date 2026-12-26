@@ -37,6 +37,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.R
 import com.example.readalong.data.local.*
@@ -81,6 +84,16 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
         if (jobFlows.isEmpty()) flowOf(emptyList())
         else combine(jobFlows) { groups -> groups.flatMap { it } }
     }.map { it.sortedByDescending { entry -> entry.job.updatedAt } }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    internal val continuationWork = app.generatorRepository.observeProjects().flatMapLatest { projects ->
+        val flows = projects.map { project ->
+            WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(
+                com.example.readalong.data.generator.GeneratorContinuationWork.uniqueName(project.id)
+            ).map { infos -> infos.map { info -> project.title to info } }
+        }
+        if (flows.isEmpty()) flowOf(emptyList()) else combine(flows) { it.flatMap { group -> group } }
+    }.map { rows -> rows.filter { (_, info) -> info.state != WorkInfo.State.CANCELLED } }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val repository = app.processing
@@ -132,6 +145,7 @@ fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> U
     val loaded by model.books.collectAsStateWithLifecycle()
     val generatorJobs by model.generatorJobs.collectAsStateWithLifecycle()
     val generatorProgress by model.generatorProgress.collectAsStateWithLifecycle()
+    val continuationWork by model.continuationWork.collectAsStateWithLifecycle()
     val loading = loaded == null
     val books = loaded.orEmpty()
     val error by model.error.collectAsStateWithLifecycle()
@@ -185,6 +199,41 @@ fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> U
                         IconButton(onClick = { adding = true }, Modifier.offset(x = 24.dp)) { Icon(painterResource(R.drawable.ic_add), tr("Add book to queue")) }
                     }
                     Text(tr("Queue"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+            if (continuationWork.isNotEmpty()) {
+                item(key = "continuation-work-heading") {
+                    QueueHeading("Generating", Modifier.padding(top = 8.dp, bottom = 8.dp))
+                }
+                items(continuationWork, key = { "continuation-work:${it.second.id}" }) { (title, info) ->
+                    val progress = info.progress
+                    val percent = progress.getInt(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_PERCENT, 0)
+                    val stage = progress.getString(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_STAGE)
+                        ?: when (info.state) {
+                            WorkInfo.State.ENQUEUED -> "Waiting to start"
+                            WorkInfo.State.RUNNING -> "Starting"
+                            WorkInfo.State.SUCCEEDED -> "Finished"
+                            WorkInfo.State.FAILED -> info.outputData.getString("error") ?: "Needs attention"
+                            WorkInfo.State.BLOCKED -> "Waiting"
+                            WorkInfo.State.CANCELLED -> "Cancelled"
+                        }
+                    val etaMs = progress.getLong(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_ETA_MS, -1L)
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(stage, style = MaterialTheme.typography.bodySmall)
+                            if (info.state == WorkInfo.State.RUNNING || info.state == WorkInfo.State.ENQUEUED) {
+                                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("$percent%", style = MaterialTheme.typography.labelSmall)
+                                    Text(if (etaMs >= 0L) "About " + formatQueueEta(etaMs) + " left" else "Calculating time remaining…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else if (info.state == WorkInfo.State.SUCCEEDED) {
+                                Text("Generated audio is saved; M4B packaging is underway.", style = MaterialTheme.typography.bodySmall)
+                            }
+                            TextButton(onClick = onOpenGenerator) { Text("Open audiobook") }
+                        }
+                    }
                 }
             }
             if (generatorProgress.isNotEmpty() || generatorJobs.isNotEmpty()) {
@@ -559,4 +608,11 @@ private fun QueueSkeletonRow() {
             Box(Modifier.fillMaxWidth(.35f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(brush))
         }
     }
+}
+
+private fun formatQueueEta(milliseconds: Long): String {
+    val minutes = TimeUnit.MILLISECONDS.toMinutes(milliseconds)
+    val hours = minutes / 60
+    val remainingMinutes = minutes % 60
+    return if (hours > 0) "${hours}h ${remainingMinutes}m" else "${minutes.coerceAtLeast(1)}m"
 }
