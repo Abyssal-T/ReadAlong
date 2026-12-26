@@ -405,7 +405,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val currentProviderPlan = com.example.readalong.data.generator.GeneratorAnalysisProviderPolicy.plan(
         selectedAnalysisMode,
         com.example.readalong.data.generator.GeneratorAnalysisAvailability(
-            localReady = localAnalysisEngineReady && localAnalysisSelfTestPassed,
+            localReady = localAnalysisEngineReady,
             cloudReady = tokenSaved && payloadKeySaved,
             cloudPermitted = generatorPreferences.generatorCloudAllowed,
         ),
@@ -573,14 +573,14 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     Text("Text-analysis provider", style = MaterialTheme.typography.titleMedium)
                     Text("Mode: " + generatorPreferences.generatorAnalysisMode.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Local inference is separate from Qwen speech. Download the Qwen3 0.6B Instruct Q4_K_M model, then run the on-device self-test before enabling local-only, local-first, or hybrid analysis.",
+                        "Local inference is separate from Qwen speech. Download the Qwen3 0.6B Instruct Q4_K_M model to enable local analysis. The self-test is an optional diagnostic; it never blocks analysis or audiobook generation.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         "Local model: " + (if (localAnalysisModelReady) "downloaded and SHA-256 verified" else "not downloaded") +
                             " · engine: " + (if (localAnalysisEngineReady) "ready" else "not ready") +
-                            " · self-test: " + (if (localAnalysisSelfTestPassed) "passed for this app build" else "required") + " · 484 MB",
+                            " · self-test: " + (if (localAnalysisSelfTestPassed) "passed (optional)" else "not run (optional)") + " · 484 MB",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -596,7 +596,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                     localAnalysisMemoryReady = memoryStatus.ready
                                     localAnalysisMemoryMessage = memoryStatus.message
                                     localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
-                                    app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
                                     message = if (localAnalysisEngineReady) "Local Qwen3 model downloaded, verified, and ready for on-device analysis." else "Model downloaded and verified, but the native inference library is unavailable on this build."
                                 } catch (failure: Exception) {
                                     message = failure.message ?: "Could not download the local analysis model."
@@ -612,7 +611,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                     .onSuccess {
                                         localAnalysisModelReady = false
                                         localAnalysisEngineReady = false
-                                        app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
                                         message = "Local analysis model deleted."
                                     }
                                     .onFailure { message = it.message ?: "Could not delete the model." }
@@ -672,7 +670,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     throw cancelled
                                 } catch (failure: Exception) {
-                                    app.appPreferences.update { it.copy(generatorLocalAnalysisValidatedVersion = "") }
                                     localAnalysisTestMessage = failure.message ?: "Local model self-test failed."
                                     com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-self-test-error", "Local model failed on-device self-test", failure)
                                 } finally {
@@ -681,7 +678,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 }
                             }
                         },
-                    ) { Text(if (localAnalysisTestBusy) "Testing local model…" else "Test local model") }
+                    ) { Text(if (localAnalysisTestBusy) "Testing local model…" else "Optional self-test") }
                     localAnalysisTestMessage?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1354,7 +1351,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             OutlinedButton(
-                                enabled = localAnalysisEngineReady && localAnalysisSelfTestPassed && !loading &&
+                                enabled = localAnalysisEngineReady && !loading &&
                                     (chapterCountByProject[project.id] ?: 0) > 0,
                                 onClick = {
                                     loading = true
@@ -1879,7 +1876,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                     chunkIndex >= 0 && chunkIndex !in comparedChunkIndices
                                 }
                                 val localVerificationMode = generatorPreferences.generatorAnalysisMode in setOf("CLOUD_FIRST", "HYBRID")
-                                if (pendingLocalChunks > 0 && localVerificationMode && localAnalysisEngineReady && localAnalysisSelfTestPassed) {
+                                if (pendingLocalChunks > 0 && localVerificationMode && localAnalysisEngineReady) {
                                     OutlinedButton(
                                         enabled = !loading && !localVerificationBusy,
                                         onClick = {
@@ -2232,7 +2229,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                 val currentMode = runCatching {
                                                     com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
                                                 }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST)
-                                                val shouldVerifyLocally = localAnalysisEngineReady && localAnalysisSelfTestPassed &&
+                                                val shouldVerifyLocally = localAnalysisEngineReady &&
                                                     currentMode in setOf(
                                                         com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST,
                                                         com.example.readalong.data.generator.GeneratorAnalysisMode.HYBRID,
