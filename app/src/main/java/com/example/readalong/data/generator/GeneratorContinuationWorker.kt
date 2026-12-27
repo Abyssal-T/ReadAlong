@@ -3,6 +3,7 @@ package com.example.readalong.data.generator
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -31,8 +32,16 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
         val projectId = inputData.getString(KEY_PROJECT_ID) ?: return Result.failure()
         val project = app.generatorRepository.getProject(projectId) ?: return Result.failure()
         val startedAt = System.currentTimeMillis()
+        com.example.readalong.data.diagnostics.DebugLog.record(
+            app, "generator-worker-start",
+            "Continuation worker started; project=${projectId.take(24)}; workId=$id; attempt=$runAttemptCount; sdk=${android.os.Build.VERSION.SDK_INT}",
+        )
         try {
             setForeground(foregroundInfo(project.title, "Preparing your audiobook…"))
+            com.example.readalong.data.diagnostics.DebugLog.record(
+                app, "generator-worker-foreground",
+                "Foreground execution established; workId=$id; serviceType=${foregroundServiceTypeName()}",
+            )
             report("Preparing your audiobook", 0, null, startedAt)
             if (!app.generatorAnalysisModelStore.status().verified) {
                 report("Downloading the on-device story model", 0, null, startedAt)
@@ -139,7 +148,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            com.example.readalong.data.diagnostics.DebugLog.record(app, "full-audiobook-pipeline-error", "Background audiobook continuation stopped; saved segment checkpoints are retained.", failure)
+            com.example.readalong.data.diagnostics.DebugLog.record(app, "full-audiobook-pipeline-error", "Background audiobook continuation stopped; workId=$id; attempt=$runAttemptCount; saved segment checkpoints are retained.", failure)
             return Result.failure(workDataOf("error" to (failure.message ?: "Audiobook continuation failed.")))
         }
     }
@@ -169,7 +178,24 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
         if (android.os.Build.VERSION.SDK_INT >= 26) {
             manager?.createNotificationChannel(NotificationChannel(channelId, "Audiobook generation", NotificationManager.IMPORTANCE_LOW))
         }
-        return ForegroundInfo(NOTIFICATION_ID, notification(title, message))
+        val notification = notification(title, message)
+        // WorkManager's default ForegroundInfo type is 0. Android 14+ rejects that when
+        // targetSdk is current, even though SystemForegroundService declares the types.
+        // Media processing is the correct Android 15+ category for local audio synthesis;
+        // older Android releases use dataSync, which is also declared in the manifest.
+        return when {
+            android.os.Build.VERSION.SDK_INT >= 35 ->
+                ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
+            android.os.Build.VERSION.SDK_INT >= 29 ->
+                ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            else -> ForegroundInfo(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun foregroundServiceTypeName(): String = when {
+        android.os.Build.VERSION.SDK_INT >= 35 -> "mediaProcessing"
+        android.os.Build.VERSION.SDK_INT >= 29 -> "dataSync"
+        else -> "legacy"
     }
 
     private fun notification(title: String, message: String) =
