@@ -52,7 +52,7 @@ fun ImportControls(model: ImportViewModel, onFolders: () -> Unit, onBook: (Strin
         SourceButton(shades[2], com.example.readalong.R.drawable.ic_play, "Add audio files", null, true, Modifier.heightIn(min = 64.dp), large = true) {
             choosing = false; files.launch(arrayOf("audio/*", "application/octet-stream", "video/mp4"))
         }
-        SourceButton(shades[3], com.example.readalong.R.drawable.ic_headphones, "Import from Audible", null, true, Modifier.heightIn(min = 64.dp), large = true) {
+        SourceButton(shades.getOrElse(3) { shades.last() }, com.example.readalong.R.drawable.ic_headphones, "Import from Audible", null, true, Modifier.heightIn(min = 64.dp), large = true) {
             choosing = false; audible = true
         }
         TextButton(onClick = { choosing = false; onFolders() }, modifier = Modifier.heightIn(min = 44.dp)) {
