@@ -171,7 +171,7 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
                         val menuIcon: @Composable (Int) -> Unit = { Icon(painterResource(it), null, Modifier.size(22.dp), tint = colors.onSurfaceVariant) }
                         if (!book.isDemo) {
                             DropdownMenuItem(text = { Text(tr("Adjust word highlight timing")) },
-                                leadingIcon = { menuIcon(R.drawable.ic_tune) },
+                                leadingIcon = { menuIcon(R.drawable.ic_sync) },
                                 onClick = { menu = false; syncOffsetDraft = syncOffsetMs.toFloat(); showSyncOffset = true },
                                 modifier = Modifier.testTag("menu_word_sync_offset"))
                             DropdownMenuItem(text = { Text(tr(if (epub != null) "Replace matching EPUB" else "Add matching EPUB"), fontWeight = FontWeight.SemiBold) },
