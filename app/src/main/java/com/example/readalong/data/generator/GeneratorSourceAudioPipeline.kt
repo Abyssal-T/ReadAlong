@@ -5,6 +5,8 @@ import android.net.Uri
 import com.example.readalong.data.transcription.SpeechModelStore
 import com.example.readalong.data.transcription.WhistleTranscriptionEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import java.security.MessageDigest
 import kotlinx.coroutines.flow.collect
 import org.json.JSONObject
 
@@ -117,6 +119,44 @@ class GeneratorSourceAudioPipeline(
             .toString()
         repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "completed")
 
+        val systemTtsSelected = com.example.readalong.data.preferences.AppPreferencesStore(app)
+            .preferences.first().generatorTtsEngine == "SYSTEM"
+        if (systemTtsSelected) {
+            onProgress("Preparing Android system speech for the single narrator…")
+            val narrator = repository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
+                ?: error("The narrator record is missing.")
+            val profileId = "android-system-${projectId}"
+            val existing = repository.getVoiceProfile(profileId)
+            val now = System.currentTimeMillis()
+            val fingerprint = MessageDigest.getInstance("SHA-256")
+                .digest("android-system-tts|${projectId}".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            repository.saveVoiceProfile(
+                GeneratorVoiceProfileEntity(
+                    id = profileId,
+                    projectId = projectId,
+                    castMemberId = narrator.id,
+                    designPrompt = "Android system TTS fallback; uses the device's configured speech voice.",
+                    provider = "android-system-tts",
+                    modelVersion = "android-system",
+                    fingerprint = fingerprint,
+                    status = "ready",
+                    createdAt = existing?.createdAt ?: now,
+                    updatedAt = now,
+                )
+            )
+            repository.assignVoiceProfile(narrator.id, profileId)
+            repository.saveDiarizationState(projectId, state.audioUri, state.durationMs, checkpoint, "completed")
+            return GeneratorSourceAudioPipelineResult(
+                detectedSpeakers = detectedSpeakers,
+                diarizedTurns = diarizedTurnCount,
+                transcriptPassages = transcriptCount,
+                matchedCharacters = 0,
+                recoveredVoices = 0,
+                unresolvedSpeakers = 0,
+                failures = emptyList(),
+            )
+        }
         onProgress("Cloning the single narrator voice from the source audiobook locally…")
         val recovery = GeneratorSourceVoiceRecovery(app, repository, speechGenerator)
         val recovered = recovery.recover(
