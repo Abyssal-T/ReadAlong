@@ -55,7 +55,20 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             }
             val memory = app.generatorAnalysisModelStore.memoryStatus()
             check(memory.ready) { memory.message }
-            check(app.generatorLocalAnalysisEngine.load()) { "The on-device story model couldn't start. Close other apps and try again." }
+            // Loading/verifying the local story model is not the same as analyzing the EPUB.
+            // Run the resumable chapter analyzer here so every continuation is based on the
+            // actual book text; each 4k chunk is validated and saved before moving on.
+            val localAnalysis = GeneratorLocalProjectAnalyzer(
+                repository = app.generatorRepository,
+                chapterReader = app.generatorChapterReader,
+                engine = app.generatorLocalAnalysisEngine,
+                buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
+                onProgress = { stage -> runBlocking { report(stage, 3, null, startedAt) } },
+            ).analyzeAll(projectId)
+            report(
+                "Story analysis complete · ${localAnalysis.completedChapters} of ${localAnalysis.completedChapters + localAnalysis.remainingChapters} chapters",
+                5, null, startedAt,
+            )
             check(app.speechModel.available()) { "ReadAlong needs its offline speech-recognition model. Install it once in Speech settings, then retry." }
             val sourceState = app.generatorRepository.getDiarizationState(projectId)
                 ?: error("I couldn't find the audiobook already matched to this book. Reopen the book and check its audio attachment.")
