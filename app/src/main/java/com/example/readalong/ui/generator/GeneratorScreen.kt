@@ -84,6 +84,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
     var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
     var qwenSpeechReady by remember { mutableStateOf(false) }
+    var chatterboxReady by remember { mutableStateOf(false) }
+    var chatterboxProgress by remember { mutableStateOf<String?>(null) }
+    val chatterboxModelStore = remember(context) { com.example.readalong.data.generator.HuggingFaceModelStore(File(context.filesDir, "generator/models")) }
     var qwenVoiceDesignReady by remember { mutableStateOf(false) }
     var localAnalysisModelReady by remember { mutableStateOf(false) }
     var localAnalysisEngineReady by remember { mutableStateOf(false) }
@@ -427,6 +430,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     LaunchedEffect(Unit) {
         diarizationModelsReady = withContext(Dispatchers.IO) { diarizationModelStore.status().installed }
         qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
+        chatterboxReady = withContext(Dispatchers.IO) { chatterboxModelStore.status().installed }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
         localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
         val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus() }
@@ -922,6 +926,55 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     }
                 }
     
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Hugging Face models", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Chatterbox Turbo ONNX · Q4F16 · MIT license. Downloads the pinned model files directly from Hugging Face, verifies every file with SHA-256, and keeps everything on this phone.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            if (chatterboxReady) "Model files installed and verified" else "Not downloaded · approximately 560 MB",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            enabled = !loading && !chatterboxReady,
+                            onClick = {
+                                loading = true
+                                chatterboxProgress = "Reading Hugging Face model manifest…"
+                                scope.launch {
+                                    try {
+                                        chatterboxModelStore.install { progress ->
+                                            scope.launch {
+                                                val percent = if (progress.totalBytes > 0L)
+                                                    (progress.downloadedBytes * 100L / progress.totalBytes).coerceIn(0L, 100L)
+                                                else 0L
+                                                chatterboxProgress = "$percent% · ${progress.fileName} · ${progress.completedFiles}/${progress.totalFiles} files"
+                                            }
+                                        }
+                                        chatterboxReady = chatterboxModelStore.status().installed
+                                        com.example.readalong.data.diagnostics.DebugLog.record(app, "model", "Hugging Face Chatterbox Turbo Q4F16 model downloaded and SHA-256 verified")
+                                        message = "Chatterbox Turbo model files are installed and verified on this phone. The Android inference adapter is not connected yet."
+                                    } catch (failure: Exception) {
+                                        com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Hugging Face model download failed", failure)
+                                        message = failure.message ?: "Could not download the Hugging Face model."
+                                    } finally {
+                                        loading = false
+                                        chatterboxProgress = null
+                                    }
+                                }
+                            },
+                        ) { Text(if (chatterboxReady) "Model installed" else "Download Chatterbox Turbo") }
+                        chatterboxProgress?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        Text(
+                            "This installs model files only. It does not switch generation away from Qwen or system TTS yet; the Android runtime and narrator-conditioning adapter must be integrated and tested separately.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
                 Text("Create a project from an imported EPUB", style = MaterialTheme.typography.titleMedium)
                 if (editions.isEmpty()) {
                     Text("No EPUB is attached to a library book yet. Open a book, import its EPUB, then return here.")
