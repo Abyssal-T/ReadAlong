@@ -82,13 +82,21 @@ class SpeakerEmbeddingClusterer(
             updateCentroid(selected, vector)
             created = false
         } else {
-            require(clusters.size < maximumSpeakers) {
-                "Speaker limit reached ($maximumSpeakers); review the diarization model output."
+            if (clusters.size >= maximumSpeakers) {
+                // A hard cap is a safety bound, not a reason to abort an otherwise valid
+                // audiobook. When all slots are occupied, fold the turn into its nearest
+                // existing identity instead of failing the entire source-audio preparation.
+                selected = best ?: clusters.values.firstOrNull()
+                    ?: error("Speaker clustering has no available identity.")
+                updateCentroid(selected, vector)
+                bestSimilarity = maxOf(bestSimilarity, -1.0)
+                created = false
+            } else {
+                selected = Cluster("speaker-%04d".format(nextSpeakerNumber++), 1, vector)
+                clusters[selected.id] = selected
+                bestSimilarity = 1.0
+                created = true
             }
-            selected = Cluster("speaker-%04d".format(nextSpeakerNumber++), 1, vector)
-            clusters[selected.id] = selected
-            bestSimilarity = 1.0
-            created = true
         }
         lastTurnStartMs = turn.startMs
         hasProcessedTurn = true
@@ -136,7 +144,7 @@ class SpeakerEmbeddingClusterer(
         val restoredLastStart = if (lastStartValue == null || lastStartValue == JSONObject.NULL) null else root.getLong("last_turn_start_ms")
         require(cursor >= 0 && next > 0 && (restoredLastStart == null || restoredLastStart >= 0 && restoredLastStart <= cursor)) { "Invalid speaker-clustering checkpoint cursor." }
         val array = root.getJSONArray("clusters")
-        require(array.length() <= maximumSpeakers) { "Checkpoint exceeds configured speaker limit." }
+        require(array.length() <= MAXIMUM_SPEAKERS_HARD_LIMIT) { "Checkpoint exceeds the supported speaker limit." }
         val restored = linkedMapOf<String, Cluster>()
         var dimensions: Int? = null
         for (index in 0 until array.length()) {
@@ -161,12 +169,33 @@ class SpeakerEmbeddingClusterer(
         require(next > (restored.keys.maxOfOrNull { it.substringAfter('-').toInt() } ?: 0)) {
             "Checkpoint speaker sequence would reuse an existing identity."
         }
-        clusters.putAll(restored)
+        if (maximumSpeakers == 1 && restored.size > 1) {
+            // Migrate older multi-speaker checkpoints into the single narrator identity.
+            // Weighted centroid merging preserves the learned voice direction and lets a
+            // resumed job continue without reprocessing the entire source audiobook.
+            val first = restored.values.first()
+            val combined = DoubleArray(first.centroid.size)
+            var observations = 0
+            restored.values.forEach { cluster ->
+                require(cluster.centroid.size == combined.size) { "Checkpoint has inconsistent embedding dimensions." }
+                cluster.centroid.forEachIndexed { index, value ->
+                    combined[index] += value.toDouble() * cluster.observations
+                }
+                observations = Math.addExact(observations, cluster.observations)
+            }
+            val merged = normalized(FloatArray(combined.size) { combined[it].toFloat() })
+            clusters["speaker-0001"] = Cluster("speaker-0001", observations, merged)
+            nextSpeakerNumber = 2
+            embeddingDimensions = merged.size
+        } else {
+            require(restored.size <= maximumSpeakers) { "Checkpoint exceeds configured speaker limit." }
+            clusters.putAll(restored)
+            nextSpeakerNumber = next
+            embeddingDimensions = dimensions
+        }
         processedThroughMs = cursor
         lastTurnStartMs = restoredLastStart ?: 0L
         hasProcessedTurn = restoredLastStart != null
-        nextSpeakerNumber = next
-        embeddingDimensions = dimensions
     }
 
     private fun updateCentroid(cluster: Cluster, incoming: FloatArray) {
