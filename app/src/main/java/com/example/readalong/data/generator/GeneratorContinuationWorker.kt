@@ -198,11 +198,20 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
 
     private suspend fun report(stage: String, percent: Int, etaMs: Long?, startedAt: Long) {
         val safePercent = percent.coerceIn(0, 100)
+        val elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+        // Prefer measured work-unit throughput when available. During preparation stages,
+        // fall back to whole-pipeline progress so the queue does not remain "calculating"
+        // for the entire analysis/model-preparation phase.
+        val progressEta = if (etaMs == null && safePercent >= 1 && elapsedMs >= 8_000L) {
+            (elapsedMs.toDouble() * (100 - safePercent).coerceAtLeast(0) / safePercent)
+                .toLong().coerceIn(0L, 48L * 60L * 60L * 1000L)
+        } else null
+        val resolvedEta = etaMs ?: progressEta
         setProgress(workDataOf(
             KEY_STAGE to stage,
             KEY_PERCENT to safePercent,
-            KEY_ETA_MS to (etaMs ?: -1L),
-            KEY_ELAPSED_MS to (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+            KEY_ETA_MS to (resolvedEta ?: -1L),
+            KEY_ELAPSED_MS to elapsedMs,
         ))
         applicationContext.getSystemService(NotificationManager::class.java)?.notify(
             NOTIFICATION_ID,
@@ -211,9 +220,12 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
     }
 
     private fun eta(done: Int, total: Int, stageStartedAt: Long): Long? {
-        if (done < 2 || total <= done) return null
+        if (done < 1 || total <= done) return null
         val elapsed = (System.currentTimeMillis() - stageStartedAt).coerceAtLeast(1L)
-        return (elapsed.toDouble() / done * (total - done)).toLong().coerceAtLeast(0L)
+        // One completed unit is enough for a fast provisional estimate. It is replaced
+        // continuously by the measured throughput as more segments finish.
+        return (elapsed.toDouble() / done * (total - done)).toLong()
+            .coerceIn(0L, 48L * 60L * 60L * 1000L)
     }
 
     private fun foregroundInfo(title: String, message: String): ForegroundInfo {
