@@ -946,13 +946,15 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             "Voice profile is already assigned to a different cast member."
         }
         require(
-            profile.status == "ready" &&
-                !profile.referenceAudioPath.isNullOrBlank() &&
-                !profile.referenceAudioSha256.isNullOrBlank() &&
-                !profile.reusablePromptPath.isNullOrBlank() &&
-                !profile.reusablePromptSha256.isNullOrBlank()
+            profile.status == "ready" && (
+                profile.provider == "android-system-tts" ||
+                    (!profile.referenceAudioPath.isNullOrBlank() &&
+                        !profile.referenceAudioSha256.isNullOrBlank() &&
+                        !profile.reusablePromptPath.isNullOrBlank() &&
+                        !profile.reusablePromptSha256.isNullOrBlank())
+            )
         ) {
-            "Voice profile must have verified reference audio and a reusable voice prompt before assignment."
+            "Voice profile must be ready and contain either a supported system TTS provider or a verified reusable neural voice prompt."
         }
         val now = System.currentTimeMillis()
         if (castMember.voiceProfileId != profileId) {
