@@ -97,8 +97,22 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
                 val observer = Observer<List<WorkInfo>> { infos ->
                     trySend(infos.orEmpty().map { info -> project.title to info })
                 }
-                liveData.observeForever(observer)
-                awaitClose { liveData.removeObserver(observer) }
+                // LiveData observer registration/removal is main-thread-only. This flow is
+                // collected on IO below, so marshal both lifecycle operations explicitly.
+                withContext(Dispatchers.Main.immediate) {
+                    com.example.readalong.data.diagnostics.DebugLog.record(
+                        app, "queue-work-observer", "Registering continuation observer for project " + project.id.take(12)
+                    )
+                    liveData.observeForever(observer)
+                }
+                awaitClose {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        liveData.removeObserver(observer)
+                        com.example.readalong.data.diagnostics.DebugLog.record(
+                            app, "queue-work-observer", "Removed continuation observer for project " + project.id.take(12)
+                        )
+                    }
+                }
             }
         }
         if (flows.isEmpty()) flowOf(emptyList()) else combine(flows) { it.flatMap { group -> group } }
@@ -151,6 +165,10 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
 
 @Composable
 fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> Unit = {}, onOpenGenerator: () -> Unit = {}) {
+    val queueContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    LaunchedEffect(Unit) {
+        com.example.readalong.data.diagnostics.DebugLog.record(queueContext, "screen-open", "Queue screen opened")
+    }
     val loaded by model.books.collectAsStateWithLifecycle()
     val generatorJobs by model.generatorJobs.collectAsStateWithLifecycle()
     val generatorProgress by model.generatorProgress.collectAsStateWithLifecycle()

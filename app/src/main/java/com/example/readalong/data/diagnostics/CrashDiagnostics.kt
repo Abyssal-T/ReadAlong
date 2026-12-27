@@ -10,13 +10,16 @@ object CrashDiagnostics {
         Thread.setDefaultUncaughtExceptionHandler { thread, failure ->
             try {
                 val report = buildString {
-                    append("${System.currentTimeMillis()} · ${android.os.Build.MODEL} · API ${android.os.Build.VERSION.SDK_INT}\n")
+                    append("ReadAlong v${com.example.readalong.BuildConfig.VERSION_NAME} (${com.example.readalong.BuildConfig.VERSION_CODE})\n")
+                    append("${System.currentTimeMillis()} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} · API ${android.os.Build.VERSION.SDK_INT}\n")
+                    append("Fatal thread: ${thread.name} (id=${thread.id})\n")
                     generateSequence(failure) { it.cause }.take(8).forEach { cause ->
                         append(cause.javaClass.name).append('\n')
                         cause.stackTrace.take(32).forEach { append(it.toString()).append('\n') }
                     }
                 }.take(16000)
                 File(context.filesDir, "last-crash.txt").writeText(report)
+                DebugLog.record(context, "fatal-crash", "Uncaught exception on thread ${thread.name}", failure)
             } catch (_: Throwable) { }
             previous?.uncaughtException(thread, failure)
         }

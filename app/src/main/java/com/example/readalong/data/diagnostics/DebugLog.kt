@@ -30,7 +30,10 @@ object DebugLog {
             sanitize(message).take(2_000)
         }
         val entry = buildString {
-            append(timestamp.get().format(Date())).append(" [").append(safeCategory).append("] ")
+            append(timestamp.get().format(Date()))
+                .append(" [v").append(com.example.readalong.BuildConfig.VERSION_NAME)
+                .append("+").append(com.example.readalong.BuildConfig.VERSION_CODE).append("]")
+                .append(" [").append(safeCategory).append("] ")
             append(safeMessage)
             error?.let { failure ->
                 // Exception messages can contain source excerpts, file contents, or signed URLs.
@@ -44,7 +47,7 @@ object DebugLog {
                 generateSequence(failure.cause) { it.cause }.take(4).forEach { cause ->
                     append("\ncaused_by=").append(cause.javaClass.name)
                 }
-                failure.stackTrace.take(12).forEach { frame -> append("\n  at ").append(sanitize(frame.toString()).take(300)) }
+                failure.stackTrace.take(48).forEach { frame -> append("\n  at ").append(sanitize(frame.toString()).take(300)) }
             }
             append('\n')
         }
@@ -62,8 +65,11 @@ object DebugLog {
 
     fun read(context: Context): String = synchronized(lock) {
         runCatching {
-            File(context.applicationContext.filesDir, FILE_NAME)
+            val version = "ReadAlong v" + com.example.readalong.BuildConfig.VERSION_NAME + " (" + com.example.readalong.BuildConfig.VERSION_CODE + ")"
+            val device = android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " · Android " + android.os.Build.VERSION.RELEASE + " · API " + android.os.Build.VERSION.SDK_INT
+            val contents = File(context.applicationContext.filesDir, FILE_NAME)
                 .takeIf { it.isFile }?.readText()?.takeLast(MAX_BYTES) ?: "No debug events recorded yet."
+            version + "\n" + device + "\n--- Newest events below; each event carries its own app version. Older entries without a version tag are from earlier builds. ---\n" + contents
         }.getOrDefault("Debug log unavailable.")
     }
 
