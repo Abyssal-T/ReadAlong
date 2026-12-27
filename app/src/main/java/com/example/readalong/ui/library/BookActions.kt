@@ -58,6 +58,13 @@ class BookActionsViewModel(private val app: ReadAlongApplication) : ViewModel() 
         android.widget.Toast.makeText(app, tr("EPUB added. It's matched to the audio as the ReadAlong is made."), android.widget.Toast.LENGTH_LONG).show()
         onAdded()
     }
+    /** Attaches audio to an EPUB-first library entry without creating a duplicate book. */
+    fun attachAudio(book: Book, uris: List<Uri>, onAttached: () -> Unit) = action {
+        app.audioImporter.replaceMissingAudio(book.id, uris)
+        app.processing.imported(book.id)
+        android.widget.Toast.makeText(app, tr("Audiobook attached. Open the book to make its ReadAlong."), android.widget.Toast.LENGTH_LONG).show()
+        onAttached()
+    }
     fun dismissError() { error.value = null }
     private fun action(work: suspend () -> Unit) { viewModelScope.launch {
         if (busy.value) return@launch
@@ -84,6 +91,9 @@ fun BookActions(book: Book, model: BookActionsViewModel, onDismiss: () -> Unit) 
     val error by model.error.collectAsStateWithLifecycle()
     val epub by remember(book.id) { model.epub(book) }.collectAsStateWithLifecycle(null)
     val epubPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { uri -> model.addEpub(book, uri, onDismiss) } }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) model.attachAudio(book, uris, onDismiss)
+    }
     val cover = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { uri -> model.edit(book, cover = uri) } }
     var sound by rememberSaveable(book.id) { mutableStateOf(false) }
     var collectionsOpen by rememberSaveable(book.id) { mutableStateOf(false) }
@@ -121,6 +131,12 @@ fun BookActions(book: Book, model: BookActionsViewModel, onDismiss: () -> Unit) 
             com.example.readalong.ui.components.SheetRow(if (epub == null) "Add matching EPUB" else "Replace matching EPUB",
                 { epubPicker.launch(arrayOf("application/epub+zip", "application/octet-stream")) }, Modifier.testTag("book_add_epub"),
                 icon = R.drawable.ic_book, enabled = !busy, highlight = true)
+        }
+        if (!book.isDemo && book.mediaState != "AVAILABLE") item {
+            com.example.readalong.ui.components.SheetRow("Attach audiobook",
+                { audioPicker.launch(arrayOf("audio/*", "application/octet-stream", "video/mp4")) },
+                Modifier.testTag("book_attach_audiobook"), icon = R.drawable.ic_headphones,
+                supporting = "Add audio to this EPUB without creating another book", enabled = !busy, highlight = true)
         }
         if (collectionApp != null) item {
             val inside = collections.filter { book.id in it.bookIds }.sortedBy { it.name.lowercase() }
