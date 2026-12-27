@@ -150,6 +150,10 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
         val state = books.value?.firstOrNull { it.item.bookId == newFirst }?.item?.state
         if (state !in activeStates) repository.playQueued(newFirst)
     }
+    fun cancelContinuation(workId: java.util.UUID) {
+        com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-cancel-request", "User cancelled continuation work; workId=$workId")
+        WorkManager.getInstance(app).cancelWorkById(workId)
+    }
     fun dismissError() { mutableError.value = null }
     private fun action(block: suspend () -> Unit) { viewModelScope.launch {
         try { mutableError.value = null; block() }
@@ -257,7 +261,12 @@ fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> U
                             } else if (info.state == WorkInfo.State.SUCCEEDED) {
                                 Text("Generated audio is saved; M4B packaging is underway.", style = MaterialTheme.typography.bodySmall)
                             }
-                            TextButton(onClick = onOpenGenerator) { Text("Open audiobook") }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = onOpenGenerator) { Text("Open audiobook") }
+                                if (info.state == WorkInfo.State.RUNNING || info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.BLOCKED) {
+                                    TextButton(onClick = { model.cancelContinuation(info.id) }) { Text("Cancel") }
+                                }
+                            }
                         }
                     }
                 }

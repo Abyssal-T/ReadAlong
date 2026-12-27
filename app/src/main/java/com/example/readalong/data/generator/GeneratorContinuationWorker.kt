@@ -18,6 +18,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -99,45 +100,66 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             val chapterCount = app.generatorRepository.getChapterCount(projectId)
             check(cursor.chapterOrdinal in 0 until chapterCount) { "Your original audiobook already reaches the end of this EPUB." }
             val planner = GeneratorChapterSegmentPlanner(app.generatorRepository, app.generatorChapterReader)
-            val chapters = ArrayList<GeneratorChapterEntity>()
+            // Keep only a single bounded page of chapter entities in memory. A 10,000-chapter
+            // EPUB must not become a 10,000-object in-memory work list.
+            var totalSegments = 0
             var offset = cursor.chapterOrdinal
             while (offset < chapterCount) {
                 val page = app.generatorRepository.getChapterPage(projectId, offset, 100)
                 check(page.isNotEmpty()) { "Chapter paging ended unexpectedly." }
                 for (chapter in page) {
-                    val plan = planner.planChapterFromCursor(
+                    planner.planChapterFromCursor(
                         projectId, chapter.id,
                         if (chapter.ordinal == cursor.chapterOrdinal) cursor.startBlockOffset else 0,
                         if (chapter.ordinal == cursor.chapterOrdinal) cursor.startCharOffset else 0,
                     )
-                    if (plan.createdOrReusedSegments > 0) chapters += chapter
+                    totalSegments = Math.addExact(totalSegments, app.generatorRepository.getChapterSegmentCount(projectId, chapter.id))
                 }
                 offset += page.size
             }
-            val totalSegments = chapters.sumOf { app.generatorRepository.getChapterSegmentCount(projectId, it.id) }.coerceAtLeast(1)
+            totalSegments = totalSegments.coerceAtLeast(1)
             var generated = 0
             var aligned = 0
             val generationStarted = System.currentTimeMillis()
-            for (chapter in chapters) {
-                report("Creating chapter ${chapter.ordinal + 1} of $chapterCount", 10 + (generated * 55 / totalSegments), eta(generated, totalSegments, generationStarted), startedAt)
-                app.generatorQwenSpeechGenerator.generateChapterSegments(projectId, chapter.id) { done, total, _ ->
-                    val current = generated + done.coerceAtMost(total)
-                    val pct = 10 + (current * 55 / totalSegments)
-                    runBlocking { report("Creating chapter ${chapter.ordinal + 1} · part $done of $total", pct, eta(current, totalSegments, generationStarted), startedAt) }
+            offset = cursor.chapterOrdinal
+            while (offset < chapterCount) {
+                ensureActive()
+                val page = app.generatorRepository.getChapterPage(projectId, offset, 100)
+                check(page.isNotEmpty()) { "Chapter paging ended unexpectedly during generation." }
+                for (chapter in page) {
+                    ensureActive()
+                    val count = app.generatorRepository.getChapterSegmentCount(projectId, chapter.id)
+                    if (count == 0) continue
+                    report("Creating chapter ${chapter.ordinal + 1} of $chapterCount", 10 + (generated * 55 / totalSegments), eta(generated, totalSegments, generationStarted), startedAt)
+                    app.generatorQwenSpeechGenerator.generateChapterSegments(projectId, chapter.id) { done, total, _ ->
+                        val current = generated + done.coerceAtMost(total)
+                        val pct = 10 + (current * 55 / totalSegments)
+                        runBlocking { report("Creating chapter ${chapter.ordinal + 1} · part $done of $total", pct, eta(current, totalSegments, generationStarted), startedAt) }
+                    }
+                    generated += count
                 }
-                generated += app.generatorRepository.getChapterSegmentCount(projectId, chapter.id)
+                offset += page.size
             }
             val alignStarted = System.currentTimeMillis()
             var alignedUnits = 0
-            for (chapter in chapters) {
-                val count = app.generatorRepository.getChapterSegmentCount(projectId, chapter.id).coerceAtLeast(1)
-                val result = app.generatorSegmentAligner.alignChapter(projectId, chapter.id, ::wavDurationMs) { done, total, _ ->
-                    val current = alignedUnits + done.coerceAtMost(total)
-                    runBlocking { report("Syncing chapter ${chapter.ordinal + 1} · part $done of $total", 65 + (current * 30 / totalSegments), eta(current, totalSegments, alignStarted), startedAt) }
+            offset = cursor.chapterOrdinal
+            while (offset < chapterCount) {
+                ensureActive()
+                val page = app.generatorRepository.getChapterPage(projectId, offset, 100)
+                check(page.isNotEmpty()) { "Chapter paging ended unexpectedly during alignment." }
+                for (chapter in page) {
+                    ensureActive()
+                    val count = app.generatorRepository.getChapterSegmentCount(projectId, chapter.id)
+                    if (count == 0) continue
+                    val result = app.generatorSegmentAligner.alignChapter(projectId, chapter.id, ::wavDurationMs) { done, total, _ ->
+                        val current = alignedUnits + done.coerceAtMost(total)
+                        runBlocking { report("Syncing chapter ${chapter.ordinal + 1} · part $done of $total", 65 + (current * 30 / totalSegments), eta(current, totalSegments, alignStarted), startedAt) }
+                    }
+                    aligned += result.aligned + result.alreadyAligned
+                    check(result.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
+                    alignedUnits += count
                 }
-                aligned += result.aligned + result.alreadyAligned
-                check(result.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
-                alignedUnits += count
+                offset += page.size
             }
             report("Packaging your audiobook", 97, null, startedAt)
             app.generatorM4BExportCoordinator.submitExport(projectId, onProgress = { value ->
