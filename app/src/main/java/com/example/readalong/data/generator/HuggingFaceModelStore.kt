@@ -64,9 +64,12 @@ class HuggingFaceModelStore(private val root: File) {
             lines.firstOrNull() == "$REPOSITORY@$REVISION" &&
                 REQUIRED.all { path ->
                     val parts = lines.firstOrNull { it.startsWith("$path|") }?.split("|") ?: return@all false
-                    parts.size == 3 && File(dir, path).isFile &&
-                        File(dir, path).length() == parts[1].toLongOrNull() &&
-                        parts[2].matches(Regex("[a-f0-9]{64}"))
+                    val target = File(dir, path)
+                    val marker = File(dir, ".${path.replace('/', '_')}.verified")
+                    parts.size == 3 && target.isFile &&
+                        target.length() == parts[1].toLongOrNull() &&
+                        parts[2].matches(Regex("[a-f0-9]{64}")) &&
+                        runCatching { marker.readText().trim() == "${parts[2]}:${target.length()}:${target.lastModified()}" }.getOrDefault(false)
                 }
         }.getOrDefault(false)
         return HuggingFaceModelStatus(
@@ -156,7 +159,7 @@ class HuggingFaceModelStore(private val root: File) {
             }
             if (target.exists()) check(target.delete()) { "Could not replace existing model file." }
             check(partial.renameTo(target)) { "Could not install ${file.path}." }
-            marker.writeText("${file.sha256}:${file.size}")
+            marker.writeText("${file.sha256}:${file.size}:${target.lastModified()}")
             completed++
             completedBytes += file.size
             onProgress(HuggingFaceModelProgress(file.path.substringAfterLast('/'), completedBytes, total, completed, selected.size))
