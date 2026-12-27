@@ -6,8 +6,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.data.diagnostics.CrashDiagnostics
@@ -15,7 +15,7 @@ import com.example.readalong.data.diagnostics.CrashDiagnostics
 @Composable
 internal fun CrashCenterScreen(app: ReadAlongApplication, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val clipboard = LocalClipboard.current
+    val clipboard = LocalClipboardManager.current
     var report by remember { mutableStateOf("") }
     var copied by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -45,7 +45,7 @@ internal fun CrashCenterScreen(app: ReadAlongApplication, onBack: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
-                    clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("ReadAlong crash report", report)))
+                    clipboard.setText(AnnotatedString(report))
                     copied = true
                 }, enabled = report.isNotBlank()) { Text(if (copied) "Copied" else "Copy full report") }
                 OutlinedButton(onClick = { refresh(); copied = false }) { Text("Refresh") }
