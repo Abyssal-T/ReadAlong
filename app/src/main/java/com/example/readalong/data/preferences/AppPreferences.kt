@@ -70,6 +70,7 @@ data class AppPreferences(
     val generatorCloudFallbackAllowed: Boolean = false,
     /** App version for which the installed local model completed its on-device smoke test. */
     val generatorLocalAnalysisValidatedVersion: String = "",
+    val generatorTtsEngine: String = "QWEN",
 )
 
 val ResumeRewinds = listOf("OFF", "SHORT", "LONG", "SMART", "SENTENCE")
@@ -125,6 +126,7 @@ class AppPreferencesStore(private val context: Context) {
         p[booleanPreferencesKey("generator_cloud_allowed")] ?: true,
         p[booleanPreferencesKey("generator_cloud_fallback_allowed")] ?: false,
         p[stringPreferencesKey("generator_local_analysis_validated_version")] ?: "",
+        p[stringPreferencesKey("generator_tts_engine")]?.takeIf { it in setOf("QWEN", "SYSTEM") } ?: "QWEN",
     )
     val preferences = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map(::decode)
     suspend fun update(change: (AppPreferences) -> AppPreferences) {
@@ -176,6 +178,7 @@ class AppPreferencesStore(private val context: Context) {
         p[booleanPreferencesKey("generator_cloud_allowed")] = value.generatorCloudAllowed
         p[booleanPreferencesKey("generator_cloud_fallback_allowed")] = value.generatorCloudFallbackAllowed
         p[stringPreferencesKey("generator_local_analysis_validated_version")] = value.generatorLocalAnalysisValidatedVersion.take(64)
+        p[stringPreferencesKey("generator_tts_engine")] = value.generatorTtsEngine.takeIf { it in setOf("QWEN", "SYSTEM") } ?: "QWEN"
         }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.readalong.ui.launch.LaunchAppearance.request(context, decode(saved)) }
     }
