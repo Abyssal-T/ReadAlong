@@ -68,6 +68,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val generatorPreferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
     val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
     var aiModePicker by remember { mutableStateOf(false) }
+    var ttsEngineMenu by remember { mutableStateOf(false) }
     var showStudioTools by remember { mutableStateOf(false) }
     var showAdvancedWorkspace by remember { mutableStateOf(false) }
     var activeProjectId by remember { mutableStateOf<String?>(null) }
@@ -600,6 +601,40 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Speech engine", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (generatorPreferences.generatorTtsEngine == "SYSTEM")
+                                "Android system TTS · uses the voice and language installed on your phone. This is a temporary, non-cloned fallback."
+                            else
+                                "Qwen neural TTS · local voice cloning. Chatterbox integration is being prepared.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { ttsEngineMenu = true }) {
+                                Text(if (generatorPreferences.generatorTtsEngine == "SYSTEM") "Android system TTS" else "Qwen neural TTS")
+                            }
+                            DropdownMenu(expanded = ttsEngineMenu, onDismissRequest = { ttsEngineMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Android system TTS") },
+                                    onClick = {
+                                        ttsEngineMenu = false
+                                        scope.launch { app.appPreferences.update { it.copy(generatorTtsEngine = "SYSTEM") } }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Qwen neural TTS") },
+                                    onClick = {
+                                        ttsEngineMenu = false
+                                        scope.launch { app.appPreferences.update { it.copy(generatorTtsEngine = "QWEN") } }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
                 Text("Your audiobook projects", style = MaterialTheme.typography.titleLarge)
