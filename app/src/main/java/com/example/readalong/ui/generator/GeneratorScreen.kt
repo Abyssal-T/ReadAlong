@@ -452,10 +452,24 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
             project.id to runCatching { app.generatorRepository.getCastMembers(project.id) }.getOrDefault(emptyList())
         }
         projects.forEach { project ->
-            runCatching {
-                loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
-            }.onFailure { failure ->
-                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-page-load-error", "Could not load the current chapter page.", failure)
+            val requestedPage = chapterPageByProject[project.id] ?: 0
+            try {
+                loadProjectChapterPage(project.id, requestedPage)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                // Navigation or a newer project update can cancel this effect. Cancellation is
+                // control flow, not a generator failure; never swallow or report it as an error.
+                throw cancelled
+            } catch (failure: Exception) {
+                // Keep safe context separate from the exception event. DebugLog intentionally
+                // suppresses arbitrary exception messages because libraries may include book text
+                // or private paths in them.
+                com.example.readalong.data.diagnostics.DebugLog.record(
+                    app, "generator-page-load-context",
+                    "Chapter page load failed; project=${project.id.take(12)}; page=$requestedPage",
+                )
+                com.example.readalong.data.diagnostics.DebugLog.record(
+                    app, "generator-page-load-error", "Could not load the current chapter page.", failure,
+                )
             }
         }
         exportsByProject = projects.associate { project ->
