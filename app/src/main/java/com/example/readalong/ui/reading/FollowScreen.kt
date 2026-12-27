@@ -264,7 +264,7 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                 if (immersive) chromeVisible = false
             }
         }
-        LaunchedEffect(start?.generation, state.positionMs / 1000, following, readingOnly, items.itemCount, layouts[start?.index], panel, fullScreen, contentReady) {
+        LaunchedEffect(start?.generation, state.positionMs / 1000, model.syncOffsetMs.value, following, readingOnly, items.itemCount, layouts[start?.index], panel, fullScreen, contentReady) {
             val target = start ?: return@LaunchedEffect
             if (items.itemCount == 0) return@LaunchedEffect
             if (positioned != target.generation) {
@@ -302,12 +302,15 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                     pendingTapSeek = null
                     return@LaunchedEffect
                 }
+                // Apply the user correction only to text/highlight lookup. Playback time,
+                // seeking, bookmarks and the saved listening position remain untouched.
+                val highlightPositionMs = model.highlightPositionMs(state.positionMs)
                 val timed = nearby.any { passage ->
-                    passage.imported == target.imported && if (passage.anchors.isEmpty()) state.positionMs in passage.startMs until passage.endMs
-                    else passage.anchors.any { state.positionMs in it.startMs until it.endMs }
+                    passage.imported == target.imported && if (passage.anchors.isEmpty()) highlightPositionMs in passage.startMs until passage.endMs
+                    else passage.anchors.any { highlightPositionMs in it.startMs until it.endMs }
                 }
                 if (!timed) return@LaunchedEffect // Keep the last passage through music or unprepared intervals.
-                val requested = model.indexAt(state.positionMs)
+                val requested = model.indexAt(highlightPositionMs)
                 // A database lookup can suspend while switching editions empties the pager.
                 val count = items.itemCount
                 if (count == 0 || start?.generation != target.generation) return@LaunchedEffect
@@ -318,12 +321,12 @@ fun FollowScreen(book: Book, state: PlaybackState, playback: PlaybackControls, m
                 }
                 // A long paragraph can span several screens. Follow its active anchor's line, too.
                 val paragraph = if (index < items.itemCount) items.peek(index) else null
-                val anchor = paragraph?.anchors?.firstOrNull { state.positionMs in it.startMs until it.endMs }
+                val anchor = paragraph?.anchors?.firstOrNull { highlightPositionMs in it.startMs until it.endMs }
                 val layout = layouts[index]
                 val visible = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-                if (paragraph != null && layout != null && visible != null && (anchor != null || !paragraph.imported && state.positionMs in paragraph.startMs until paragraph.endMs)) {
-                    val sentence = sentenceCues(paragraph, sources).let { cues -> cues.getOrNull(com.example.readalong.domain.reading.activeSentenceIndex(cues, state.positionMs)) } ?: return@LaunchedEffect
-                    val character = spokenCharacter(timedCharacters(paragraph, sources), sentence, state.positionMs)
+                if (paragraph != null && layout != null && visible != null && (anchor != null || !paragraph.imported && highlightPositionMs in paragraph.startMs until paragraph.endMs)) {
+                    val sentence = sentenceCues(paragraph, sources).let { cues -> cues.getOrNull(com.example.readalong.domain.reading.activeSentenceIndex(cues, highlightPositionMs)) } ?: return@LaunchedEffect
+                    val character = spokenCharacter(timedCharacters(paragraph, sources), sentence, highlightPositionMs)
                     val line = layout.getLineForOffset(character.coerceIn(0, layout.layoutInput.text.length))
                     val top = visible.offset + layout.getLineTop(line)
                     val bottom = visible.offset + layout.getLineBottom(line)

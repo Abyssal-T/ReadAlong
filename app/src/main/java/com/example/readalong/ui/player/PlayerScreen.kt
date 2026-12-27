@@ -53,6 +53,9 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
     var panel by remember { mutableStateOf<String?>(null) }
     val export = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/epub+zip")) { it?.let(reading::export) }
     var menu by remember { mutableStateOf(false) }
+    var showSyncOffset by remember { mutableStateOf(false) }
+    val syncOffsetMs by reading.syncOffsetMs.collectAsStateWithLifecycle()
+    var syncOffsetDraft by remember(syncOffsetMs, showSyncOffset) { mutableFloatStateOf(syncOffsetMs.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
     var draggedPosition by remember { mutableFloatStateOf(0f) }
     val timeRemaining by reading.timeRemaining.collectAsStateWithLifecycle()
@@ -167,6 +170,10 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
                         // Sound and equalizer sits last. Bookmarks and Listening history live behind the Bookmark button.
                         val menuIcon: @Composable (Int) -> Unit = { Icon(painterResource(it), null, Modifier.size(22.dp), tint = colors.onSurfaceVariant) }
                         if (!book.isDemo) {
+                            DropdownMenuItem(text = { Text(tr("Adjust word highlight timing")) },
+                                leadingIcon = { menuIcon(R.drawable.ic_tune) },
+                                onClick = { menu = false; syncOffsetDraft = syncOffsetMs.toFloat(); showSyncOffset = true },
+                                modifier = Modifier.testTag("menu_word_sync_offset"))
                             DropdownMenuItem(text = { Text(tr(if (epub != null) "Replace matching EPUB" else "Add matching EPUB"), fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_book), null, Modifier.size(22.dp)) },
                                 onClick = { menu = false; pickEpub() },
@@ -344,6 +351,25 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
     }
     if (showBuffering) LinearProgressIndicator(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp).semantics { contentDescription = tr("Buffering audio") })
     }
+    if (showSyncOffset) AlertDialog(
+        onDismissRequest = { showSyncOffset = false },
+        title = { Text(tr("Word highlight timing")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("Adjust this book only. Positive values make the highlight lag behind the audio; negative values move it ahead. Playback itself is unchanged."))
+                Text("${syncOffsetDraft.toLong().toInt()} ms", style = MaterialTheme.typography.titleMedium)
+                Slider(value = syncOffsetDraft, onValueChange = { syncOffsetDraft = it },
+                    valueRange = -2_000f..2_000f, steps = 79)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(tr("Earlier"))
+                    Text(tr("Later"))
+                }
+                TextButton(onClick = { syncOffsetDraft = 0f }) { Text(tr("Reset")) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { reading.setSyncOffsetMs(syncOffsetDraft.toLong()); showSyncOffset = false }) { Text(tr("Save")) } },
+        dismissButton = { TextButton(onClick = { showSyncOffset = false }) { Text(tr("Cancel")) } },
+    )
     if (panel == "bookmarks") BookmarksDialog(reading, state.positionMs, playback::seek, { panel = null }, state.chapters,
         history = if (book.isDemo) null else book.id, chapterTitle = state.chapterTitle)
     if (panel == "sound" && tipApp != null) com.example.readalong.ui.sound.BookSoundSheet(tipApp, book.id, book.title) { panel = null }

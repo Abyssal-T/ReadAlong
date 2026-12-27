@@ -148,6 +148,17 @@ class ReadingViewModel(val bookId: String, val database: ReadAlongDatabase, priv
             if (start.generated) database.readingDao().generatedPaging(bookId) else database.readingDao().paging(bookId)
         }.flow.map { data -> data.map { it.toSegment() } }
     }.cachedIn(viewModelScope)
+    /** Per-book millisecond correction. Positive values delay the word highlight relative to audio. */
+    val syncOffsetMs = database.bookDao().observeMetadata("word_sync_offset_ms:$bookId")
+        .map { it?.toLongOrNull()?.coerceIn(-2_000L, 2_000L) ?: 0L }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+    fun setSyncOffsetMs(value: Long) = action {
+        val bounded = value.coerceIn(-2_000L, 2_000L)
+        database.bookDao().putMetadata(com.example.readalong.data.local.LibraryMetadataEntity("word_sync_offset_ms:$bookId", bounded.toString()))
+    }
+    fun highlightPositionMs(audioPositionMs: Long): Long =
+        (audioPositionMs - syncOffsetMs.value).coerceAtLeast(0L)
+
     private val mutableReadingAudio = MutableStateFlow(0L)
     val readingAudio = mutableReadingAudio.asStateFlow()
     private val mutableReadingHasAudio = MutableStateFlow(true)
