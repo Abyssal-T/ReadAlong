@@ -39,7 +39,14 @@ class LocalSpeakerDiarizationEngine(
         require(durationMs > 0)
         val saved = checkpoint?.let { runCatching { JSONObject(it) }.getOrNull() }
         val clusterCheckpoint = saved?.optString("clusterer")?.takeIf { it.isNotBlank() }
-        val clusterer = SpeakerEmbeddingClusterer(checkpoint = clusterCheckpoint)
+        // The continuation clones one audiobook narrator, not a cast of character voices.
+        // Keep every detected speech turn under one stable identity; otherwise natural
+        // delivery variation can create dozens of false speakers and exhaust the cluster cap.
+        val clusterer = SpeakerEmbeddingClusterer(
+            similarityThreshold = -1.0,
+            maximumSpeakers = 1,
+            checkpoint = clusterCheckpoint,
+        )
         var cursor = saved?.optLong("cursor_ms", 0L) ?: 0L
         cursor = (cursor / WINDOW_HOP_MS) * WINDOW_HOP_MS
 
