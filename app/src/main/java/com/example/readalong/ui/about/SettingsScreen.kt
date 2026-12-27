@@ -46,6 +46,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
     var equalizerPage by rememberSaveable { mutableStateOf(false) }
     var soundPage by rememberSaveable { mutableStateOf(false) }
     var debugLogPage by rememberSaveable { mutableStateOf(false) }
+    var crashCenterPage by rememberSaveable { mutableStateOf(false) }
     /** The Languages page's open tab (0 books, 1 app), or -1 while it's closed. */
     var languagePage by rememberSaveable { mutableIntStateOf(-1) }
     var resumeDialog by remember { mutableStateOf(false) }
@@ -104,6 +105,11 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
     val sound by app.sound.defaults.collectAsStateWithLifecycle(com.example.readalong.domain.model.SoundSettings.DEFAULT)
     fun saveSound(value: com.example.readalong.domain.model.SoundSettings) { scope.launch { app.sound.saveDefaults(value) } }
     // Sound and its equalizer are pages of their own: Settings shows one row for them.
+    if (crashCenterPage) {
+        androidx.activity.compose.BackHandler { crashCenterPage = false }
+        CrashCenterScreen(app, onBack = { crashCenterPage = false })
+        return
+    }
     if (debugLogPage) {
         androidx.activity.compose.BackHandler { debugLogPage = false }
         DebugLogScreen(app, onBack = { debugLogPage = false })
@@ -227,6 +233,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                     onClick = { fullBackupImport.launch(arrayOf("application/zip", "application/octet-stream", "application/gzip", "application/x-gzip", "application/x-tar")) },
                 )
                 fullBackupMessage?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                SettingsRow("Crash Center", summary = "Crash reports, likely causes, recovery and export", onClick = { crashCenterPage = true })
                 SettingsRow("Debug log", Modifier.testTag("settings_debug_log"), summary = "View, copy, or export app diagnostics", onClick = { debugLogPage = true })
                 SettingsRow("About ReadAlong", onClick = onAbout)
                 SettingsRow(if (copied) "Crash details copied" else "Copy crash details for support", onClick = { scope.launch {

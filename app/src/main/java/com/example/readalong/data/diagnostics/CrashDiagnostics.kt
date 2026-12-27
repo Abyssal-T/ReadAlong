@@ -24,6 +24,42 @@ object CrashDiagnostics {
             previous?.uncaughtException(thread, failure)
         }
     }
+    fun readAll(context: Context): String = runCatching {
+        val version = "ReadAlong v${com.example.readalong.BuildConfig.VERSION_NAME} (${com.example.readalong.BuildConfig.VERSION_CODE})"
+        val fatal = File(context.filesDir, "last-crash.txt").takeIf { it.isFile }?.readText().orEmpty()
+        val background = BackgroundFailures.read(context).orEmpty()
+        val events = DebugLog.read(context)
+        redact(buildString {
+            append(version).append("\\n")
+            append("DEVICE: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})\\n")
+            if (fatal.isNotBlank() && fatal != "No captured crash.") append("\\n=== LAST FATAL CRASH ===\\n").append(fatal)
+            if (background.isNotBlank()) append("\\n=== BACKGROUND ERRORS ===\\n").append(background)
+            append("\\n=== RECENT EVENT JOURNAL ===\\n").append(events)
+        })
+    }.getOrDefault("Crash report unavailable.")
+
+    fun clear(context: Context) {
+        listOf("last-crash.txt", "background-errors.txt").forEach { File(context.filesDir, it).delete() }
+        DebugLog.record(context, "crash-center", "Saved crash reports cleared by user")
+    }
+
+    fun hasIncident(context: Context): Boolean =
+        File(context.filesDir, "last-crash.txt").let { it.isFile && it.length() > 0 } ||
+        File(context.filesDir, "background-errors.txt").let { it.isFile && it.length() > 0 }
+
+    fun likelyCause(report: String): String {
+        val value = report.lowercase()
+        return when {
+            "android.database" in value || "sqlite" in value || "room" in value -> "A local database operation failed. The stack trace identifies the failing database call."
+            "workmanager" in value || "workinfo" in value || "observeforever" in value -> "A background-work observer or WorkManager lifecycle operation failed."
+            "securityexception" in value || "documentsui" in value || "contentresolver" in value -> "Android denied a file or folder operation. Check storage access and the selected document provider."
+            "outofmemoryerror" in value -> "The app ran out of memory. The report identifies the operation and stack location."
+            "androidx.compose" in value -> "A user-interface composition or lifecycle operation failed."
+            "network" in value || "socketexception" in value || "unknownhostexception" in value -> "A network operation failed."
+            else -> "No known signature matched. The exception and stack trace below remain the authoritative evidence."
+        }
+    }
+
     fun read(context: Context): String = runCatching {
         val crash = File(context.filesDir, "last-crash.txt").takeIf { it.length() in 1..16000 }?.readText() ?: "No captured crash."
         val background = BackgroundFailures.read(context)
