@@ -102,10 +102,13 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 ?: error("The original narrator voice wasn't recovered. Your preparation is saved; retry to continue.")
             val profileId = narrator.voiceProfileId ?: error("The original narrator voice wasn't recovered. Retry to continue.")
             val profile = app.generatorRepository.getVoiceProfile(profileId)
-            check(profile?.status == "ready" && !profile.reusablePromptPath.isNullOrBlank() &&
-                !profile.reusablePromptSha256.isNullOrBlank() &&
-                app.generatorVoiceAssetStore.verify(profile.reusablePromptPath, profile.reusablePromptSha256)) {
-                "The original narrator voice is not ready yet. Your preparation is saved; retry to continue."
+            check(profile?.status == "ready" && (
+                profile.provider == "android-system-tts" ||
+                    (!profile.reusablePromptPath.isNullOrBlank() &&
+                        !profile.reusablePromptSha256.isNullOrBlank() &&
+                        app.generatorVoiceAssetStore.verify(profile.reusablePromptPath, profile.reusablePromptSha256))
+            )) {
+                "The selected narrator speech engine is not ready yet. Your preparation is saved; retry to continue."
             }
             app.generatorRepository.enforceSingleNarratorVoice(projectId, narrator.id, profileId)
 
