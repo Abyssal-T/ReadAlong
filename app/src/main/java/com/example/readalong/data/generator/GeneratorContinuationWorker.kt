@@ -18,7 +18,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -123,11 +123,11 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             val generationStarted = System.currentTimeMillis()
             offset = cursor.chapterOrdinal
             while (offset < chapterCount) {
-                ensureActive()
+                coroutineContext.ensureActive()
                 val page = app.generatorRepository.getChapterPage(projectId, offset, 100)
                 check(page.isNotEmpty()) { "Chapter paging ended unexpectedly during generation." }
                 for (chapter in page) {
-                    ensureActive()
+                    coroutineContext.ensureActive()
                     val count = app.generatorRepository.getChapterSegmentCount(projectId, chapter.id)
                     if (count == 0) continue
                     report("Creating chapter ${chapter.ordinal + 1} of $chapterCount", 10 + (generated * 55 / totalSegments), eta(generated, totalSegments, generationStarted), startedAt)
@@ -144,11 +144,11 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             var alignedUnits = 0
             offset = cursor.chapterOrdinal
             while (offset < chapterCount) {
-                ensureActive()
+                coroutineContext.ensureActive()
                 val page = app.generatorRepository.getChapterPage(projectId, offset, 100)
                 check(page.isNotEmpty()) { "Chapter paging ended unexpectedly during alignment." }
                 for (chapter in page) {
-                    ensureActive()
+                    coroutineContext.ensureActive()
                     val count = app.generatorRepository.getChapterSegmentCount(projectId, chapter.id)
                     if (count == 0) continue
                     val result = app.generatorSegmentAligner.alignChapter(projectId, chapter.id, ::wavDurationMs) { done, total, _ ->
