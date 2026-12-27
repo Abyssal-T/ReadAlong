@@ -185,7 +185,8 @@ class HuggingFaceModelStore(private val root: File) {
                 val array = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
                 for (index in 0 until array.length()) {
                     val item = array.getJSONObject(index)
-                    val path = item.optString("path")
+                    val rawPath = item.optString("path")
+                    val path = if (endpoint.contains("/onnx?") && !rawPath.startsWith("onnx/")) "onnx/$rawPath" else rawPath
                     if (path !in REQUIRED) continue
                     val size = item.optLong("size", -1L)
                     val lfs = item.optJSONObject("lfs")
