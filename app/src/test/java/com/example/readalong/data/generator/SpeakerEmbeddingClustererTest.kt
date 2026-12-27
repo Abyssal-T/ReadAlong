@@ -56,12 +56,26 @@ class SpeakerEmbeddingClustererTest {
         }
     }
 
-    @Test fun speakerLimitFailsClearlyInsteadOfMergingUnrelatedVoices() {
-        val clusterer = SpeakerEmbeddingClusterer(similarityThreshold = 0.9, maximumSpeakers = 2)
-        clusterer.assign(SpeakerEmbeddingClusterer.Turn(0, 1_000, floatArrayOf(1f, 0f)))
-        clusterer.assign(SpeakerEmbeddingClusterer.Turn(1_000, 2_000, floatArrayOf(0f, 1f)))
-        assertThrows(IllegalArgumentException::class.java) {
-            clusterer.assign(SpeakerEmbeddingClusterer.Turn(2_000, 3_000, floatArrayOf(-1f, 0f)))
-        }
+    @Test fun speakerLimitMergesAdditionalTurnsInsteadOfAbortingPreparation() {
+        val clusterer = SpeakerEmbeddingClusterer(similarityThreshold = 0.9, maximumSpeakers = 1)
+        val first = clusterer.assign(SpeakerEmbeddingClusterer.Turn(0, 1_000, floatArrayOf(1f, 0f)))
+        val second = clusterer.assign(SpeakerEmbeddingClusterer.Turn(1_000, 2_000, floatArrayOf(0f, 1f)))
+        assertEquals(first.speakerId, second.speakerId)
+        assertEquals(1, clusterer.speakerCount())
+    }
+
+    @Test fun oldMultiSpeakerCheckpointMigratesToOneNarrator() {
+        val old = SpeakerEmbeddingClusterer(similarityThreshold = 0.9, maximumSpeakers = 4)
+        old.assign(SpeakerEmbeddingClusterer.Turn(0, 1_000, floatArrayOf(1f, 0f)))
+        old.assign(SpeakerEmbeddingClusterer.Turn(1_000, 2_000, floatArrayOf(0f, 1f)))
+        val migrated = SpeakerEmbeddingClusterer(
+            similarityThreshold = -1.0,
+            maximumSpeakers = 1,
+            checkpoint = old.checkpoint(),
+        )
+        assertEquals(1, migrated.speakerCount())
+        val next = migrated.assign(SpeakerEmbeddingClusterer.Turn(2_000, 3_000, floatArrayOf(-1f, 0f)))
+        assertEquals("speaker-0001", next.speakerId)
+        assertEquals(1, migrated.speakerCount())
     }
 }
