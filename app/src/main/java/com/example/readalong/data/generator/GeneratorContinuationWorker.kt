@@ -169,6 +169,13 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             report("Audiobook continuation submitted for packaging", 100, 0L, startedAt)
             return Result.success(workDataOf("project_id" to projectId, "aligned" to aligned))
         } catch (cancelled: CancellationException) {
+            // WorkManager cancellation must also release the local Qwen batch gate. The current
+            // native synthesis is allowed to finish/commit; no subsequent segment will start.
+            runCatching { app.generatorQwenSpeechGenerator.stopProjectGeneration() }
+            com.example.readalong.data.diagnostics.DebugLog.record(
+                app, "generator-worker-cancelled",
+                "Continuation cancellation received; workId=$id; completed segment checkpoints are retained."
+            )
             throw cancelled
         } catch (failure: Exception) {
             com.example.readalong.data.diagnostics.DebugLog.record(app, "full-audiobook-pipeline-error", "Background audiobook continuation stopped; workId=$id; attempt=$runAttemptCount; saved segment checkpoints are retained.", failure)
