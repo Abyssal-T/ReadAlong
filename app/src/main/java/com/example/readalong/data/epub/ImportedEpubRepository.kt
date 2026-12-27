@@ -28,6 +28,35 @@ class ImportedEpubRepository(private val context: Context, private val database:
     private val manager get() = WorkManager.getInstance(context)
     fun observe(bookId: String) = dao.observe(bookId)
 
+    /** Creates a library book from an EPUB alone; audio can be attached later. */
+    suspend fun importStandalone(uri: Uri): String = withContext(Dispatchers.IO) {
+        val displayName = runCatching {
+            context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        }.getOrNull()?.substringBeforeLast('.', missingDelimiterValue = displayNameFallback(uri))
+            ?.takeIf { it.isNotBlank() } ?: displayNameFallback(uri)
+        val id = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            database.bookDao().insertBooks(listOf(BookEntity(
+                id = id, title = displayName, author = null, coverUri = null, description = null,
+                durationMs = null, addedAt = now, isDemo = false, coverStyle = 0, mediaState = "NONE",
+            )))
+            database.bookDao().insertProgress(listOf(BookProgressEntity(id)))
+        }
+        try {
+            import(id, uri)
+            id
+        } catch (failure: Throwable) {
+            withContext(NonCancellable) { database.bookDao().removeBook(id) }
+            throw failure
+        }
+    }
+
+    private fun displayNameFallback(uri: Uri): String =
+        uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Untitled EPUB"
+
     suspend fun import(bookId: String, uri: Uri) = lock.withLock { withContext(Dispatchers.IO) {
         com.example.readalong.data.diagnostics.DebugLog.record(context, "epub-import", "Starting EPUB import")
         requireNotNull(database.bookDao().findBook(bookId))

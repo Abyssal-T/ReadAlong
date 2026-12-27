@@ -31,25 +31,28 @@ fun ImportControls(model: ImportViewModel, onFolders: () -> Unit, onBook: (Strin
     val priority by model.priority.collectAsStateWithLifecycle()
     val epubUploaded by model.epubUploaded.collectAsStateWithLifecycle()
     val add = rememberAddAudiobooks(model, "add_button")
-    val epub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::addEpub) }
+    val epub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::addStandaloneEpub) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) model.files(uris)
     }
     var audible by rememberSaveable { mutableStateOf(false) }
     IconButton(onClick = { choosing = true }, enabled = !busy) {
-        Icon(androidx.compose.ui.res.painterResource(com.example.readalong.R.drawable.ic_add), tr("Add audiobook"))
+        Icon(androidx.compose.ui.res.painterResource(com.example.readalong.R.drawable.ic_add), tr("Add to library"))
     }
 
     // Closed by tapping outside or swiping down: no Cancel button.
-    if (choosing) com.example.readalong.ui.components.IllustratedDialog("Add audiobook", { choosing = false }, centered = true, actions = {}) {
+    if (choosing) com.example.readalong.ui.components.IllustratedDialog("Add to library", { choosing = false }, centered = true, actions = {}) {
         // The same shades as the welcome page's choices, darkest first.
         val shades = sourceShades()
         SourceButton(shades[0], com.example.readalong.R.drawable.ic_bookshelf, "Add one book", null, true,
             Modifier.heightIn(min = 96.dp).testTag("add_one_book"), large = true, hero = true) { choosing = false; add() }
-        SourceButton(shades[1], com.example.readalong.R.drawable.ic_play, "Add audio files", null, true, Modifier.heightIn(min = 64.dp), large = true) {
+        SourceButton(shades[1], com.example.readalong.R.drawable.ic_book, "Add EPUB", "Read or analyze it now; add audio whenever you're ready.", true, Modifier.heightIn(min = 64.dp), large = true) {
+            choosing = false; epub.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+        }
+        SourceButton(shades[2], com.example.readalong.R.drawable.ic_play, "Add audio files", null, true, Modifier.heightIn(min = 64.dp), large = true) {
             choosing = false; files.launch(arrayOf("audio/*", "application/octet-stream", "video/mp4"))
         }
-        SourceButton(shades[2], com.example.readalong.R.drawable.ic_headphones, "Import from Audible", null, true, Modifier.heightIn(min = 64.dp), large = true) {
+        SourceButton(shades[3], com.example.readalong.R.drawable.ic_headphones, "Import from Audible", null, true, Modifier.heightIn(min = 64.dp), large = true) {
             choosing = false; audible = true
         }
         TextButton(onClick = { choosing = false; onFolders() }, modifier = Modifier.heightIn(min = 44.dp)) {

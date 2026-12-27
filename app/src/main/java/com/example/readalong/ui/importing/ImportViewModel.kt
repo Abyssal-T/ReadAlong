@@ -103,6 +103,13 @@ class ImportViewModel(private val importer: AudioImporter, private val epubs: co
         mutablePreview.value = null
         folder(chosen.folder.uri, mode, restoreDeleted = restoreDeleted)
     }
+    /** Add an EPUB as a standalone library entry, without requiring an audiobook first. */
+    fun addStandaloneEpub(uri: Uri) = action("Adding EPUB…") {
+        val id = requireNotNull(epubs).importStandalone(uri)
+        mutableOpenBook.value = id
+        "EPUB added to your library. You can attach an audiobook or create a continuation later."
+    }
+
     fun addEpub(uri: Uri) = action("Uploading EPUB…") {
         val book = requireNotNull(mutableAddedBook.value)
         requireNotNull(epubs).import(book, uri)
