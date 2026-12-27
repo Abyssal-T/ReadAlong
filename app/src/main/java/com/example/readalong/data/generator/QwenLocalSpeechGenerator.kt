@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -445,6 +446,30 @@ class QwenLocalSpeechGenerator(
             val profile = repository.getVoiceProfile(profileId) ?: error("Assigned voice profile is missing.")
             require(profile.projectId == segment.projectId) { "Voice profile belongs to another project." }
             require(profile.status == "ready") { "Assigned voice profile is not ready yet. Finish synthetic voice creation first." }
+            if (isSystemTtsSelected()) {
+                repository.beginSegmentGeneration(segmentId)
+                try {
+                    val temporary = File(appContext.cacheDir, "system-tts-$segmentId.wav")
+                    try {
+                        val wav = AndroidSystemTtsSynthesizer(appContext).synthesize(segment.sourceText, temporary)
+                        val saved = audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
+                        com.example.readalong.data.diagnostics.DebugLog.record(
+                            appContext, "speech-generation",
+                            "Android system TTS saved and verified; segment=$segmentId; bytes=${wav.size}",
+                        )
+                        return@withContext saved
+                    } finally {
+                        temporary.delete()
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    runCatching { repository.failSegmentGeneration(segmentId) }
+                    throw cancelled
+                } catch (failure: Exception) {
+                    runCatching { repository.failSegmentGeneration(segmentId) }
+                    com.example.readalong.data.diagnostics.DebugLog.record(appContext, "system-tts-error", "Android system TTS failed; segment=$segmentId", failure)
+                    throw failure
+                }
+            }
             val promptPath = profile.reusablePromptPath ?: error("Voice profile has no reusable Qwen prompt.")
             val promptSha = profile.reusablePromptSha256 ?: error("Voice profile prompt checksum is missing.")
             require(voiceAssets.verify(promptPath, promptSha)) { "Reusable Qwen voice prompt failed checksum verification." }
@@ -599,15 +624,19 @@ class QwenLocalSpeechGenerator(
         }
         val profileIds = pending.mapNotNull { it.voiceProfileId }.distinct()
         val profiles = profileIds.associateWith { repository.getVoiceProfile(it) }
+        val systemTts = isSystemTtsSelected()
         val notReady = profileIds.filter { id ->
             val profile = profiles[id]
             profile == null || profile.status != "ready" ||
-                profile.reusablePromptPath.isNullOrBlank() || profile.reusablePromptSha256.isNullOrBlank()
+                (!systemTts && (profile.reusablePromptPath.isNullOrBlank() || profile.reusablePromptSha256.isNullOrBlank()))
         }
         require(notReady.isEmpty()) {
             "${notReady.size} assigned voice profiles are not ready. Finish synthetic voice creation for the narrator and every character before generating speech."
         }
     }
+
+    private suspend fun isSystemTtsSelected(): Boolean =
+        com.example.readalong.data.preferences.AppPreferencesStore(appContext).preferences.first().generatorTtsEngine == "SYSTEM"
 
     private suspend fun buildPerformanceInstruction(segment: GeneratorSegmentEntity): String {
         val chapter = repository.getChapter(segment.chapterId)
