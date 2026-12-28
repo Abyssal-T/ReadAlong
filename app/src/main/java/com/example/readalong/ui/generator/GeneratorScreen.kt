@@ -1650,6 +1650,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                 var aligned = 0
                                                 val planner = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
                                                     app.generatorRepository, app.generatorChapterReader,
+                                                    audioStore = app.generatorAudioStore,
                                                 )
                                                 val analyzer = com.example.readalong.data.generator.GeneratorLocalProjectAnalyzer(
                                                     repository = app.generatorRepository,
@@ -1720,7 +1721,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                     var plannedChapters = 0
                                                     var plannedSegments = 0
                                                     com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
-                                                        app.generatorRepository, app.generatorChapterReader
+                                                        app.generatorRepository, app.generatorChapterReader,
+                                                        audioStore = app.generatorAudioStore,
                                                     ).planProjectEach(project.id) { result ->
                                                         plannedChapters++
                                                         plannedSegments += result.createdOrReusedSegments
@@ -2099,7 +2101,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                                 scope.launch {
                                                     try {
                                                         val result = com.example.readalong.data.generator.GeneratorChapterSegmentPlanner(
-                                                            app.generatorRepository, app.generatorChapterReader
+                                                            app.generatorRepository, app.generatorChapterReader,
+                                                            audioStore = app.generatorAudioStore,
                                                         ).planChapter(project.id, chapter.id)
                                                         segmentsByChapter = segmentsByChapter + (chapter.id to app.generatorRepository.getChapterSegmentPage(
                                                             project.id, chapter.id, 0,
