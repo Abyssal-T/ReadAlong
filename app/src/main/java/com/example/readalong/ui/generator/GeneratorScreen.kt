@@ -69,6 +69,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val generatorPreferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
     var cpuThreadsMenu by remember { mutableStateOf(false) }
     var ramReserveMenu by remember { mutableStateOf(false) }
+    var gpuModeMenu by remember { mutableStateOf(false) }
     var showStudioTools by remember { mutableStateOf(false) }
     var showAdvancedWorkspace by remember { mutableStateOf(false) }
     var activeProjectId by remember { mutableStateOf<String?>(null) }
@@ -398,7 +399,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                         text = { Text(if (count == 0) "Auto" else "$count threads") },
                                         onClick = {
                                             cpuThreadsMenu = false
-                                            scope.launch { app.appPreferences.update { it.copy(generatorCpuThreads = count) } }
+                                            scope.launch {
+                                                app.appPreferences.update { it.copy(generatorCpuThreads = count) }
+                                                generatorPreferences = app.appPreferences.preferences.first()
+                                            }
                                         },
                                     )
                                 }
@@ -412,14 +416,40 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                         text = { Text(if (reserve == 0) "No extra reserve" else "Keep ${reserve} MB free") },
                                         onClick = {
                                             ramReserveMenu = false
-                                            scope.launch { app.appPreferences.update { it.copy(generatorRamReserveMb = reserve) } }
+                                            scope.launch {
+                                                app.appPreferences.update { it.copy(generatorRamReserveMb = reserve) }
+                                                generatorPreferences = app.appPreferences.preferences.first()
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Row {
+                            OutlinedButton(onClick = { gpuModeMenu = true }) {
+                                Text("Acceleration: " + when (generatorPreferences.generatorGpuMode) {
+                                    "CPU" -> "CPU only"
+                                    "GPU" -> "Prefer GPU"
+                                    else -> "Auto"
+                                })
+                            }
+                            DropdownMenu(expanded = gpuModeMenu, onDismissRequest = { gpuModeMenu = false }) {
+                                listOf("AUTO", "CPU", "GPU").forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = { Text(when (mode) { "CPU" -> "CPU only"; "GPU" -> "Prefer GPU"; else -> "Auto (recommended)" }) },
+                                        onClick = {
+                                            gpuModeMenu = false
+                                            scope.launch {
+                                                app.appPreferences.update { it.copy(generatorGpuMode = mode) }
+                                                generatorPreferences = app.appPreferences.preferences.first()
+                                            }
                                         },
                                     )
                                 }
                             }
                         }
                         Text(
-                            "GPU / NPU: not available in the current Android inference backends. Qwen speech and local text analysis currently run on CPU; ReadAlong will not show a GPU option until a real supported backend is integrated.",
+                            "Vulkan GPU acceleration is used when this ARM64 build and device support it. Auto and Prefer GPU fall back to CPU if GPU initialization fails. NPU acceleration is not currently available.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
