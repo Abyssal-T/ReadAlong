@@ -108,6 +108,8 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             check(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) { "The matched audiobook is unavailable." }
 
             val diarizationModels = SpeakerDiarizationModelStore(applicationContext)
+            val resourcePreferences = app.appPreferences.preferences.first()
+            val configuredThreads = resourcePreferences.generatorCpuThreads
             val pipeline = GeneratorSourceAudioPipeline(
                 context = applicationContext,
                 repository = app.generatorRepository,
@@ -118,9 +120,8 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 chapterReader = app.generatorChapterReader,
                 localAnalysisEngine = app.generatorLocalAnalysisEngine,
                 buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
-                cpuThreads = app.appPreferences.preferences.first().generatorCpuThreads.let { configured ->
-                    if (configured == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 6) else configured.coerceIn(1, 8)
-                },
+                cpuThreads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 6) else configuredThreads.coerceIn(1, 8),
+                ramReserveMb = resourcePreferences.generatorRamReserveMb,
             )
             var sourcePercent = 27
             var speakerStartedAt: Long? = null
