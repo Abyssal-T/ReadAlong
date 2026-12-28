@@ -67,6 +67,21 @@ class GeneratorM4BArchiveBuilder(
         val segmentJson = File(work, "segments.json")
         val timingJson = File(work, "word-timings.json")
         val manifestFile = File(work, "manifest.json")
+        val selectedPerChapter = IntArray(sourceChapterCount)
+        var includedChapters = 0
+        var includedSegments = 0
+        var audioBytes = 0L
+        var countedSourceSegments = 0
+        var timelineCursorMs = 0L
+        var firstSegment = true
+        var firstWord = true
+        val exportDescription = when (scope) {
+            GeneratorM4BExportScope.FULL -> "full audiobook"
+            GeneratorM4BExportScope.COMPLETED_CHAPTERS -> "completed chapters"
+            GeneratorM4BExportScope.CURRENT_PROGRESS -> "current progress snapshot"
+        }
+
+        try {
         val sourceAudioFile = File(work, "source-audiobook.bin")
         val sourceState = repository.getDiarizationState(projectId)
             ?: error("The original audiobook is not attached to this project.")
@@ -97,21 +112,6 @@ class GeneratorM4BArchiveBuilder(
         }
         val sourceAudioBytes = sourceAudioFile.length()
         val sourceAudioSha256 = sha256(sourceAudioFile)
-        val selectedPerChapter = IntArray(sourceChapterCount)
-        var includedChapters = 0
-        var includedSegments = 0
-        var audioBytes = 0L
-        var countedSourceSegments = 0
-        var timelineCursorMs = 0L
-        var firstSegment = true
-        var firstWord = true
-        val exportDescription = when (scope) {
-            GeneratorM4BExportScope.FULL -> "full audiobook"
-            GeneratorM4BExportScope.COMPLETED_CHAPTERS -> "completed chapters"
-            GeneratorM4BExportScope.CURRENT_PROGRESS -> "current progress snapshot"
-        }
-
-        try {
             BufferedWriter(FileWriter(segmentJson, Charsets.UTF_8)).use { segmentWriter ->
                 BufferedWriter(FileWriter(timingJson, Charsets.UTF_8)).use { timingWriter ->
                     segmentWriter.write("[")
