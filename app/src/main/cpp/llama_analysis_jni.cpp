@@ -186,7 +186,7 @@ Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeLoad(
         contextParams.n_batch = 512;
         contextParams.n_ubatch = 512;
         contextParams.n_seq_max = 1;
-        contextParams.n_threads = std::clamp(threads, 2, 8);
+        contextParams.n_threads = std::clamp(threads, 1, 8);
         contextParams.n_threads_batch = std::clamp(threads, 2, 8);
         contextParams.offload_kqv = false;
         contextParams.op_offload = false;
