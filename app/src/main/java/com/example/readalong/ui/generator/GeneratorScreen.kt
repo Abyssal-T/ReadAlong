@@ -747,7 +747,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Project backup and transfer", style = MaterialTheme.typography.titleMedium)
-                        Text("Export a portable ZIP containing the source EPUB, chapter analysis, cast and aliases, voice assets, generated segment audio, checkpoints, and M4B exports. Import verifies every file checksum and refuses to overwrite an existing project. Credentials and model weights are never included.", style = MaterialTheme.typography.bodySmall)
+                        Text("Export a portable ZIP containing the source EPUB and audiobook, chapter analysis, cast and aliases, voice assets, generated segment audio, checkpoints, and M4B exports. Import verifies every file checksum and refuses to overwrite an existing project. Credentials and model weights are never included.", style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(enabled = !loading, onClick = { importProjectLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }) {
                             Text("Import project ZIP")
                         }
