@@ -25,6 +25,8 @@ extern "C" unsigned __real__ZNSt6__ndk16thread20hardware_concurrencyEv();
 namespace {
 constexpr int kMaxCpus = 64;
 std::atomic<bool> shaping{false};
+std::atomic<unsigned> requestedThreadLimit{0};
+int loadedThreadLimit = 0;
 long shapedCapacity[kMaxCpus];
 long shapedFrequency[kMaxCpus];
 unsigned shapedConcurrency = 1;
@@ -52,6 +54,18 @@ void prepareShape(const cpu_set_t &allowed) {
     }
     long best = 0; int allowedCount = 0;
     for (int cpu = 0; cpu < total; ++cpu) if (CPU_ISSET(cpu, &allowed)) { best = std::max(best, real[cpu]); ++allowedCount; }
+    const unsigned userLimit = requestedThreadLimit.load(std::memory_order_acquire);
+    if (userLimit > 0) {
+        for (int cpu = 0; cpu < kMaxCpus; ++cpu) {
+            shapedCapacity[cpu] = 64;
+            shapedFrequency[cpu] = 300000;
+        }
+        const int effective = std::max(1, std::min(static_cast<int>(userLimit), allowedCount));
+        shapedConcurrency = static_cast<unsigned>(effective);
+        shapedThreads = effective;
+        __android_log_print(ANDROID_LOG_INFO, "ReadAlong", "Whistle pool: user CPU limit %d of %d allowed cores.", effective, allowedCount);
+        return;
+    }
     // Whistle's own rule: a core is "fast" at 75% (capacity) or 70% (frequency) of the fastest.
     bool fast[kMaxCpus] = {};
     int fastCount = 0;
@@ -128,7 +142,9 @@ void load(const std::string &path) {
     cpu_set_t cpus;
     const bool haveCpus = currentCpus(&cpus);
     const bool cpusChanged = haveLoadedCpus && haveCpus && !CPU_EQUAL(&cpus, &loadedCpus);
-    if (path == loadedPath && !cpusChanged) return;
+    const int currentThreadLimit = static_cast<int>(requestedThreadLimit.load(std::memory_order_acquire));
+    const bool threadLimitChanged = currentThreadLimit != loadedThreadLimit;
+    if (path == loadedPath && !cpusChanged && !threadLimitChanged) return;
     if (cpusChanged) __android_log_print(ANDROID_LOG_INFO, "ReadAlong", "CPU set changed (%d -> %d cores); rebuilding Whistle's thread pool.", CPU_COUNT(&loadedCpus), CPU_COUNT(&cpus));
     auto start = std::chrono::steady_clock::now();
     int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
@@ -150,13 +166,15 @@ void load(const std::string &path) {
     if (weights != MAP_FAILED) munmap(weights, weightSize);
     weights = next; weightSize = info.st_size; loadedPath = path; loadMs = elapsed(start);
     if (haveCpus) { loadedCpus = cpus; haveLoadedCpus = true; }
+    loadedThreadLimit = currentThreadLimit;
 }
 }
 
 // Calls are serialized by RecognitionService. Process termination is the cancellation boundary
 // because the upstream C API has no abort callback or model-unload function.
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_example_readalong_data_transcription_WhistleNative_transcribe(JNIEnv *env, jobject, jstring model, jstring pcm, jstring language) {
+Java_com_example_readalong_data_transcription_WhistleNative_transcribe(JNIEnv *env, jobject, jstring model, jstring pcm, jstring language, jint cpuThreads) {
+    requestedThreadLimit.store(static_cast<unsigned>(std::clamp(cpuThreads, 0, 12)), std::memory_order_release);
     try {
         // A language code ("de") from Settings → Languages, checked by RecognitionService; null detects it.
         const std::string forced = language ? utf8(env, language) : std::string();
