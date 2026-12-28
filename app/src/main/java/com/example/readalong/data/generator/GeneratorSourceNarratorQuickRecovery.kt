@@ -95,10 +95,8 @@ class GeneratorSourceNarratorQuickRecovery(
     }
 
     private fun writeWav(pcm: File, destination: File) {
-        val raw = pcm.readBytes()
-        require(raw.isNotEmpty() && raw.size % 4 == 0) { "Decoded narrator PCM is incomplete." }
-        val sampleCount = raw.size / 4
-        val dataBytes = Math.multiplyExact(sampleCount, 2)
+        val samples = NarratorReferenceAudio.toPcm16(pcm.readBytes())
+        val dataBytes = Math.multiplyExact(samples.size, 2)
         val output = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
         output.put("RIFF".toByteArray(Charsets.US_ASCII))
         output.putInt(dataBytes + 36)
@@ -113,10 +111,7 @@ class GeneratorSourceNarratorQuickRecovery(
         output.putShort(16)
         output.put("data".toByteArray(Charsets.US_ASCII))
         output.putInt(dataBytes)
-        val input = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
-        repeat(sampleCount) {
-            output.putShort((input.float.coerceIn(-1f, 1f) * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-        }
+        samples.forEach(output::putShort)
         destination.writeBytes(output.array())
         require(destination.isFile && destination.length() == 44L + dataBytes) {
             "Could not create a valid narrator reference WAV."
@@ -132,4 +127,45 @@ class GeneratorSourceNarratorQuickRecovery(
         private const val MAX_CANDIDATE_TRANSCRIPTS = 500
         private const val MAX_REFERENCE_TEXT_CHARS = 500
     }
+}
+
+
+/**
+ * Converts decoded float32 narrator audio to a consistently audible PCM16 reference without
+ * flattening its dynamics. Quiet source clips receive conservative gain; loud clips are attenuated
+ * to leave headroom. Silent/corrupt samples are rejected instead of producing a misleading voice
+ * profile from silence.
+ */
+internal object NarratorReferenceAudio {
+    fun toPcm16(raw: ByteArray): ShortArray {
+        require(raw.isNotEmpty() && raw.size % 4 == 0) {
+            "Decoded narrator PCM is incomplete."
+        }
+        val input = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+        val sampleCount = raw.size / 4
+        var peak = 0.0
+        var sumSquares = 0.0
+        repeat(sampleCount) {
+            val sample = input.float
+            require(sample.isFinite()) { "Decoded narrator PCM contains invalid samples." }
+            val magnitude = kotlin.math.abs(sample.toDouble())
+            peak = maxOf(peak, magnitude)
+            sumSquares += sample.toDouble() * sample.toDouble()
+        }
+        val rms = kotlin.math.sqrt(sumSquares / sampleCount)
+        require(rms >= MIN_REFERENCE_RMS && peak > 0.0) {
+            "The selected narrator sample is effectively silent. Choose a clearer source audiobook."
+        }
+        val gain = minOf(TARGET_REFERENCE_RMS / rms, MAX_REFERENCE_GAIN, MAX_REFERENCE_PEAK / peak)
+        val normalized = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+        return ShortArray(sampleCount) {
+            (normalized.float.toDouble() * gain * 32767.0)
+                .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
+    }
+
+    private const val TARGET_REFERENCE_RMS = 0.12
+    private const val MIN_REFERENCE_RMS = 0.0005
+    private const val MAX_REFERENCE_GAIN = 6.0
+    private const val MAX_REFERENCE_PEAK = 0.98
 }
