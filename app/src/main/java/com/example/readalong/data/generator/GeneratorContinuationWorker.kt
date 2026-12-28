@@ -274,7 +274,6 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 exportScope = GeneratorM4BExportScope.COMPLETED_CHAPTERS,
                 continuationCursor = cursor,
             )
-            val nextOrdinal = batchEndExclusive + 1
             report("Batch ready · chapters ${batchStart + 1}–$batchEndExclusive synchronized and sent for M4B packaging. Tap Continue for the next batch.", 100, 0L, startedAt)
             return Result.success(workDataOf("project_id" to projectId, "aligned" to aligned))
         } catch (cancelled: CancellationException) {
@@ -390,6 +389,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
         const val KEY_ETA_MS = "eta_ms"
         const val KEY_ELAPSED_MS = "elapsed_ms"
         private const val NOTIFICATION_ID = 4812
+        private const val CHAPTER_BATCH_SIZE = 100
     }
 }
 
