@@ -962,6 +962,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
 
     }
 
+    }
 }
 
 
