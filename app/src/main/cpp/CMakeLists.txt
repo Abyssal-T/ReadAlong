@@ -76,6 +76,15 @@ if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_WIN32)
 endif()
 add_subdirectory("${GGML_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/ggml")
 
+# SPIRV-Headers installs the unified SPIR-V C++ headers separately from Vulkan-Headers.
+# ggml-vulkan includes <spirv/unified1/spirv.hpp> directly, so propagate that include
+# directory explicitly to the Vulkan backend target on hosted Android builds.
+if (QWEN3_ANDROID_VULKAN AND DEFINED ENV{SPIRV_HEADERS_INCLUDE_DIR} AND
+    EXISTS "$ENV{SPIRV_HEADERS_INCLUDE_DIR}/spirv/unified1/spirv.hpp" AND
+    TARGET ggml-vulkan)
+    target_include_directories(ggml-vulkan PRIVATE "$ENV{SPIRV_HEADERS_INCLUDE_DIR}")
+endif()
+
 # The pinned llama.cpp submodule reuses the already-built GGML targets above.
 # Keeping one GGML runtime avoids duplicate backend copies beside the Qwen3-TTS runtime.
 set(LLAMA_CPP_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../external/llama.cpp")
