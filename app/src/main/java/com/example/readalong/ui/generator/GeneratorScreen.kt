@@ -84,7 +84,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     var runs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorWorkflowRun>>(emptyList()) }
     var localJobs by remember { mutableStateOf<List<com.example.readalong.data.generator.GeneratorJobEntity>>(emptyList()) }
     var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
-    var qwenSpeechReady by remember { mutableStateOf(false) }
     var localAnalysisModelReady by remember { mutableStateOf(false) }
     var localAnalysisEngineReady by remember { mutableStateOf(false) }
     var localAnalysisMemoryReady by remember { mutableStateOf(false) }
@@ -94,17 +93,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     var localVerificationBusy by remember { mutableStateOf(false) }
     var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
-    var diarizationModelsReady by remember { mutableStateOf(false) }
-    var diarizationRunningProjectId by remember { mutableStateOf<String?>(null) }
     var diarizationAudioUriByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var diarizationTurnCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var sourceTranscriptCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var diarizationSpeakerCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var diarizationProgressByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var pendingDiarizationProjectId by remember { mutableStateOf<String?>(null) }
-    val diarizationModelStore = remember(context) { com.example.readalong.data.generator.SpeakerDiarizationModelStore(context) }
-    var speechGenerationRunning by remember { mutableStateOf(false) }
-    var speechGenerationPaused by remember { mutableStateOf(false) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -365,8 +356,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     }
 
     LaunchedEffect(Unit) {
-        diarizationModelsReady = withContext(Dispatchers.IO) { diarizationModelStore.status().installed }
-        qwenSpeechReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isSpeechModelReady() }
         localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
         val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus(generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L) }
         localAnalysisMemoryReady = memoryStatus.ready
@@ -423,8 +412,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to state.audioUri)
                     }
                     sourceTranscriptCountByProject = sourceTranscriptCountByProject + (project.id to app.generatorRepository.getSourceTranscriptCount(project.id))
-                    diarizationTurnCountByProject = diarizationTurnCountByProject + (project.id to app.generatorRepository.getSourceSpeakerTurnCount(project.id))
-                    diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (project.id to app.generatorRepository.getSourceSpeakerIds(project.id).size)
                 }
             }
         }
@@ -611,7 +598,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         }
                     }
                     Button(
-                        enabled = !loading && !speechGenerationRunning,
+                        enabled = !loading,
                         onClick = { continueAudiobook(activeProject) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
