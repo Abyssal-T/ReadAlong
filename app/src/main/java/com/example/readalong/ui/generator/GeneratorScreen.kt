@@ -579,7 +579,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                             }
                         }
                         Text(
-                            "Vulkan GPU acceleration is used when this ARM64 build and device support it. Auto and Prefer GPU fall back to CPU if GPU initialization fails. NPU acceleration is not currently available.",
+                            "Vulkan GPU acceleration applies to local story analysis and Qwen speech generation when supported by this ARM64 build and device. Speech recognition and narrator diarization remain CPU-based. Auto and Prefer GPU fall back to CPU if GPU initialization fails; NPU acceleration is not currently available.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
