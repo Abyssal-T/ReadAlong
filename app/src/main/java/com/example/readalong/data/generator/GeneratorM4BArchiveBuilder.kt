@@ -43,6 +43,7 @@ data class GeneratorM4BArchive(
 class GeneratorM4BArchiveBuilder(
     context: Context,
     private val repository: GeneratorRepository,
+    private val chapterReader: GeneratorChapterReader,
     private val audioStore: GeneratorAudioStore,
     private val keyVault: GeneratorPayloadKeyVault,
 ) {
@@ -132,11 +133,24 @@ class GeneratorM4BArchiveBuilder(
                                 return@forEachIndexed
                             }
                             if (sourceCount == 0) {
-                                if (scope == GeneratorM4BExportScope.FULL) {
-                                    error("Full audiobook export requires every chapter to be analyzed and planned.")
+                                val blockCount = (chapter.sourceEnd - chapter.sourceStart).coerceAtLeast(0)
+                                var blockOffset = 0
+                                var hasReadableText = false
+                                while (blockOffset < blockCount && !hasReadableText) {
+                                    val blocks = chapterReader.readPage(
+                                        projectId, chapter.id, blockOffset, minOf(100, blockCount - blockOffset),
+                                    )
+                                    if (blocks.isEmpty()) break
+                                    hasReadableText = blocks.any { it.text.isNotBlank() }
+                                    blockOffset += blocks.size
                                 }
-                                // Empty EPUB navigation/section entries do not interrupt a contiguous
-                                // batch; omit them and continue until the first non-empty unfinished chapter.
+                                if (hasReadableText) {
+                                    when (scope) {
+                                        GeneratorM4BExportScope.FULL -> error("Full audiobook export requires every chapter to be analyzed and planned.")
+                                        else -> stop = true
+                                    }
+                                }
+                                // Empty navigation/section entries are omitted without interrupting a batch.
                                 return@forEachIndexed
                             }
                             var readyCount = 0
