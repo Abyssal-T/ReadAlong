@@ -164,16 +164,27 @@ class GeneratorChapterSegmentPlanner(
         }
         val cast = repository.getCastMembers(projectId)
         val castById = cast.associateBy { it.id }
-        val dialogue = analysis.optJSONArray("dialogue")
-        val dialogueEntries = (0 until (dialogue?.length() ?: 0)).mapNotNull { index ->
-            dialogue?.optJSONObject(index)?.let { item ->
-                val speakerId = item.optString("resolved_speaker_id")
-                    .ifBlank { item.optString("matched_speaker_id") }
-                val quote = item.optString("quote").trim()
-                if (quote.isBlank()) null else {
-                    DialogueQuote(quote, speakerId.takeIf { it in castById })
+        val dialogueRecords = buildList {
+            val chunks = analysis.optJSONArray("chunks")
+            if (chunks != null) {
+                for (chunkIndex in 0 until chunks.length()) {
+                    val dialogue = chunks.optJSONObject(chunkIndex)?.optJSONArray("dialogue") ?: continue
+                    for (dialogueIndex in 0 until dialogue.length()) {
+                        dialogue.optJSONObject(dialogueIndex)?.let(::add)
+                    }
+                }
+            } else {
+                val dialogue = analysis.optJSONArray("dialogue")
+                if (dialogue != null) {
+                    for (index in 0 until dialogue.length()) dialogue.optJSONObject(index)?.let(::add)
                 }
             }
+        }
+        val dialogueEntries = dialogueRecords.mapNotNull { item ->
+            val speakerId = item.optString("resolved_speaker_id")
+                .ifBlank { item.optString("matched_speaker_id") }
+            val quote = item.optString("quote").trim()
+            if (quote.isBlank()) null else DialogueQuote(quote, speakerId.takeIf { it in castById })
         }
         // Verify every analyzed quote against the original EPUB before writing any segments.
         // This prevents a stale/mismatched transcript from silently being folded into narration.
