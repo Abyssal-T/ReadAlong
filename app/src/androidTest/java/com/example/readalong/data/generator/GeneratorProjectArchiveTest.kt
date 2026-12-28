@@ -200,6 +200,7 @@ class GeneratorProjectArchiveTest {
         }
         assertEquals("Only one concurrent import may publish a project", 1, concurrentImports.count { it.isSuccess })
         val imported = concurrentImports.single { it.isSuccess }.getOrThrow()
+        createdFiles += File(context.filesDir, "generator/source-audio/imported-$projectId.m4b")
         assertEquals(projectId, imported.projectId)
         assertEquals("Archive test", destinationDb.generatorDao().project(projectId)?.title)
         assertEquals(chapterId, destinationDb.generatorDao().chapters(projectId).single().id)
