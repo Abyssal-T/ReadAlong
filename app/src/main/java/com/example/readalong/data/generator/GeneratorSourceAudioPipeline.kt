@@ -72,6 +72,7 @@ class GeneratorSourceAudioPipeline(
             )
         }
         var checkpoint = state.checkpointJson
+        requireMemoryFloor(256L * 1024L * 1024L, "narrator recovery")
         if (!diarizationModels.status().installed) {
             onProgress("Installing verified local speaker-recognition models…")
             diarizationModels.download(onDiarizationDownload)
@@ -109,6 +110,7 @@ class GeneratorSourceAudioPipeline(
         val detectedSpeakers = repository.getSourceSpeakerIds(projectId).size
 
         try {
+        requireMemoryFloor(96L * 1024L * 1024L, "offline speech recognition")
         onProgress("Transcribing source speech locally in resumable 30-second windows…")
         val transcriber = GeneratorSourceTranscriber(
             engine = transcriptionEngine,
