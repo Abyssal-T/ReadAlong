@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 
 /** JNI bridge to the pinned llama.cpp Android runtime. */
 internal object NativeLlamaRuntime {
@@ -29,6 +30,7 @@ internal object NativeLlamaRuntime {
  */
 class GeneratorLocalAnalysisEngine(
     private val modelStore: GeneratorAnalysisModelStore,
+    private val preferences: com.example.readalong.data.preferences.AppPreferencesStore,
 ) {
     private val mutex = Mutex()
     private var handle: Long = 0L
@@ -36,7 +38,7 @@ class GeneratorLocalAnalysisEngine(
     suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             NativeLlamaRuntime.ensureLoaded()
-            modelStore.status().verified && modelStore.memoryStatus().ready
+            modelStore.status().verified && modelStore.memoryStatus(reserveBytes()).ready
         }.getOrDefault(false)
     }
 
@@ -76,16 +78,19 @@ class GeneratorLocalAnalysisEngine(
         }
     }
 
-    private fun loadLocked(): Boolean {
-        val memory = modelStore.memoryStatus()
+    private suspend fun loadLocked(): Boolean {
+        val memory = modelStore.memoryStatus(reserveBytes())
         check(memory.ready) { memory.message }
         if (handle != 0L) return true
         NativeLlamaRuntime.ensureLoaded()
         val model = modelStore.modelFile()
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+        val configuredThreads = preferences.preferences.first().generatorCpuThreads
+        val threads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 6) else configuredThreads.coerceIn(1, 8)
         handle = NativeLlamaRuntime.nativeLoad(model.absolutePath, CONTEXT_TOKENS, threads)
         return handle != 0L
     }
+
+    private suspend fun reserveBytes(): Long = preferences.preferences.first().generatorRamReserveMb.toLong() * 1024L * 1024L
 
     companion object {
         const val CONTEXT_TOKENS = 4_096
