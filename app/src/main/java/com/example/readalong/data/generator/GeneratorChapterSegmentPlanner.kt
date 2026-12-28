@@ -106,7 +106,7 @@ class GeneratorChapterSegmentPlanner(
                 check(audioStore != null) {
                     "Cannot safely prune source-covered audio without the local audio store."
                 }
-                audioStore.clearInvalidSegmentAudio(segment.id)
+                audioStore.deleteSegmentAudio(segment.id)
             }
             repository.deleteSegments(coveredSegments.map { it.id })
         }
