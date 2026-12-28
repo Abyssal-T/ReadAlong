@@ -1,6 +1,7 @@
 package com.example.readalong.data.generator
 
 import android.content.Context
+import android.app.ActivityManager
 import android.net.Uri
 import com.example.readalong.data.transcription.SpeechModelStore
 import com.example.readalong.data.transcription.WhistleTranscriptionEngine
@@ -32,8 +33,20 @@ class GeneratorSourceAudioPipeline(
     private val localAnalysisEngine: GeneratorLocalAnalysisEngine,
     private val buildFingerprint: String,
     private val cpuThreads: Int = 2,
+    private val ramReserveMb: Int = 0,
 ) {
     private val app = context.applicationContext
+
+    private fun requireMemoryFloor(minimumBytes: Long, stage: String) {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+        val memory = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(memory)
+        val reserveBytes = ramReserveMb.coerceIn(0, 1536).toLong() * 1024L * 1024L
+        val requiredBytes = minimumBytes + reserveBytes
+        require(memory.availMem >= requiredBytes) {
+            "Not enough free RAM for $stage. ReadAlong needs approximately ${(requiredBytes / (1024L * 1024L))} MB free, including your selected reserve. Close other apps or lower the RAM reserve."
+        }
+    }
 
     suspend fun prepare(
         projectId: String,
