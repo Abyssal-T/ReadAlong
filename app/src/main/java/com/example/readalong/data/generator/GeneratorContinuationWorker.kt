@@ -199,8 +199,16 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     )
                     if (segments.isEmpty()) return false
                     for (segment in segments) {
-                        if (segment.audioPath.isNullOrBlank() || segment.audioSha256.isNullOrBlank()) return false
-                        if (!app.generatorAudioStore.verifySegment(segment.id) || segment.alignmentJson.isNullOrBlank()) return false
+                        val audioSha = segment.audioSha256
+                        if (segment.audioPath.isNullOrBlank() || audioSha.isNullOrBlank()) return false
+                        if (!app.generatorAudioStore.verifySegment(segment.id)) return false
+                        val alignment = segment.alignmentJson?.let {
+                            runCatching { org.json.JSONObject(it) }.getOrNull()
+                        } ?: return false
+                        if (!alignment.optString("audio_sha256").equals(audioSha, ignoreCase = true) ||
+                            alignment.optLong("duration_ms", 0L) <= 0L ||
+                            alignment.optJSONArray("words")?.length()?.let { it > 0 } != true
+                        ) return false
                     }
                     segmentOffset += segments.size
                 }
