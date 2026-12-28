@@ -444,7 +444,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     Text("Open a book in your library and attach its EPUB and original audiobook.")
                 } else {
                     val sourceAudioUri = diarizationAudioUriByProject[activeProject.id].orEmpty()
-                    val sourceAudioAttached = sourceAudioUri.isNotBlank()
+                    val sourceAudioAttached = sourceAudioUri.isNotBlank() && !sourceAudioUri.contains("system-tts-source-")
                     val systemTtsStandIn = sourceAudioUri.startsWith("file:")
                     Text(activeProject.title, style = MaterialTheme.typography.headlineLarge)
                     Text(
@@ -477,7 +477,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         onClick = { continueAudiobook(activeProject) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (loading) "Working…" else "Generate first 100 chapters")
+                        Text(if (loading) "Working…" else "Generate / continue next 100 chapters")
                     }
                     if (loading) {
                         CircularProgressIndicator()
