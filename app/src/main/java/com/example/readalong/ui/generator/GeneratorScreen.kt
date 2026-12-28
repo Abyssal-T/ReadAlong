@@ -67,7 +67,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
     val generatorPreferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
     val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
-    var aiModePicker by remember { mutableStateOf(false) }
     var cpuThreadsMenu by remember { mutableStateOf(false) }
     var ramReserveMenu by remember { mutableStateOf(false) }
     var showStudioTools by remember { mutableStateOf(false) }
@@ -334,27 +333,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val selectedAnalysisMode = runCatching {
         com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
     }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.LOCAL_ONLY)
-    val currentProviderPlan = com.example.readalong.data.generator.GeneratorAnalysisProviderPolicy.plan(
-        selectedAnalysisMode,
-        com.example.readalong.data.generator.GeneratorAnalysisAvailability(
-            localReady = localAnalysisEngineReady,
-            cloudReady = tokenSaved && payloadKeySaved,
-            cloudPermitted = generatorPreferences.generatorCloudAllowed,
-        ),
-        allowCloudFallback = generatorPreferences.generatorCloudFallbackAllowed,
-    )
-
-    LaunchedEffect(projects.map { it.id }) {
-        if (projects.isNotEmpty()) {
-            exportsByProject = projects.associate { project ->
-                project.id to runCatching { app.generatorRepository.getExports(project.id) }.getOrDefault(emptyList())
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
-        val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus(generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L) }
+    val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus(generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L) }
         localAnalysisMemoryReady = memoryStatus.ready
         localAnalysisMemoryMessage = memoryStatus.message
         localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
@@ -624,7 +603,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 }
     
                 Text(
-                    "Your EPUB, audiobook, transcripts, cast, voice profiles, generated audio, synchronization, and finished exports stay on this phone. Local Qwen models handle analysis and speech generation without uploading book text. Gemini chapter analysis is optional; Story analysis, transcription, narrator recovery and speech generation run locally; GitHub Actions packages the original audiobook and generated continuation into the final M4B.",
+                    "Your EPUB, audiobook, transcripts, characters, recovered narrator voice, generated audio and synchronized output stay on this phone. Local models handle story analysis, transcription, narrator recovery and speech generation; only encrypted audio assets are sent to GitHub Actions for M4B assembly.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Card(Modifier.fillMaxWidth()) {
@@ -1062,37 +1041,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         }
 
     }
-    if (aiModePicker) {
-        val modes = listOf(
-            "CLOUD_FIRST" to "Cloud first · cloud is primary; local verifies",
-            "LOCAL_FIRST" to "Local first · local is primary; cloud only on permitted fallback",
-            "HYBRID" to "Hybrid · require cloud and local verification",
-            "LOCAL_ONLY" to "Local only · never upload book text",
-            "CLOUD_ONLY" to "Cloud only",
-        )
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { aiModePicker = false },
-            title = { Text("Text-analysis mode") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    modes.forEach { (mode, label) ->
-                        TextButton(onClick = {
-                            scope.launch { app.appPreferences.update { it.copy(generatorAnalysisMode = mode) } }
-                            aiModePicker = false
-                        }) {
-                            Text(if (generatorPreferences.generatorAnalysisMode == mode) "✓ $label" else label)
-                        }
-                    }
-                    Text(
-                        "These modes control chapter text analysis. Final M4B assembly still uploads encrypted generated audio to GitHub Actions for FFmpeg packaging; temporary release assets are removed after processing.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { aiModePicker = false }) { Text("Close") } },
-        )
-    }
+
 }
 
 
