@@ -277,11 +277,12 @@ def assemble_m4b(
             ))
             segment_index += len(items)
 
+        # The EPUB chapter ordinal and the source M4B chapter ordinal are not
+        # guaranteed to match. The source recording always ends in its final
+        # chapter, so a mid-chapter continuation extends that final source chapter.
         merge_first_chapter = bool(
-            source_path is not None and source_had_chapters and source_chapters and generated_chapters and
-            continuation_starts_mid_chapter and continuation_start_chapter_ordinal is not None and
-            continuation_start_chapter_ordinal == source_chapter_ordinals[chapter_ids[0]] and
-            continuation_start_chapter_ordinal == len(source_chapters) - 1
+            source_path is not None and source_chapters and generated_chapters and
+            continuation_starts_mid_chapter and continuation_start_chapter_ordinal is not None
         )
         chapter_records: list[tuple[int, int, str]] = list(source_chapters)
         generated_chapter_count = len(generated_chapters)
@@ -291,7 +292,8 @@ def assemble_m4b(
             end_ms = start_ms + chapter_duration
             if merge_first_chapter and index == 0:
                 last_start, _, last_title = chapter_records[-1]
-                chapter_records[-1] = (last_start, end_ms, last_title or chapter_title)
+                merged_title = (last_title or chapter_title) if source_had_chapters else chapter_title
+                chapter_records[-1] = (last_start, end_ms, merged_title)
             else:
                 chapter_records.append((start_ms, end_ms, chapter_title))
             generated_offset_ms = end_ms
