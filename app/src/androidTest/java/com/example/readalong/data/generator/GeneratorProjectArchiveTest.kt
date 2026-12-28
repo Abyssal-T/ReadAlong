@@ -1,6 +1,8 @@
 package com.example.readalong.data.generator
 
 import android.content.Context
+import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.room.Room
 import com.example.readalong.data.local.ReadAlongDatabase
 import com.example.readalong.domain.epub.EpubParser
@@ -17,6 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,6 +138,26 @@ class GeneratorProjectArchiveTest {
                 )
             )
         )
+
+        val sourceAudioBytes = byteArrayOf(21, 22, 23, 24, 25, 26, 27)
+        val sourceAudioFile = File(context.filesDir, "generator/source-audio/$projectId.m4b").apply {
+            parentFile?.mkdirs()
+            writeBytes(sourceAudioBytes)
+            createdFiles += this
+        }
+        val sourceAudioUri = FileProvider.getUriForFile(
+            context, "${context.packageName}.files", sourceAudioFile,
+        )
+        sourceDao.importDiarizationState(
+            GeneratorDiarizationStateEntity(
+                projectId = projectId,
+                audioUri = sourceAudioUri.toString(),
+                durationMs = 45_000,
+                checkpointJson = """{"schema_version":1,"cursor_ms":12000}""",
+                status = "completed",
+                updatedAt = now,
+            )
+        )
         val audioFile = File(context.filesDir, "audiobook-generator/$audioRelative").apply {
             parentFile?.mkdirs()
             writeBytes(audioBytes)
@@ -191,6 +214,11 @@ class GeneratorProjectArchiveTest {
         assertEquals(sourceSha, sha256(File(restoredProject.sourceEpubPath).readBytes()))
         assertEquals(parsedBlockCount, destinationDb.generatorDao().sourceBlockCount(projectId))
         assertEquals("A rejected concurrent import must not clear the successful source index", parsedBlockCount, destinationDb.generatorDao().sourceBlockCount(projectId))
+        val restoredDiarization = destinationDb.generatorDao().diarizationState(projectId)!!
+        assertEquals("completed", restoredDiarization.status)
+        assertEquals(45_000L, restoredDiarization.durationMs)
+        val restoredSourceAudio = context.contentResolver.openInputStream(Uri.parse(restoredDiarization.audioUri))!!.use { it.readBytes() }
+        assertArrayEquals("Portable project import must restore the source audiobook bytes", sourceAudioBytes, restoredSourceAudio)
         val libraryDb = Room.inMemoryDatabaseBuilder(context, ReadAlongDatabase::class.java)
             .allowMainThreadQueries()
             .build()
