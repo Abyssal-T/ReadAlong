@@ -30,10 +30,16 @@ class GeneratorSourceNarratorQuickRecovery(
     ) {
         val transcriptCount = repository.getSourceTranscriptCount(projectId)
         require(transcriptCount > 0) { "The end of the source audiobook could not be transcribed." }
-        val transcripts = repository.getSourceTranscriptPage(projectId, 0, transcriptCount)
+        // Only inspect the latest bounded window. Long audiobooks can have thousands of
+        // transcript rows; recovering one narrator sample does not require loading them all.
+        val transcriptStart = (transcriptCount - MAX_CANDIDATE_TRANSCRIPTS).coerceAtLeast(0)
+        val transcripts = repository.getSourceTranscriptPage(
+            projectId, transcriptStart, transcriptCount - transcriptStart,
+        )
         val candidate = transcripts.asSequence()
             .filter { it.confidence != null && it.confidence >= MIN_CONFIDENCE }
-            .filter { it.text.trim().split(Regex("\\s+")).size >= MIN_WORDS }
+            .filter { it.text.trim().length in 1..MAX_REFERENCE_TEXT_CHARS }
+            .filter { it.text.trim().split(Regex("\\\\s+")).size >= MIN_WORDS }
             .filter { it.endMs - it.startMs in MIN_CLIP_MS..MAX_CLIP_MS }
             .maxByOrNull { row ->
                 val duration = row.endMs - row.startMs
@@ -110,5 +116,7 @@ class GeneratorSourceNarratorQuickRecovery(
         private const val MAX_CLIP_MS = 15_000L
         private const val MIN_CONFIDENCE = 0.75
         private const val MIN_WORDS = 5
+        private const val MAX_CANDIDATE_TRANSCRIPTS = 500
+        private const val MAX_REFERENCE_TEXT_CHARS = 500
     }
 }
