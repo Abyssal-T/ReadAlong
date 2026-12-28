@@ -626,8 +626,9 @@ class QwenLocalSpeechGenerator(
         val chapterAnalysis = chapter?.analysisJson?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
         val keyParts = segment.stableKey.split(':')
         val blockOrdinal = keyParts.getOrNull(keyParts.lastIndex - 2)?.toIntOrNull()
+        val relativeBlockOrdinal = blockOrdinal?.minus(chapter?.sourceStart ?: 0)
         val charStart = keyParts.getOrNull(keyParts.lastIndex - 1)?.toIntOrNull()
-        val performance = if (chapterAnalysis != null && blockOrdinal != null && charStart != null) {
+        val performance = if (chapterAnalysis != null && relativeBlockOrdinal != null && charStart != null) {
             val chunks = chapterAnalysis.optJSONArray("chunks") ?: org.json.JSONArray()
             (0 until chunks.length()).asSequence()
                 .mapNotNull { chunks.optJSONObject(it) }
@@ -637,8 +638,8 @@ class QwenLocalSpeechGenerator(
                     val startChar = cursor.optInt("char_offset", 0)
                     val nextBlock = cursor.optInt("next_block_offset", startBlock)
                     val nextChar = cursor.optInt("next_char_offset", 0)
-                    val afterStart = blockOrdinal > startBlock || (blockOrdinal == startBlock && charStart >= startChar)
-                    val beforeEnd = blockOrdinal < nextBlock || (blockOrdinal == nextBlock && charStart < nextChar)
+                    val afterStart = relativeBlockOrdinal > startBlock || (relativeBlockOrdinal == startBlock && charStart >= startChar)
+                    val beforeEnd = relativeBlockOrdinal < nextBlock || (relativeBlockOrdinal == nextBlock && charStart < nextChar)
                     afterStart && beforeEnd
                 }?.optJSONObject("performance")
         } else null
@@ -647,17 +648,17 @@ class QwenLocalSpeechGenerator(
         val intensity = performance?.optString("emotional_intensity")?.takeIf { it.isNotBlank() } ?: "subtle"
         val scene = performance?.optString("scene_summary")?.trim()?.take(180).orEmpty()
         val dialogueDirection = runCatching {
-            val analysis = repository.getChapter(segment.chapterId)?.analysisJson?.let(::JSONObject)
+            val analysis = chapterAnalysis
             val chunks = analysis?.optJSONArray("chunks")
             val sourceRange = parseSegmentSourceRange(segment.stableKey, segment.chapterId)
-            val chapterStart = repository.getChapter(segment.chapterId)?.sourceStart ?: 0
-            val relativeBlock = sourceRange?.first?.minus(chapterStart)
+            val relativeBlock = sourceRange?.first?.minus(chapter?.sourceStart ?: 0)
             val matchingChunk = if (chunks != null && sourceRange != null && relativeBlock != null) {
                 (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }.firstOrNull { chunk ->
-                    val startBlock = chunk.optInt("block_offset", -1)
-                    val startChar = chunk.optInt("char_offset", 0)
-                    val endBlock = chunk.optInt("next_block_offset", Int.MAX_VALUE)
-                    val endChar = chunk.optInt("next_char_offset", Int.MAX_VALUE)
+                    val range = chunk.optJSONObject("chunk") ?: chunk
+                    val startBlock = range.optInt("block_offset", -1)
+                    val startChar = range.optInt("char_offset", 0)
+                    val endBlock = range.optInt("next_block_offset", Int.MAX_VALUE)
+                    val endChar = range.optInt("next_char_offset", Int.MAX_VALUE)
                     relativeBlock > startBlock ||
                         (relativeBlock == startBlock && sourceRange.second >= startChar &&
                             (relativeBlock < endBlock || sourceRange.second < endChar))
