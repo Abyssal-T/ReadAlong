@@ -23,7 +23,7 @@ data class GeneratorSourceAudioPipelineResult(
 
 /** One resumable, local-only operation for diarization → ASR → single narrator voice cloning. */
 class GeneratorSourceAudioPipeline(
-    context: Context,
+    private val context: Context,
     private val repository: GeneratorRepository,
     private val diarizationModels: SpeakerDiarizationModelStore,
     private val speechModel: SpeechModelStore,
@@ -43,7 +43,7 @@ class GeneratorSourceAudioPipeline(
         manager.getMemoryInfo(memory)
         val reserveBytes = ramReserveMb.coerceIn(0, 1536).toLong() * 1024L * 1024L
         val requiredBytes = minimumBytes + reserveBytes
-        require(memory.availMem >= requiredBytes) {
+        require(!memory.lowMemory && memory.availMem >= requiredBytes) {
             "Not enough free RAM for $stage. ReadAlong needs approximately ${(requiredBytes / (1024L * 1024L))} MB free, including your selected reserve. Close other apps or lower the RAM reserve."
         }
     }
@@ -60,7 +60,7 @@ class GeneratorSourceAudioPipeline(
             "The imported project needs its source audiobook relinked first."
         }
         check(speechModel.available()) {
-            "Install the offline speech-recognition model in Settings before preparing source voices."
+            "The offline speech-recognition model could not be prepared automatically. Check your connection and retry."
         }
         if (repository.getCastMembers(projectId).none { it.castRole == "narrator" }) {
             val narrator = repository.ensureProvisionalCastMember(
