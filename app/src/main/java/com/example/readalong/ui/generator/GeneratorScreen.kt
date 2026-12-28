@@ -624,7 +624,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 }
     
                 Text(
-                    "Your EPUB, audiobook, transcripts, cast, voice profiles, generated audio, synchronization, and finished exports stay on this phone. Local Qwen models handle analysis and speech generation without uploading book text. Gemini chapter analysis is optional; GitHub Actions is used only when you choose cloud analysis or request M4B assembly.",
+                    "Your EPUB, audiobook, transcripts, cast, voice profiles, generated audio, synchronization, and finished exports stay on this phone. Local Qwen models handle analysis and speech generation without uploading book text. Gemini chapter analysis is optional; Story analysis, transcription, narrator recovery and speech generation run locally; GitHub Actions packages the original audiobook and generated continuation into the final M4B.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Card(Modifier.fillMaxWidth()) {
