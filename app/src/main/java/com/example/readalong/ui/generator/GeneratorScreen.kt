@@ -66,7 +66,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val books by app.bookRepository.observeBooks().collectAsStateWithLifecycle(emptyList())
     val projects by app.generatorRepository.observeProjects().collectAsStateWithLifecycle(emptyList())
     val generatorPreferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
-    val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
     var cpuThreadsMenu by remember { mutableStateOf(false) }
     var ramReserveMenu by remember { mutableStateOf(false) }
     var showStudioTools by remember { mutableStateOf(false) }
@@ -85,38 +84,22 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     var castByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorCastEntity>>>(emptyMap()) }
     var localAnalysisModelReady by remember { mutableStateOf(false) }
     var localAnalysisEngineReady by remember { mutableStateOf(false) }
-    var localAnalysisMemoryReady by remember { mutableStateOf(false) }
     var localAnalysisMemoryMessage by remember { mutableStateOf("Checking available memory…") }
-    var localAnalysisTestBusy by remember { mutableStateOf(false) }
-    var localAnalysisTestMessage by remember { mutableStateOf<String?>(null) }
-    var localVerificationBusy by remember { mutableStateOf(false) }
-    var localAnalysisModelProgress by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorAnalysisModelProgress?>(null) }
     var qwenProgress by remember { mutableStateOf<String?>(null) }
     var diarizationAudioUriByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var sourceTranscriptCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var pendingDiarizationProjectId by remember { mutableStateOf<String?>(null) }
-    var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
-    var speakerReviewOffsetByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var castMergeMenuKey by remember { mutableStateOf<String?>(null) }
-    var newCharacterNameByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
     var segmentsByChapter by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorSegmentEntity>>>(emptyMap()) }
     var exportsByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorExportEntity>>>(emptyMap()) }
     var pendingExport by remember { mutableStateOf<com.example.readalong.data.generator.GeneratorExportEntity?>(null) }
-    var m4bExportScopePickerProjectId by remember { mutableStateOf<String?>(null) }
     var pendingArchiveProjectId by remember { mutableStateOf<String?>(null) }
     var reviewChapterIndexByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var chapterPageByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var chapterCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var projectSegmentCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var projectExportReadySegmentCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var projectCompletedExportChapterCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var projectCurrentProgressReadyCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var projectFullyExportReadyChapterCountByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
 
     suspend fun loadProjectChapterPage(projectId: String, requestedPage: Int, selectedIndex: Int = 0) {
         val chapterCount = app.generatorRepository.getChapterCount(projectId)
@@ -136,21 +119,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         segmentsByChapter = segmentsByChapter.filterKeys { it !in oldChapterIds } + pageSegments
         chapterPageByProject = chapterPageByProject + (projectId to pageNumber)
         chapterCountByProject = chapterCountByProject + (projectId to chapterCount)
-        projectSegmentCountByProject = projectSegmentCountByProject + (
-            projectId to app.generatorRepository.getProjectSegmentCount(projectId)
-        )
-        projectExportReadySegmentCountByProject = projectExportReadySegmentCountByProject + (
-            projectId to app.generatorRepository.getProjectExportReadySegmentCount(projectId)
-        )
-        projectCompletedExportChapterCountByProject = projectCompletedExportChapterCountByProject + (
-            projectId to app.generatorRepository.getProjectCompletedExportChapterCount(projectId)
-        )
-        projectCurrentProgressReadyCountByProject = projectCurrentProgressReadyCountByProject + (
-            projectId to app.generatorRepository.getProjectCurrentProgressReadyCount(projectId)
-        )
-        projectFullyExportReadyChapterCountByProject = projectFullyExportReadyChapterCountByProject + (
-            projectId to app.generatorRepository.getProjectFullyExportReadyChapterCount(projectId)
-        )
         reviewChapterIndexByProject = reviewChapterIndexByProject + (
             projectId to selectedIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
         )
@@ -172,7 +140,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     }
 
     fun submitM4BExport(projectId: String, exportScope: com.example.readalong.data.generator.GeneratorM4BExportScope) {
-        m4bExportScopePickerProjectId = null
         loading = true
         qwenProgress = "Verifying phone audio and building encrypted M4B input…"
         scope.launch {
@@ -332,7 +299,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
 
     LaunchedEffect(Unit) {
         val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus(generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L) }
-        localAnalysisMemoryReady = memoryStatus.ready
         localAnalysisMemoryMessage = memoryStatus.message
         localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
         editions = withContext(Dispatchers.IO) { app.database.importedEpubDao().all() }
@@ -385,7 +351,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     if (state.audioUri.isNotBlank()) {
                         diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to state.audioUri)
                     }
-                    sourceTranscriptCountByProject = sourceTranscriptCountByProject + (project.id to app.generatorRepository.getSourceTranscriptCount(project.id))
                 }
             }
         }
