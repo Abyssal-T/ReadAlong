@@ -232,13 +232,16 @@ class WorkerTests(unittest.TestCase):
                 "sha256": "d" * 64, "bytes": 15, "duration_ms": 50_000, "chapter_count": 2,
                 "generated_chapter_count": 1, "source_duration_ms": 30_000,
             }
+            captured_source_audio = {}
+            def fake_assemble(*call_args, **call_kwargs):
+                source_path = call_kwargs["source_audio_path"]
+                captured_source_audio["bytes"] = source_path.read_bytes()
+                return fake_assembly
             with patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \
                  patch("worker._download_release_chunk", side_effect=copy_encrypted_chunk), \
-                 patch("worker.assemble_m4b", return_value=fake_assembly) as assemble:
+                 patch("worker.assemble_m4b", side_effect=fake_assemble):
                 result = _assemble_export(payload, args)
-                source_path = assemble.call_args.kwargs["source_audio_path"]
-                self.assertTrue(source_path.is_file())
-                self.assertEqual(source_path.read_bytes(), source_audio)
+            self.assertEqual(captured_source_audio["bytes"], source_audio)
             export = result["export"]
             self.assertNotIn("word_timing_manifest", export)
             sidecar = Path(export["word_timing_manifest_file"])
