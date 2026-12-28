@@ -34,6 +34,18 @@ jobs:
         with:
           submodules: recursive
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg for audiobook assembly tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Test M4B continuation assembly
+        run: python -m unittest discover -s tools/audiobook_generator -p "test_m4b_assembler.py" -v
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
