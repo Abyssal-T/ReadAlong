@@ -708,7 +708,7 @@ class QwenLocalSpeechGenerator(
             .replace(Regex("\\s+"), " ")
             .take(180)
         return buildString {
-            append("Perform this as one consistent audiobook narrator using the cloned source voice. ")
+            append("Perform this as one consistent audiobook narrator using the saved narrator voice profile. ")
             append("Preserve the narrator's natural accent, vocal identity, and core timbre. ")
             append("Infer emotion, tension, character intent, and scene changes from the text itself. ")
             append("Vary tone, pitch contour, pace, emphasis, warmth, and pauses naturally as a skilled human audiobook narrator would, while keeping one unmistakable narrator identity. ")
@@ -729,7 +729,7 @@ class QwenLocalSpeechGenerator(
                 }
                 append("Keep the same narrator voice and accent; do not create a separate voice or caricature.")
             } else {
-                append("Narrate naturally with clear phrasing, meaningful pauses, and restrained emotional emphasis.")
+                append("Use clear phrasing and meaningful pauses; let the passage's emotion guide delivery.")
             }
         }.take(900)
     }
