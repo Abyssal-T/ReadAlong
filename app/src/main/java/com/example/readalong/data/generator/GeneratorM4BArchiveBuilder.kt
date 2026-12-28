@@ -67,6 +67,36 @@ class GeneratorM4BArchiveBuilder(
         val segmentJson = File(work, "segments.json")
         val timingJson = File(work, "word-timings.json")
         val manifestFile = File(work, "manifest.json")
+        val sourceAudioFile = File(work, "source-audiobook.bin")
+        val sourceState = repository.getDiarizationState(projectId)
+            ?: error("The original audiobook is not attached to this project.")
+        require(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) {
+            "The original audiobook must be attached before exporting a continuation."
+        }
+        val sourceAudioUri = Uri.parse(sourceState.audioUri)
+        val sourceInput = if (sourceAudioUri.scheme == "file") {
+            sourceAudioUri.path?.let { File(it).inputStream() }
+        } else {
+            appContext.contentResolver.openInputStream(sourceAudioUri)
+        } ?: error("The original audiobook is no longer accessible. Re-select it before exporting.")
+        sourceInput.use { input ->
+            FileOutputStream(sourceAudioFile).use { output ->
+                val buffer = ByteArray(256 * 1024)
+                var copied = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    copied = Math.addExact(copied, count.toLong())
+                    require(copied <= 4L * 1024L * 1024L * 1024L) { "The original audiobook exceeds the export size limit." }
+                    output.write(buffer, 0, count)
+                }
+                output.flush()
+                output.fd.sync()
+                require(copied > 0L) { "The original audiobook is empty." }
+            }
+        }
+        val sourceAudioBytes = sourceAudioFile.length()
+        val sourceAudioSha256 = sha256(sourceAudioFile)
         val selectedPerChapter = IntArray(sourceChapterCount)
         var includedChapters = 0
         var includedSegments = 0
