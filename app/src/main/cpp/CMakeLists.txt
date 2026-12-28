@@ -43,11 +43,18 @@ if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_WIN32 AND NOT DEFINED GGML_VULKAN_HOST_C
 endif()
 if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_LINUX)
     set(_qwen3_glslc "${CMAKE_ANDROID_NDK}/shader-tools/linux-x86_64/glslc")
+    set(_qwen3_ndk_sysroot "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/sysroot")
     if (EXISTS "${_qwen3_glslc}")
         set(Vulkan_GLSLC_EXECUTABLE "${_qwen3_glslc}" CACHE FILEPATH "" FORCE)
     endif()
-    set(Vulkan_INCLUDE_DIR "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include" CACHE PATH "" FORCE)
-    set(Vulkan_LIBRARY "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libvulkan.so" CACHE FILEPATH "" FORCE)
+    set(Vulkan_INCLUDE_DIR "${_qwen3_ndk_sysroot}/usr/include" CACHE PATH "" FORCE)
+    find_library(_qwen3_vulkan_library NAMES vulkan
+        PATHS "${_qwen3_ndk_sysroot}/usr/lib/aarch64-linux-android/24"
+              "${_qwen3_ndk_sysroot}/usr/lib/aarch64-linux-android"
+        NO_DEFAULT_PATH)
+    if (_qwen3_vulkan_library)
+        set(Vulkan_LIBRARY "${_qwen3_vulkan_library}" CACHE FILEPATH "" FORCE)
+    endif()
 endif()
 if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_WIN32)
     set(_qwen3_glslc "${CMAKE_ANDROID_NDK}/shader-tools/windows-x86_64/glslc.exe")
