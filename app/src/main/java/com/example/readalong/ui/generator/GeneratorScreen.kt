@@ -190,9 +190,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 activeProjectId = project.id
                 showStudioTools = true
                 showAdvancedWorkspace = false
-                message = if (existingSource == null && app.database.mediaDao().audioFiles(edition.bookId).size != 1) {
-                    "Project ready: ${project.title}. Indexed $indexedCount chapter sections. Select one complete source audiobook file to clone its narrator voice."
-                } else "Project ready: ${project.title}. Indexed $indexedCount chapter sections in bounded batches. Your matched audiobook and EPUB are linked automatically."
+                com.example.readalong.data.generator.GeneratorContinuationWork.enqueue(context, project.id)
+                message = "Generating the first batch of up to 100 chapters. You can leave this screen; your progress is saved automatically."
             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                 message = failure.message ?: "Could not create the project."
@@ -504,7 +503,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (systemTtsStandIn) "System-TTS stand-in attached" else if (sourceAudioAttached) "Original audiobook attached" else "Original audiobook required",
+                            if (sourceAudioAttached) "Original audiobook attached · optional" else "No audiobook · optional",
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -512,13 +511,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                             pendingDiarizationProjectId = activeProject.id
                             diarizationAudioLauncher.launch(arrayOf("audio/*"))
                         }) { Text(if (sourceAudioAttached) "Change" else "Choose audiobook") }
-                    }
-                    if (!sourceAudioAttached) {
-                        OutlinedButton(
-                            enabled = !loading,
-                            onClick = { createSystemTtsSourceSample(activeProject) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Use short system-TTS stand-in") }
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -528,11 +520,11 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         }
                     }
                     Button(
-                        enabled = !loading && sourceAudioAttached,
+                        enabled = !loading,
                         onClick = { continueAudiobook(activeProject) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (loading) "Working…" else "Continue audiobook")
+                        Text(if (loading) "Working…" else "Generate / continue next 100 chapters")
                     }
                     if (loading) {
                         CircularProgressIndicator()
