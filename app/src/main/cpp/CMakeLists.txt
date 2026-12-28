@@ -52,7 +52,14 @@ if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     if (EXISTS "${_qwen3_glslc}")
         set(Vulkan_GLSLC_EXECUTABLE "${_qwen3_glslc}" CACHE FILEPATH "" FORCE)
     endif()
-    set(Vulkan_INCLUDE_DIR "${_qwen3_ndk_sysroot}/usr/include" CACHE PATH "" FORCE)
+    # Android NDK ships the C Vulkan headers, but not the C++ vulkan.hpp wrapper.
+    # Prefer the separately installed Khronos Vulkan-Headers package when supplied.
+    if (DEFINED ENV{QWEN3_VULKAN_HEADERS_INCLUDE_DIR} AND
+        EXISTS "$ENV{QWEN3_VULKAN_HEADERS_INCLUDE_DIR}/vulkan/vulkan.hpp")
+        set(Vulkan_INCLUDE_DIR "$ENV{QWEN3_VULKAN_HEADERS_INCLUDE_DIR}" CACHE PATH "" FORCE)
+    else()
+        set(Vulkan_INCLUDE_DIR "${_qwen3_ndk_sysroot}/usr/include" CACHE PATH "" FORCE)
+    endif()
     find_library(_qwen3_vulkan_library NAMES vulkan
         PATHS "${_qwen3_ndk_sysroot}/usr/lib/aarch64-linux-android/24"
               "${_qwen3_ndk_sysroot}/usr/lib/aarch64-linux-android"
