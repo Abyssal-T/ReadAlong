@@ -285,7 +285,7 @@ class GeneratorM4BArchiveBuilder(
                 .put("comment", "Generated with ReadAlong · $exportDescription")
             BufferedWriter(FileWriter(manifestFile, Charsets.UTF_8)).use { writer ->
                 writer.write("{")
-                writer.write("\"schema_version\":3,")
+                writer.write("\"schema_version\":4,")
                 writer.write("\"project_id\":${JSONObject.quote(projectId)},")
                 writer.write("\"export_scope\":${JSONObject.quote(scope.wireValue)},")
                 writer.write("\"source_chapter_count\":$sourceChapterCount,")
