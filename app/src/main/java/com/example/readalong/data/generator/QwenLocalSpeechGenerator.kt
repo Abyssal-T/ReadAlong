@@ -612,6 +612,15 @@ class QwenLocalSpeechGenerator(
         }
     }
 
+    private fun parseSegmentSourceRange(stableKey: String, chapterId: String): Pair<Int, Int>? {
+        val suffix = stableKey.removePrefix("$chapterId:")
+        if (suffix == stableKey) return null
+        val parts = suffix.split(':')
+        val blockOrdinal = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val charStart = parts.getOrNull(1)?.toIntOrNull() ?: return null
+        return blockOrdinal to charStart
+    }
+
     private suspend fun buildPerformanceInstruction(segment: GeneratorSegmentEntity): String {
         val chapter = repository.getChapter(segment.chapterId)
         val chapterAnalysis = chapter?.analysisJson?.let { raw -> runCatching { JSONObject(raw) }.getOrNull() }
@@ -641,15 +650,17 @@ class QwenLocalSpeechGenerator(
             val analysis = repository.getChapter(segment.chapterId)?.analysisJson?.let(::JSONObject)
             val chunks = analysis?.optJSONArray("chunks")
             val sourceRange = parseSegmentSourceRange(segment.stableKey, segment.chapterId)
-            val matchingChunk = if (chunks != null && sourceRange != null) {
+            val chapterStart = repository.getChapter(segment.chapterId)?.sourceStart ?: 0
+            val relativeBlock = sourceRange?.first?.minus(chapterStart)
+            val matchingChunk = if (chunks != null && sourceRange != null && relativeBlock != null) {
                 (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }.firstOrNull { chunk ->
                     val startBlock = chunk.optInt("block_offset", -1)
                     val startChar = chunk.optInt("char_offset", 0)
                     val endBlock = chunk.optInt("next_block_offset", Int.MAX_VALUE)
                     val endChar = chunk.optInt("next_char_offset", Int.MAX_VALUE)
-                    sourceRange.first > startBlock ||
-                        (sourceRange.first == startBlock && sourceRange.second >= startChar &&
-                            (sourceRange.first < endBlock || sourceRange.second < endChar))
+                    relativeBlock > startBlock ||
+                        (relativeBlock == startBlock && sourceRange.second >= startChar &&
+                            (relativeBlock < endBlock || sourceRange.second < endChar))
                 }
             } else null
             val dialogue = matchingChunk?.optJSONArray("dialogue") ?: analysis?.optJSONArray("dialogue")
