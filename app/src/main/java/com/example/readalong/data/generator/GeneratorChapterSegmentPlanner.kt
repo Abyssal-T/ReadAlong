@@ -209,7 +209,7 @@ class GeneratorChapterSegmentPlanner(
         val pendingSegments = ArrayList<GeneratorSegmentDraft>(GeneratorRepository.DEFAULT_PAGE_SIZE)
         suspend fun flushPendingSegments() {
             if (pendingSegments.isEmpty()) return
-            repository.ensureSegmentsBatch(projectId, chapterId, pendingSegments)
+            ensureSegmentsBatch(projectId, chapterId, pendingSegments)
             pendingSegments.clear()
         }
         while (pageOffset < blockCount) {
@@ -260,12 +260,11 @@ class GeneratorChapterSegmentPlanner(
         drafts: List<GeneratorSegmentDraft>,
     ): List<GeneratorSegmentEntity> {
         val existing = repository.getChapterSegments(projectId, chapterId)
+        val existingByStableKey = existing.associateBy { it.stableKey }
         val changedAudio = drafts.mapNotNull { draft ->
-            existing.firstOrNull { segment ->
-                segment.stableKey == draft.stableKey ||
-                    draft.stableKey.startsWith(segment.stableKey) ||
-                    segment.stableKey.startsWith(draft.stableKey)
-            }?.takeIf { segment ->
+            (existingByStableKey[draft.stableKey] ?: existing.firstOrNull { segment ->
+                draft.stableKey.startsWith(segment.stableKey) || segment.stableKey.startsWith(draft.stableKey)
+            })?.takeIf { segment ->
                 segment.audioPath != null &&
                     (segment.speakerId != draft.speakerId || segment.voiceProfileId != draft.voiceProfileId)
             }
