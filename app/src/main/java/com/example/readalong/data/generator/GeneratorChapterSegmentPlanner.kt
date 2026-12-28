@@ -20,6 +20,7 @@ class GeneratorChapterSegmentPlanner(
     private val chapterReader: GeneratorChapterReader,
     private val pageSize: Int = 100,
     private val maxSegmentCharacters: Int = 1_800,
+    private val audioStore: GeneratorAudioStore? = null,
 ) {
     init {
         require(pageSize in 1..200)
@@ -82,6 +83,34 @@ class GeneratorChapterSegmentPlanner(
         val narrator = repository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
             ?: error("The recovered narrator profile is missing.")
         require(!narrator.voiceProfileId.isNullOrBlank()) { "The recovered narrator voice is not ready." }
+
+        // The original audiobook already contains everything before this cursor. Remove those
+        // old planned/generated segments so they cannot be synthesized or appended a second time.
+        val cursorBlockOrdinal = chapter.sourceStart + startBlockOffset
+        val coveredSegments = repository.getChapterSegments(projectId, chapterId).filter { segment ->
+            val suffix = segment.stableKey.removePrefix("$chapterId:")
+            if (suffix == segment.stableKey) {
+                true
+            } else {
+                val parts = suffix.split(':')
+                val blockOrdinal = parts.getOrNull(0)?.toIntOrNull()
+                val charStart = parts.getOrNull(1)?.toIntOrNull()
+                val charEnd = parts.getOrNull(2)?.toIntOrNull()
+                blockOrdinal == null || charStart == null || charEnd == null ||
+                    blockOrdinal < cursorBlockOrdinal ||
+                    (blockOrdinal == cursorBlockOrdinal && charStart < startCharOffset)
+            }
+        }
+        if (coveredSegments.isNotEmpty()) {
+            coveredSegments.filter { it.audioPath != null }.forEach { segment ->
+                check(audioStore != null) {
+                    "Cannot safely prune source-covered audio without the local audio store."
+                }
+                audioStore.clearInvalidSegmentAudio(segment.id)
+            }
+            repository.deleteSegments(coveredSegments.map { it.id })
+        }
+
         var blockOffset = startBlockOffset
         var ordinal = 0
         var narratorCount = 0
