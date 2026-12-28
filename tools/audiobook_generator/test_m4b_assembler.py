@@ -31,6 +31,23 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def adts_payload(data: bytes) -> bytes:
+    payload = bytearray()
+    offset = 0
+    while offset + 7 <= len(data):
+        if data[offset] != 0xFF or (data[offset + 1] & 0xF6) != 0xF0:
+            raise AssertionError("Invalid ADTS frame sync")
+        header_size = 7 if (data[offset + 1] & 1) else 9
+        frame_size = ((data[offset + 3] & 0x03) << 11) | (data[offset + 4] << 3) | ((data[offset + 5] & 0xE0) >> 5)
+        if frame_size <= header_size or offset + frame_size > len(data):
+            raise AssertionError("Invalid ADTS frame length")
+        payload.extend(data[offset + header_size:offset + frame_size])
+        offset += frame_size
+    if offset != len(data):
+        raise AssertionError("Trailing bytes after ADTS frames")
+    return bytes(payload)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg is not installed")
 class M4BAssemblerTests(unittest.TestCase):
     def test_creates_aac_m4b_with_embedded_chapters_and_metadata(self):
@@ -132,9 +149,10 @@ class M4BAssemblerTests(unittest.TestCase):
                 "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
                 "-i", str(output), "-map", "0:a:0", "-c:a", "copy", "-f", "adts", str(final_adts),
             ], check=True, capture_output=True)
-            original_packets = source_adts.read_bytes()
-            self.assertTrue(final_adts.read_bytes().startswith(original_packets),
-                            "The original AAC packets must remain byte-for-byte at the start of the continuation")
+            original_packets = adts_payload(source_adts.read_bytes())
+            final_packets = adts_payload(final_adts.read_bytes())
+            self.assertTrue(final_packets.startswith(original_packets),
+                            "The original AAC frame payloads must remain byte-for-byte at the start of the continuation")
 
     def test_rejects_audio_that_does_not_match_its_checkpoint_hash(self):
         with tempfile.TemporaryDirectory() as temp:
