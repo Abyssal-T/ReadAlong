@@ -202,6 +202,7 @@ def assemble_m4b(
         source_audio_stream: dict[str, Any] | None = None
         source_tags: dict[str, Any] = {}
         source_has_cover = False
+        source_had_chapters = False
         source_bitrate = bitrate
         if source_path is not None:
             probe = json.loads(_run([
@@ -234,7 +235,11 @@ def assemble_m4b(
             except (TypeError, ValueError):
                 source_rate_bps = 0
             source_bitrate = f"{max(32_000, min(source_rate_bps or int(bitrate[:-1]) * 1000, 512_000)) // 1000}k"
+            profile = str(source_audio_stream.get("profile", "")).lower()
+            if profile and "lc" not in profile:
+                raise M4BAssemblyError("The original audiobook uses an AAC profile that cannot be safely joined to the generated continuation.")
             source_tags = probe.get("format", {}).get("tags", {}) or {}
+            source_had_chapters = bool(probe.get("chapters"))
             source_has_cover = any(
                 stream.get("codec_type") == "video" and
                 bool(stream.get("disposition", {}).get("attached_pic"))
@@ -257,7 +262,7 @@ def assemble_m4b(
                 if first_start > 0:
                     source_chapters.insert(0, (0, first_start, "Original audiobook"))
                 last_start, last_end, last_title = source_chapters[-1]
-                source_chapters[-1] = (last_start, max(last_end, source_duration_ms), last_title)
+                source_chapters[-1] = (last_start, source_duration_ms, last_title)
 
         generated_chapters: list[tuple[str, str, int, int]] = []
         segment_index = 0
@@ -274,7 +279,7 @@ def assemble_m4b(
             segment_index += len(items)
 
         merge_first_chapter = bool(
-            source_path is not None and source_chapters and generated_chapters and
+            source_path is not None and source_had_chapters and source_chapters and generated_chapters and
             continuation_starts_mid_chapter and continuation_start_chapter_ordinal is not None and
             continuation_start_chapter_ordinal == source_chapter_ordinals[chapter_ids[0]] and
             continuation_start_chapter_ordinal == len(source_chapters) - 1
