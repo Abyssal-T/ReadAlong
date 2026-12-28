@@ -170,7 +170,31 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
 
             report(if (sourceState != null) "Finding where the original audiobook stops" else "Starting from the beginning of the EPUB", 41, null, startedAt)
             val cursor = if (sourceState != null) {
-                GeneratorSourceEndpointMatcher(app.generatorRepository, app.generatorChapterReader).find(projectId)
+                val latestCheckpoint = app.generatorRepository.getDiarizationState(projectId)
+                    ?.checkpointJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                    ?: org.json.JSONObject()
+                val cachedOrdinal = latestCheckpoint.optInt("continuation_cursor_chapter_ordinal", -1)
+                if (cachedOrdinal in 0 until app.generatorRepository.getChapterCount(projectId)) {
+                    GeneratorSourceContinuationCursor(
+                        chapterOrdinal = cachedOrdinal,
+                        startBlockOffset = latestCheckpoint.optInt("continuation_cursor_block_offset", 0),
+                        startCharOffset = latestCheckpoint.optInt("continuation_cursor_char_offset", 0),
+                        matchedWords = latestCheckpoint.optInt("continuation_cursor_matched_words", 0),
+                        continuesInsideChapter = latestCheckpoint.optBoolean("continuation_cursor_mid_chapter"),
+                    )
+                } else {
+                    val matched = GeneratorSourceEndpointMatcher(app.generatorRepository, app.generatorChapterReader).find(projectId)
+                    latestCheckpoint
+                        .put("continuation_cursor_chapter_ordinal", matched.chapterOrdinal)
+                        .put("continuation_cursor_block_offset", matched.startBlockOffset)
+                        .put("continuation_cursor_char_offset", matched.startCharOffset)
+                        .put("continuation_cursor_matched_words", matched.matchedWords)
+                        .put("continuation_cursor_mid_chapter", matched.continuesInsideChapter)
+                    app.generatorRepository.saveDiarizationState(
+                        projectId, sourceState.audioUri, sourceState.durationMs, latestCheckpoint.toString(), "completed",
+                    )
+                    matched
+                }
             } else {
                 GeneratorSourceContinuationCursor(0, 0, 0, 0, false)
             }
