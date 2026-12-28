@@ -87,6 +87,7 @@ class GeneratorProjectArchive(
                     .takeIf { it in setOf("m4b", "m4a", "mp3", "aac", "wav", "ogg", "flac", "opus") }
                     ?.let { ".$it" } ?: ".audio"
                 val temporaryAudio = File(app.cacheDir, "portable-source-audio-${System.nanoTime()}$extension")
+                sourceAudioTemp = temporaryAudio
                 val input = if (uri.scheme == "file") {
                     uri.path?.let { FileInputStream(File(it)) }
                 } else {
@@ -108,7 +109,6 @@ class GeneratorProjectArchive(
                         require(copied > 0L) { "The source audiobook is empty." }
                     }
                 }
-                sourceAudioTemp = temporaryAudio
                 "assets/source-audio/source-audiobook$extension".also { assets[it] = temporaryAudio }
             }
 
@@ -371,7 +371,11 @@ class GeneratorProjectArchive(
                 ?.let { decodeEntity(it, GeneratorDiarizationStateEntity::class.java) }
                 ?.copy(
                     audioUri = importedSourceAudioUri.orEmpty(),
-                    status = if (importedSourceAudioUri == null) "needs_audio" else "ready",
+                    status = when {
+                        importedSourceAudioUri == null -> "needs_audio"
+                        status == "running" -> "paused"
+                        else -> status
+                    },
                 )
             val sourceSpeakerTurns = decodeEntities(
                 document.optJSONArray("source_speaker_turns"),
