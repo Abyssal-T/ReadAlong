@@ -259,9 +259,9 @@ def assemble_m4b(
                 source_chapters = [(0, source_duration_ms, "Original audiobook")]
             else:
                 source_chapters.sort(key=lambda chapter: chapter[0])
-                first_start, _, first_title = source_chapters[0]
+                first_start, first_end, first_title = source_chapters[0]
                 if first_start > 0:
-                    source_chapters.insert(0, (0, first_start, "Original audiobook"))
+                    source_chapters[0] = (0, first_end, first_title)
                 last_start, last_end, last_title = source_chapters[-1]
                 source_chapters[-1] = (last_start, source_duration_ms, last_title)
 
