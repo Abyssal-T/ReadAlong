@@ -61,6 +61,7 @@ Never resolve conflicts by averaging confidence scores or blindly preferring the
 
 A project export is distinct from the final M4B export. It must include:
 - versioned manifest and mandatory source EPUB copy/fingerprint, so chapter offsets can be rebuilt and verified;
+- original source audiobook audio and diarization/transcription checkpoints, so narrator recovery can resume after import without re-selecting the original file;
 - generator project and chapter metadata;
 - provider results, provenance, resumable cursors, and per-chunk comparison evidence;
 - canonical cast, aliases, identity locks, voice profiles, and user corrections;
@@ -75,6 +76,7 @@ The archive must not contain GitHub tokens, Gemini API keys, encryption keys, or
 - Validate archive magic, manifest version, path traversal, entry count, expanded size, per-file size, and checksums before writing.
 - Stage into a temporary project directory.
 - Match source EPUB by fingerprint; report mismatches rather than silently attaching analysis to a different edition.
+- Restore the source audiobook into app-private storage and reissue an internal FileProvider URI so narrator recovery remains portable.
 - Refuse an existing project ID rather than overwriting or silently merging it. Import is additive and transactional.
 - Preserve every identity and reference within the imported project; the source project ID is retained.
 - A future merge/remap workflow must be explicit and reviewable; it is not currently part of this import path.
