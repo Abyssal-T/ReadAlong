@@ -88,13 +88,22 @@ if (QWEN3_ANDROID_VULKAN AND DEFINED ENV{SPIRV_HEADERS_INCLUDE_DIR} AND
     target_include_directories(ggml-vulkan PRIVATE "$ENV{SPIRV_HEADERS_INCLUDE_DIR}")
 endif()
 
-# Android's Vulkan loader guarantees the KHR spelling from API 26, while the
-# NDK API-26 link stub does not export the promoted Vulkan 1.1 core spelling.
-# ggml's Vulkan backend calls the core name; map it to the guaranteed KHR entry
-# point for Android builds (the device must expose Vulkan 1.2, checked at runtime).
-if (ANDROID AND QWEN3_ANDROID_VULKAN AND TARGET ggml-vulkan)
-    target_compile_definitions(ggml-vulkan PRIVATE
-        vkGetPhysicalDeviceFeatures2=vkGetPhysicalDeviceFeatures2KHR)
+# The Android API-26 Vulkan loader exports the KHR entry point, but its NDK
+# link stub does not export the promoted Vulkan 1.1 core symbol. ggml calls the
+# core spelling in three places. Rewrite only those call sites to the equivalent
+# KHR entry point; do not use a global preprocessor alias, which also rewrites
+# Vulkan-Hpp declarations and creates duplicate C++ dispatch members.
+if (ANDROID AND QWEN3_ANDROID_VULKAN)
+    set(_qwen3_vulkan_source "${GGML_DIR}/src/ggml-vulkan/ggml-vulkan.cpp")
+    if (EXISTS "${_qwen3_vulkan_source}")
+        file(READ "${_qwen3_vulkan_source}" _qwen3_vulkan_source_text)
+        string(REPLACE
+            "vkGetPhysicalDeviceFeatures2("
+            "vkGetPhysicalDeviceFeatures2KHR("
+            _qwen3_vulkan_source_text
+            "${_qwen3_vulkan_source_text}")
+        file(WRITE "${_qwen3_vulkan_source}" "${_qwen3_vulkan_source_text}")
+    endif()
 endif()
 
 # The pinned llama.cpp submodule reuses the already-built GGML targets above.
