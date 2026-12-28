@@ -251,8 +251,9 @@ def assemble_m4b(
                 except (TypeError, ValueError, ArithmeticError):
                     continue
                 chapter_title = str((chapter.get("tags") or {}).get("title") or f"Chapter {index + 1}").strip()
-                if end_ms > start_ms >= 0:
-                    source_chapters.append((start_ms, min(end_ms, source_duration_ms), chapter_title))
+                clamped_end_ms = min(end_ms, source_duration_ms)
+                if clamped_end_ms > start_ms >= 0:
+                    source_chapters.append((start_ms, clamped_end_ms, chapter_title))
             source_had_chapters = bool(source_chapters)
             if not source_chapters:
                 source_chapters = [(0, source_duration_ms, "Original audiobook")]
