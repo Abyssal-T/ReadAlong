@@ -60,8 +60,11 @@ if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     else()
         set(Vulkan_INCLUDE_DIR "${_qwen3_ndk_sysroot}/usr/include" CACHE PATH "" FORCE)
     endif()
+    # API 26 is the app's minimum supported Android version and guarantees
+    # VK_KHR_get_physical_device_properties2 in libvulkan. The API 24 NDK stub
+    # does not provide the promoted Vulkan 1.1 core entry point.
     find_library(_qwen3_vulkan_library NAMES vulkan
-        PATHS "${_qwen3_ndk_sysroot}/usr/lib/aarch64-linux-android/24"
+        PATHS "${_qwen3_ndk_sysroot}/usr/lib/aarch64-linux-android/26"
               "${_qwen3_ndk_sysroot}/usr/lib/aarch64-linux-android"
         NO_DEFAULT_PATH)
     if (_qwen3_vulkan_library)
@@ -83,6 +86,15 @@ if (QWEN3_ANDROID_VULKAN AND DEFINED ENV{SPIRV_HEADERS_INCLUDE_DIR} AND
     EXISTS "$ENV{SPIRV_HEADERS_INCLUDE_DIR}/spirv/unified1/spirv.hpp" AND
     TARGET ggml-vulkan)
     target_include_directories(ggml-vulkan PRIVATE "$ENV{SPIRV_HEADERS_INCLUDE_DIR}")
+endif()
+
+# Android's Vulkan loader guarantees the KHR spelling from API 26, while the
+# NDK API-26 link stub does not export the promoted Vulkan 1.1 core spelling.
+# ggml's Vulkan backend calls the core name; map it to the guaranteed KHR entry
+# point for Android builds (the device must expose Vulkan 1.2, checked at runtime).
+if (ANDROID AND QWEN3_ANDROID_VULKAN AND TARGET ggml-vulkan)
+    target_compile_definitions(ggml-vulkan PRIVATE
+        vkGetPhysicalDeviceFeatures2=vkGetPhysicalDeviceFeatures2KHR)
 endif()
 
 # The pinned llama.cpp submodule reuses the already-built GGML targets above.
