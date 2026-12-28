@@ -330,6 +330,17 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         }
     }
 
+    LaunchedEffect(projects.map { it.id }) {
+        val attached = linkedMapOf<String, String>()
+        for (project in projects) {
+            val source = app.generatorRepository.getDiarizationState(project.id)
+            if (!source?.audioUri.isNullOrBlank() && !source!!.audioUri.contains("system-tts-source-")) {
+                attached[project.id] = source.audioUri
+            }
+        }
+        diarizationAudioUriByProject = attached
+    }
+
     LaunchedEffect(generatorPreferences.generatorRamReserveMb) {
         val reserveBytes = generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L
         val memory = withContext(Dispatchers.IO) {
