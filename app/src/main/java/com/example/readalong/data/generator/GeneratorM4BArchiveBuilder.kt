@@ -84,34 +84,33 @@ class GeneratorM4BArchiveBuilder(
         try {
         val sourceAudioFile = File(work, "source-audiobook.bin")
         val sourceState = repository.getDiarizationState(projectId)
-            ?: error("The original audiobook is not attached to this project.")
-        require(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) {
-            "The original audiobook must be attached before exporting a continuation."
-        }
-        val sourceAudioUri = Uri.parse(sourceState.audioUri)
-        val sourceInput = if (sourceAudioUri.scheme == "file") {
-            sourceAudioUri.path?.let { File(it).inputStream() }
-        } else {
-            appContext.contentResolver.openInputStream(sourceAudioUri)
-        } ?: error("The original audiobook is no longer accessible. Re-select it before exporting.")
-        sourceInput.use { input ->
-            FileOutputStream(sourceAudioFile).use { output ->
-                val buffer = ByteArray(256 * 1024)
-                var copied = 0L
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    copied = Math.addExact(copied, count.toLong())
-                    require(copied <= 4L * 1024L * 1024L * 1024L) { "The original audiobook exceeds the export size limit." }
-                    output.write(buffer, 0, count)
+            ?.takeIf { it.audioUri.isNotBlank() && it.durationMs > 0L }
+        if (sourceState != null) {
+            val sourceAudioUri = Uri.parse(sourceState.audioUri)
+            val sourceInput = if (sourceAudioUri.scheme == "file") {
+                sourceAudioUri.path?.let { File(it).inputStream() }
+            } else {
+                appContext.contentResolver.openInputStream(sourceAudioUri)
+            } ?: error("The original audiobook is no longer accessible. Re-select it before exporting.")
+            sourceInput.use { input ->
+                FileOutputStream(sourceAudioFile).use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        copied = Math.addExact(copied, count.toLong())
+                        require(copied <= 4L * 1024L * 1024L * 1024L) { "The original audiobook exceeds the export size limit." }
+                        output.write(buffer, 0, count)
+                    }
+                    output.flush()
+                    output.fd.sync()
+                    require(copied > 0L) { "The original audiobook is empty." }
                 }
-                output.flush()
-                output.fd.sync()
-                require(copied > 0L) { "The original audiobook is empty." }
             }
         }
-        val sourceAudioBytes = sourceAudioFile.length()
-        val sourceAudioSha256 = sha256(sourceAudioFile)
+        val sourceAudioBytes = sourceAudioFile.takeIf { it.isFile }?.length() ?: 0L
+        val sourceAudioSha256 = sourceAudioFile.takeIf { it.isFile }?.let(::sha256).orEmpty()
             BufferedWriter(FileWriter(segmentJson, Charsets.UTF_8)).use { segmentWriter ->
                 BufferedWriter(FileWriter(timingJson, Charsets.UTF_8)).use { timingWriter ->
                     segmentWriter.write("[")
@@ -288,12 +287,12 @@ class GeneratorM4BArchiveBuilder(
                 .put("comment", "Generated with ReadAlong · $exportDescription")
             BufferedWriter(FileWriter(manifestFile, Charsets.UTF_8)).use { writer ->
                 writer.write("{")
-                writer.write("\"schema_version\":4,")
+                writer.write("\"schema_version\":5,")
                 writer.write("\"project_id\":${JSONObject.quote(projectId)},")
                 writer.write("\"export_scope\":${JSONObject.quote(scope.wireValue)},")
                 writer.write("\"source_chapter_count\":$sourceChapterCount,")
                 writer.write("\"source_segment_count\":$sourceSegmentCount,")
-                writer.write("\"source_audio_entry\":\"source/source-audiobook.bin\",")
+                writer.write("\"source_audio_entry\":${JSONObject.quote(if (sourceAudioFile.isFile) "source/source-audiobook.bin" else "")},")
                 writer.write("\"source_audio_sha256\":\"$sourceAudioSha256\",")
                 writer.write("\"source_audio_bytes\":$sourceAudioBytes,")
                 writer.write("\"continuation_start_chapter_ordinal\":${continuationCursor?.chapterOrdinal ?: -1},")
@@ -328,9 +327,11 @@ class GeneratorM4BArchiveBuilder(
                         zip.putNextEntry(ZipEntry("word-timings.json"))
                         timingJson.inputStream().buffered().use { it.copyTo(zip) }
                         zip.closeEntry()
-                        zip.putNextEntry(ZipEntry("source/source-audiobook.bin"))
-                        FileInputStream(sourceAudioFile).use { it.copyTo(zip, 256 * 1024) }
-                        zip.closeEntry()
+                        if (sourceAudioFile.isFile) {
+                            zip.putNextEntry(ZipEntry("source/source-audiobook.bin"))
+                            FileInputStream(sourceAudioFile).use { it.copyTo(zip, 256 * 1024) }
+                            zip.closeEntry()
+                        }
                         var globalIndex = 0
                         var chapterOffset = 0
                         while (chapterOffset < sourceChapterCount && globalIndex < includedSegments) {
