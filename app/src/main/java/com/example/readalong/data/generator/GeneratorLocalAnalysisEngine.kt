@@ -19,7 +19,7 @@ internal object NativeLlamaRuntime {
     }
 
     external fun nativeRuntimeInfo(): String
-    external fun nativeLoad(modelPath: String, contextTokens: Int, threads: Int): Long
+    external fun nativeLoad(modelPath: String, contextTokens: Int, threads: Int, gpuLayers: Int): Long
     external fun nativeGenerate(handle: Long, systemPrompt: String, userPrompt: String, maxTokens: Int): String
     external fun nativeRelease(handle: Long)
 }
@@ -35,6 +35,7 @@ class GeneratorLocalAnalysisEngine(
     private val mutex = Mutex()
     private var handle: Long = 0L
     private var loadedThreads: Int = -1
+    private var loadedGpuLayers: Int = Int.MIN_VALUE
     @Volatile var onModelProgress: ((GeneratorAnalysisModelProgress) -> Unit)? = null
 
     suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
@@ -77,6 +78,7 @@ class GeneratorLocalAnalysisEngine(
                 NativeLlamaRuntime.nativeRelease(handle)
                 handle = 0L
                 loadedThreads = -1
+                loadedGpuLayers = Int.MIN_VALUE
             }
         }
     }
@@ -87,18 +89,30 @@ class GeneratorLocalAnalysisEngine(
         if (!modelStore.status().verified) {
             modelStore.download { progress -> onModelProgress?.invoke(progress) }
         }
-        val configuredThreads = preferences.preferences.first().generatorCpuThreads
+        val prefs = preferences.preferences.first()
+        val configuredThreads = prefs.generatorCpuThreads
         val threads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 6) else configuredThreads.coerceIn(1, 8)
-        if (handle != 0L && loadedThreads == threads) return true
+        NativeLlamaRuntime.ensureLoaded()
+        val runtimeInfo = NativeLlamaRuntime.nativeRuntimeInfo()
+        val vulkanAvailable = runtimeInfo.contains("Vulkan", ignoreCase = true)
+        val requestedGpuLayers = if (prefs.generatorGpuMode != "CPU" && vulkanAvailable) -1 else 0
+        if (handle != 0L && loadedThreads == threads && loadedGpuLayers == requestedGpuLayers) return true
         if (handle != 0L) {
             NativeLlamaRuntime.nativeRelease(handle)
             handle = 0L
             loadedThreads = -1
+            loadedGpuLayers = Int.MIN_VALUE
         }
-        NativeLlamaRuntime.ensureLoaded()
         val model = modelStore.modelFile()
-        handle = NativeLlamaRuntime.nativeLoad(model.absolutePath, CONTEXT_TOKENS, threads)
+        val gpuAttempt = runCatching {
+            NativeLlamaRuntime.nativeLoad(model.absolutePath, CONTEXT_TOKENS, threads, requestedGpuLayers)
+        }.getOrNull() ?: 0L
+        val actualGpuLayers = if (gpuAttempt != 0L || requestedGpuLayers == 0) requestedGpuLayers else 0
+        handle = if (gpuAttempt != 0L) gpuAttempt else if (requestedGpuLayers != 0) {
+            NativeLlamaRuntime.nativeLoad(model.absolutePath, CONTEXT_TOKENS, threads, 0)
+        } else 0L
         loadedThreads = if (handle != 0L) threads else -1
+        loadedGpuLayers = if (handle != 0L) actualGpuLayers else Int.MIN_VALUE
         return handle != 0L
     }
 
