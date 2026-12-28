@@ -69,6 +69,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     val localAnalysisSelfTestPassed = generatorPreferences.generatorLocalAnalysisValidatedVersion == com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
     var aiModePicker by remember { mutableStateOf(false) }
     var ttsEngineMenu by remember { mutableStateOf(false) }
+    var cpuThreadsMenu by remember { mutableStateOf(false) }
+    var ramReserveMenu by remember { mutableStateOf(false) }
     var showStudioTools by remember { mutableStateOf(false) }
     var showAdvancedWorkspace by remember { mutableStateOf(false) }
     var activeProjectId by remember { mutableStateOf<String?>(null) }
@@ -433,7 +435,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         chatterboxReady = withContext(Dispatchers.IO) { chatterboxModelStore.status().installed }
         qwenVoiceDesignReady = withContext(Dispatchers.IO) { app.generatorQwenSpeechGenerator.isVoiceDesignModelReady() }
         localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
-        val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus() }
+        val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus(generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L) }
         localAnalysisMemoryReady = memoryStatus.ready
         localAnalysisMemoryMessage = memoryStatus.message
         localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
@@ -752,6 +754,52 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     }
                 }
     
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Local AI performance", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Choose how hard local analysis and speech synthesis work your phone. Changes apply when an inference model next loads.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { cpuThreadsMenu = true }) {
+                                Text("CPU: " + if (generatorPreferences.generatorCpuThreads == 0) "Auto" else "${generatorPreferences.generatorCpuThreads} threads")
+                            }
+                            DropdownMenu(expanded = cpuThreadsMenu, onDismissRequest = { cpuThreadsMenu = false }) {
+                                (listOf(0, 1, 2, 4, 6, 8)).forEach { count ->
+                                    DropdownMenuItem(
+                                        text = { Text(if (count == 0) "Auto" else "$count threads") },
+                                        onClick = {
+                                            cpuThreadsMenu = false
+                                            scope.launch { app.appPreferences.update { it.copy(generatorCpuThreads = count) } }
+                                        },
+                                    )
+                                }
+                            }
+                            OutlinedButton(onClick = { ramReserveMenu = true }) {
+                                Text("RAM reserve: " + if (generatorPreferences.generatorRamReserveMb == 0) "Auto" else "${generatorPreferences.generatorRamReserveMb} MB")
+                            }
+                            DropdownMenu(expanded = ramReserveMenu, onDismissRequest = { ramReserveMenu = false }) {
+                                (listOf(0, 256, 512, 1024, 1536)).forEach { reserve ->
+                                    DropdownMenuItem(
+                                        text = { Text(if (reserve == 0) "Auto (no extra reserve)" else "Keep ${reserve} MB free") },
+                                        onClick = {
+                                            ramReserveMenu = false
+                                            scope.launch { app.appPreferences.update { it.copy(generatorRamReserveMb = reserve) } }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "GPU / NPU: not available in the current Android inference backends. Qwen speech and local text analysis currently run on CPU; ReadAlong will not show a GPU option until a real supported backend is integrated.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Text-analysis provider", style = MaterialTheme.typography.titleMedium)
