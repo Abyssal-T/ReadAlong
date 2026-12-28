@@ -95,7 +95,11 @@ class GeneratorLocalAnalysisEngine(
         NativeLlamaRuntime.ensureLoaded()
         val runtimeInfo = NativeLlamaRuntime.nativeRuntimeInfo()
         val vulkanAvailable = runtimeInfo.contains("Vulkan", ignoreCase = true)
-        val requestedGpuLayers = if (prefs.generatorGpuMode != "CPU" && vulkanAvailable) -1 else 0
+        val requestedGpuLayers = when (prefs.generatorGpuMode) {
+            "CPU" -> 0
+            "GPU" -> -1
+            else -> if (vulkanAvailable) -1 else 0
+        }
         if (handle != 0L && loadedThreads == threads && loadedGpuLayers == requestedGpuLayers) return true
         if (handle != 0L) {
             NativeLlamaRuntime.nativeRelease(handle)
