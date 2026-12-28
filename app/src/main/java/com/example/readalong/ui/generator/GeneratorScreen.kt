@@ -1010,6 +1010,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
 
 }
 
+}
+
 private fun wavDurationMs(file: File): Long {
     require(file.isFile && file.length() >= 44L) { "Generated WAV file is missing or truncated." }
     val header = ByteArray(44)
