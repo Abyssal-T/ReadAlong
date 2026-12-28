@@ -84,7 +84,7 @@ class GeneratorM4BArchiveBuilder(
         try {
         val sourceAudioFile = File(work, "source-audiobook.bin")
         val sourceState = repository.getDiarizationState(projectId)
-            ?.takeIf { it.audioUri.isNotBlank() && it.durationMs > 0L }
+            ?.takeIf { it.audioUri.isNotBlank() && it.durationMs > 0L && !it.audioUri.contains("system-tts-source-") }
         if (sourceState != null) {
             val sourceAudioUri = Uri.parse(sourceState.audioUri)
             val sourceInput = if (sourceAudioUri.scheme == "file") {
