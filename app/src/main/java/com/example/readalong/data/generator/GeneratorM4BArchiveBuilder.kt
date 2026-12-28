@@ -129,6 +129,9 @@ class GeneratorM4BArchiveBuilder(
                             }
                             val sourceCount = repository.getChapterSegmentCount(projectId, chapter.id)
                             countedSourceSegments = Math.addExact(countedSourceSegments, sourceCount)
+                            if (continuationCursor != null && chapterOrdinal < continuationCursor.chapterOrdinal) {
+                                return@forEachIndexed
+                            }
                             if (sourceCount == 0) {
                                 when (scope) {
                                     GeneratorM4BExportScope.FULL -> error("Full audiobook export requires every chapter to be analyzed and planned.")
