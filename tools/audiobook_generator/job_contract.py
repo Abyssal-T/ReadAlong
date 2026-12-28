@@ -117,6 +117,13 @@ def validate_payload(payload: Any, expected_project_id: str,
         for field in ("chapter_count", "segment_count"):
             if not isinstance(archive.get(field), int) or archive[field] <= 0:
                 raise JobContractError("Export archive count is invalid")
+        source_audio_bytes = archive.get("source_audio_bytes")
+        source_audio_sha256 = archive.get("source_audio_sha256")
+        if source_audio_bytes is not None or source_audio_sha256 is not None:
+            if not isinstance(source_audio_bytes, int) or source_audio_bytes <= 0 or source_audio_bytes > 4 * 1024 * 1024 * 1024:
+                raise JobContractError("Original source audiobook byte count is invalid")
+            if not re.fullmatch(r"[a-fA-F0-9]{64}", str(source_audio_sha256 or "")):
+                raise JobContractError("Original source audiobook checksum is invalid")
         chunks = archive.get("chunks")
         if not isinstance(chunks, list) or not chunks or len(chunks) > 32:
             raise JobContractError("Export archive chunk list is invalid")
