@@ -276,7 +276,7 @@ class GeneratorM4BArchiveBuilder(
             require(totalAudioBytes in 1L..(4L * 1024L * 1024L * 1024L - 64L * 1024L * 1024L)) {
                 "The original audiobook and generated continuation exceed the 4 GB GitHub runner transfer limit."
             }
-            val requiredFree = totalAudioBytes + 64L * 1024L * 1024L
+            val requiredFree = sourceAudioBytes + totalAudioBytes + 64L * 1024L * 1024L
             require(StatFs(parent.absolutePath).availableBytes >= requiredFree) {
                 "Not enough free phone storage to stage the encrypted export archive. Free at least " +
                     (requiredFree / (1024L * 1024L)) + " MB."
