@@ -428,6 +428,9 @@ class GeneratorProjectArchive(
             validateProjectIds(chapters.map { it.projectId })
             validateProjectIds(cast.map { it.projectId })
             validateProjectIds(voices.map { it.projectId })
+            val chapterIds = chapters.map { it.id }.toSet()
+            val castIds = cast.map { it.id }.toSet()
+            val voiceIds = voices.map { it.id }.toSet()
             val segmentIds = HashSet<String>(segmentRows.length())
             val segmentStableKeys = HashSet<String>(segmentRows.length())
             for (index in 0 until segmentRows.length()) {
@@ -448,9 +451,6 @@ class GeneratorProjectArchive(
             validateProjectIds(jobs.map { it.projectId })
             validateProjectIds(events.map { it.projectId })
             validateProjectIds(exports.map { it.projectId })
-            val chapterIds = chapters.map { it.id }.toSet()
-            val castIds = cast.map { it.id }.toSet()
-            val voiceIds = voices.map { it.id }.toSet()
             diarizationState?.let { require(it.projectId == project.id) { "Diarization checkpoint belongs to another project." } }
             validateProjectIds(sourceSpeakerTurns.map { it.projectId })
             validateProjectIds(sourceTranscripts.map { it.projectId })
@@ -508,10 +508,6 @@ class GeneratorProjectArchive(
             require(chapters.all { it.ordinal >= 0 && it.sourceStart >= 0 && it.sourceEnd >= it.sourceStart }) {
                 "Archive contains invalid chapter offsets."
             }
-            val chapterIds = chapters.map { it.id }.toSet()
-            val castIds = cast.map { it.id }.toSet()
-            val voiceIds = voices.map { it.id }.toSet()
-            val segmentIds = segments.map { it.id }.toSet()
             val jobIds = jobs.map { it.id }.toSet()
             require(cast.all { it.voiceProfileId == null || it.voiceProfileId in voiceIds }) { "Archive has cast members with missing voice profiles." }
             require(voices.all { it.castMemberId == null || it.castMemberId in castIds }) { "Archive has voice profiles with missing cast members." }
