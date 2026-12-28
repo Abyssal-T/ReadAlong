@@ -98,6 +98,46 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     runBlocking { report("Preparing local voice model · ${progress.fileName}", 7 + pct / 50, null, startedAt) }
                 },
             )
+            val analysisStarted = System.currentTimeMillis()
+            var analysisPercent = 15
+            val analyzer = GeneratorLocalProjectAnalyzer(
+                repository = app.generatorRepository,
+                chapterReader = app.generatorChapterReader,
+                engine = app.generatorLocalAnalysisEngine,
+                buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
+                onProgress = { stage -> report(stage, analysisPercent, null, startedAt) },
+                onModelProgress = { progress ->
+                    val downloaded = progress.downloadedBytes / (1024L * 1024L)
+                    val total = progress.totalBytes?.takeIf { it > 0L }
+                    val pct = total?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
+                    analysisPercent = 10 + pct * 5 / 100
+                    runBlocking {
+                        report(
+                            if (total == null) "Downloading local story model · $downloaded MB"
+                            else "Downloading local story model · $pct%",
+                            analysisPercent, null, startedAt,
+                        )
+                    }
+                },
+                onDetailedProgress = { progress ->
+                    val elapsed = (System.currentTimeMillis() - analysisStarted).coerceAtLeast(0L)
+                    val completed = progress.completedChapters
+                    val eta = if (completed > 0) {
+                        (elapsed.toDouble() * (progress.totalChapters - completed).coerceAtLeast(0) / completed)
+                            .toLong().coerceAtLeast(0L)
+                    } else null
+                    analysisPercent = 15 + (completed * 15 / progress.totalChapters.coerceAtLeast(1))
+                    report(
+                        "${progress.stage} · $completed of ${progress.totalChapters} chapters · ${progress.processedChunks} chunks",
+                        analysisPercent, eta, startedAt,
+                    )
+                },
+            )
+            val analysisResult = analyzer.analyzeAll(projectId)
+            report(
+                "Story and dialogue analysis complete · ${analysisResult.completedChapters} chapters",
+                30, 0L, startedAt,
+            )
             val narrator = app.generatorRepository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
                 ?: error("The original narrator voice wasn't recovered. Your preparation is saved; retry to continue.")
             val profileId = narrator.voiceProfileId ?: error("The original narrator voice wasn't recovered. Retry to continue.")
@@ -110,7 +150,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             }
             app.generatorRepository.enforceSingleNarratorVoice(projectId, narrator.id, profileId)
 
-            report("Finding where the original audiobook stops", 8, null, startedAt)
+            report("Finding where the original audiobook stops", 31, null, startedAt)
             val cursor = GeneratorSourceEndpointMatcher(app.generatorRepository, app.generatorChapterReader).find(projectId)
             val chapterCount = app.generatorRepository.getChapterCount(projectId)
             check(cursor.chapterOrdinal in 0 until chapterCount) { "Your original audiobook already reaches the end of this EPUB." }
@@ -118,6 +158,8 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             // Keep only a single bounded page of chapter entities in memory. A 10,000-chapter
             // EPUB must not become a 10,000-object in-memory work list.
             var totalSegments = 0
+            var plannedChapters = 0
+            val remainingChapters = (chapterCount - cursor.chapterOrdinal).coerceAtLeast(1)
             var offset = cursor.chapterOrdinal
             while (offset < chapterCount) {
                 val page = app.generatorRepository.getChapterPage(projectId, offset, 100)
@@ -129,6 +171,9 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                         if (chapter.ordinal == cursor.chapterOrdinal) cursor.startCharOffset else 0,
                     )
                     totalSegments = Math.addExact(totalSegments, app.generatorRepository.getChapterSegmentCount(projectId, chapter.id))
+                    plannedChapters++
+                    val planningPercent = 31 + plannedChapters * 4 / remainingChapters
+                    report("Preparing continuation · chapter $plannedChapters of $remainingChapters", planningPercent, null, startedAt)
                 }
                 offset += page.size
             }
@@ -145,10 +190,10 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     coroutineContext.ensureActive()
                     val count = app.generatorRepository.getChapterSegmentCount(projectId, chapter.id)
                     if (count == 0) continue
-                    report("Creating chapter ${chapter.ordinal + 1} of $chapterCount", 10 + (generated * 55 / totalSegments), eta(generated, totalSegments, generationStarted), startedAt)
+                    report("Creating chapter ${chapter.ordinal + 1} of $chapterCount", 35 + (generated * 35 / totalSegments), eta(generated, totalSegments, generationStarted), startedAt)
                     app.generatorQwenSpeechGenerator.generateChapterSegments(projectId, chapter.id) { done, total, _ ->
                         val current = generated + done.coerceAtMost(total)
-                        val pct = 10 + (current * 55 / totalSegments)
+                        val pct = 35 + (current * 35 / totalSegments)
                         runBlocking { report("Creating chapter ${chapter.ordinal + 1} · part $done of $total", pct, eta(current, totalSegments, generationStarted), startedAt) }
                     }
                     generated += count
@@ -168,7 +213,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     if (count == 0) continue
                     val result = app.generatorSegmentAligner.alignChapter(projectId, chapter.id, ::wavDurationMs) { done, total, _ ->
                         val current = alignedUnits + done.coerceAtMost(total)
-                        runBlocking { report("Syncing chapter ${chapter.ordinal + 1} · part $done of $total", 65 + (current * 30 / totalSegments), eta(current, totalSegments, alignStarted), startedAt) }
+                        runBlocking { report("Syncing chapter ${chapter.ordinal + 1} · part $done of $total", 70 + (current * 25 / totalSegments), eta(current, totalSegments, alignStarted), startedAt) }
                     }
                     aligned += result.aligned + result.alreadyAligned
                     check(result.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
