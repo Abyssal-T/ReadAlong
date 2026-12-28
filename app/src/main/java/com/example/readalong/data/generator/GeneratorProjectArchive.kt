@@ -386,7 +386,7 @@ class GeneratorProjectArchive(
             val chapters = decodeEntities(document.optJSONArray("chapters"), GeneratorChapterEntity::class.java)
             val cast = decodeEntities(document.optJSONArray("cast"), GeneratorCastEntity::class.java)
             val voices = decodeEntities(document.optJSONArray("voices"), GeneratorVoiceProfileEntity::class.java)
-            val segments = decodeEntities(document.optJSONArray("segments"), GeneratorSegmentEntity::class.java)
+            val segmentRows = document.optJSONArray("segments") ?: error("Archive has no segment list.")
             val jobs = decodeEntities(document.optJSONArray("jobs"), GeneratorJobEntity::class.java)
             val events = decodeEntities(document.optJSONArray("events"), GeneratorEventEntity::class.java)
             val exportRows = document.optJSONArray("exports")
@@ -428,7 +428,23 @@ class GeneratorProjectArchive(
             validateProjectIds(chapters.map { it.projectId })
             validateProjectIds(cast.map { it.projectId })
             validateProjectIds(voices.map { it.projectId })
-            validateProjectIds(segments.map { it.projectId })
+            val segmentIds = HashSet<String>(segmentRows.length())
+            val segmentStableKeys = HashSet<String>(segmentRows.length())
+            for (index in 0 until segmentRows.length()) {
+                val segment = decodeEntity(segmentRows.getJSONObject(index), GeneratorSegmentEntity::class.java)
+                require(segment.projectId == project.id) { "Archive contains records belonging to another project." }
+                require(segment.id.isNotBlank() && segmentIds.add(segment.id) &&
+                    segment.stableKey.isNotBlank() && segmentStableKeys.add(segment.stableKey)) {
+                    "Archive contains duplicate segment IDs or stable keys."
+                }
+                require(segment.chapterId in chapters.map { it.id }.toSet()) { "Archive has segments with missing chapters." }
+                require(segment.speakerId == null || segment.speakerId in cast.map { it.id }.toSet()) {
+                    "Archive has segments with missing cast members."
+                }
+                require(segment.voiceProfileId == null || segment.voiceProfileId in voices.map { it.id }.toSet()) {
+                    "Archive has segments with missing voice profiles."
+                }
+            }
             validateProjectIds(jobs.map { it.projectId })
             validateProjectIds(events.map { it.projectId })
             validateProjectIds(exports.map { it.projectId })
@@ -480,9 +496,6 @@ class GeneratorProjectArchive(
             }
             require(cast.map { it.id }.distinct().size == cast.size) { "Archive contains duplicate cast IDs." }
             require(voices.map { it.id }.distinct().size == voices.size) { "Archive contains duplicate voice profile IDs." }
-            require(segments.map { it.id }.distinct().size == segments.size && segments.map { it.stableKey }.distinct().size == segments.size) {
-                "Archive contains duplicate segment IDs or stable keys."
-            }
             require(jobs.map { it.id }.distinct().size == jobs.size && jobs.map { it.idempotencyKey }.distinct().size == jobs.size) {
                 "Archive contains duplicate job IDs or idempotency keys."
             }
@@ -497,9 +510,6 @@ class GeneratorProjectArchive(
             val voiceIds = voices.map { it.id }.toSet()
             val segmentIds = segments.map { it.id }.toSet()
             val jobIds = jobs.map { it.id }.toSet()
-            require(segments.all { it.chapterId in chapterIds }) { "Archive has segments with missing chapters." }
-            require(segments.all { it.speakerId == null || it.speakerId in castIds }) { "Archive has segments with missing cast members." }
-            require(segments.all { it.voiceProfileId == null || it.voiceProfileId in voiceIds }) { "Archive has segments with missing voice profiles." }
             require(cast.all { it.voiceProfileId == null || it.voiceProfileId in voiceIds }) { "Archive has cast members with missing voice profiles." }
             require(voices.all { it.castMemberId == null || it.castMemberId in castIds }) { "Archive has voice profiles with missing cast members." }
             require(jobs.all { it.segmentId == null || it.segmentId in segmentIds }) { "Archive has jobs with missing segments." }
@@ -512,7 +522,7 @@ class GeneratorProjectArchive(
             }) {
                 "Archive contains invalid M4B export metadata."
             }
-            val projectSegmentIds = segments.map { it.id }.toSet()
+            val projectSegmentIds = segmentIds
             exports.forEach { export ->
                 val exportedIds = runCatching { JSONArray(export.segmentIdsJson) }.getOrElse {
                     error("Archive contains an invalid M4B segment manifest.")
@@ -523,7 +533,8 @@ class GeneratorProjectArchive(
                 }
             }
 
-            segments.forEach { segment ->
+            for (index in 0 until segmentRows.length()) {
+                val segment = decodeEntity(segmentRows.getJSONObject(index), GeneratorSegmentEntity::class.java)
                 segment.audioPath?.let { relative ->
                     val path = "assets/audio/${safeRelative(relative)}"
                     val sourceFile = verifiedAssets[path] ?: error("Archive is missing audio for segment ${segment.id}.")
@@ -576,7 +587,15 @@ class GeneratorProjectArchive(
                 if (chapters.isNotEmpty()) dao.importChapters(chapters)
                 if (cast.isNotEmpty()) dao.importCast(cast)
                 if (voices.isNotEmpty()) dao.importVoiceProfiles(voices)
-                if (segments.isNotEmpty()) dao.importSegments(segments)
+                var segmentOffset = 0
+                while (segmentOffset < segmentRows.length()) {
+                    val end = minOf(segmentRows.length(), segmentOffset + IMPORT_BATCH_SIZE)
+                    val batch = (segmentOffset until end).map { index ->
+                        decodeEntity(segmentRows.getJSONObject(index), GeneratorSegmentEntity::class.java)
+                    }
+                    if (batch.isNotEmpty()) dao.importSegments(batch)
+                    segmentOffset = end
+                }
                 if (jobs.isNotEmpty()) dao.importJobs(jobs)
                 if (events.isNotEmpty()) dao.importEvents(events)
                 if (importedExports.isNotEmpty()) dao.importExports(importedExports)
@@ -781,5 +800,6 @@ class GeneratorProjectArchive(
         private const val DISK_CHECK_INTERVAL = 8L * 1024 * 1024
         private const val MIN_IMPORT_RESERVE_BYTES = 256L * 1024 * 1024
         private const val SOURCE_REINDEX_RESERVE_BYTES = 512L * 1024 * 1024
+        private const val IMPORT_BATCH_SIZE = 500
     }
 }
