@@ -51,13 +51,20 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             // Run the resumable chapter analyzer here so every continuation is based on the
             // actual book text; each 4k chunk is validated and saved before moving on.
             val analysisStarted = System.currentTimeMillis()
+            var analysisWorkStartedAt: Long? = null
             var analysisPercent = 1
             val localAnalysis = GeneratorLocalProjectAnalyzer(
                 repository = app.generatorRepository,
                 chapterReader = app.generatorChapterReader,
                 engine = app.generatorLocalAnalysisEngine,
                 buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
-                onProgress = { stage -> report(stage, analysisPercent, null, startedAt) },
+                onProgress = { stage ->
+                    if (analysisWorkStartedAt == null && stage.startsWith("Analyzing ")) {
+                        analysisWorkStartedAt = System.currentTimeMillis()
+                        analysisPercent = maxOf(analysisPercent, 3)
+                    }
+                    report(stage, analysisPercent, null, startedAt)
+                },
                 onModelProgress = { progress ->
                     val total = progress.totalBytes?.takeIf { it > 0L }
                     val pct = total?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
@@ -70,7 +77,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     }
                 },
                 onDetailedProgress = { progress ->
-                    val elapsed = (System.currentTimeMillis() - analysisStarted).coerceAtLeast(0L)
+                    val elapsed = (System.currentTimeMillis() - (analysisWorkStartedAt ?: analysisStarted)).coerceAtLeast(0L)
                     val completed = progress.completedChapters
                     val eta = if (completed > 0) {
                         (elapsed.toDouble() * (progress.totalChapters - completed).coerceAtLeast(0) / completed)
