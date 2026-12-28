@@ -15,7 +15,9 @@ permissions:
 
 concurrency:
   group: android-instrumentation-${{ github.ref }}
-  cancel-in-progress: true
+  # Never kill a long-running emulator suite just because another commit lands.
+  # Queue the newer run instead; the previous result remains useful for this exact SHA.
+  cancel-in-progress: false
 
 jobs:
   connected-tests:
