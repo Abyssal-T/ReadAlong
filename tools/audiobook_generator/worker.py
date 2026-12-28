@@ -135,6 +135,9 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
                 elif info.filename == "word-timings.json":
                     if info.file_size > 8 * 1024 * 1024 * 1024:
                         raise JobContractError("M4B word-timing index is too large")
+                elif info.filename.startswith("source/"):
+                    if info.file_size <= 0 or info.file_size > 4 * 1024 * 1024 * 1024:
+                        raise JobContractError("Original source audiobook exceeds the supported size")
                 elif not info.filename.startswith("segments/") or info.file_size > 64 * 1024 * 1024:
                     raise JobContractError("M4B export ZIP contains an unexpected or oversized file")
                 target = _safe_archive_path(extract_root, info.filename)
@@ -146,7 +149,7 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         zip_path.unlink(missing_ok=True)
         manifest = json.loads((extract_root / "manifest.json").read_text(encoding="utf-8"))
         manifest_version = manifest.get("schema_version")
-        if manifest_version not in {1, 2, 3} or manifest.get("project_id") != args.project_id:
+        if manifest_version not in {1, 2, 3, 4} or manifest.get("project_id") != args.project_id:
             raise JobContractError("M4B export archive manifest identity does not match the job")
         metadata = manifest.get("metadata")
         if manifest_version >= 3:
@@ -157,6 +160,24 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
             manifest_segments = manifest.get("segments")
         if not isinstance(metadata, dict) or not isinstance(manifest_segments, list) or not manifest_segments:
             raise JobContractError("M4B export manifest is missing metadata or audio segments")
+        source_audio_path = None
+        continuation_start_chapter_ordinal = None
+        continuation_starts_mid_chapter = False
+        if manifest_version >= 4:
+            source_entry = str(manifest.get("source_audio_entry", ""))
+            source_audio_sha = str(manifest.get("source_audio_sha256", "")).lower()
+            source_audio_bytes = int(manifest.get("source_audio_bytes", 0))
+            if source_entry != "source/source-audiobook.bin" or len(source_audio_sha) != 64 or source_audio_bytes <= 0:
+                raise JobContractError("M4B continuation manifest is missing its original audiobook asset")
+            if archive.get("source_audio_sha256") != source_audio_sha or int(archive.get("source_audio_bytes", 0)) != source_audio_bytes:
+                raise JobContractError("Original source audiobook metadata does not match the job payload")
+            source_audio_path = _safe_archive_path(extract_root, source_entry)
+            if (not source_audio_path.is_file() or source_audio_path.stat().st_size != source_audio_bytes or
+                    _sha256_file(source_audio_path).lower() != source_audio_sha):
+                raise JobContractError("Original source audiobook failed size or checksum verification")
+            start_ordinal = int(manifest.get("continuation_start_chapter_ordinal", -1))
+            continuation_start_chapter_ordinal = start_ordinal if start_ordinal >= 0 else None
+            continuation_starts_mid_chapter = manifest.get("continuation_starts_mid_chapter") is True
         if len(manifest_segments) != int(archive.get("segment_count", -1)):
             raise JobContractError("M4B export segment count does not match its archive metadata")
 
@@ -176,9 +197,7 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         if str(archive.get("export_scope", export_scope)) != export_scope:
             raise JobContractError("M4B export scope does not match its encrypted manifest")
         if int(archive.get("chapter_count", -1)) > source_chapter_count:
-            raise JobContractError("M4B export contains more chapters than the source EPUB")
-        if export_scope == "FULL" and int(archive.get("chapter_count", -1)) != source_chapter_count:
-            raise JobContractError("A full M4B export must contain every source chapter")
+            raise JobContractError("M4B continuation contains more generated chapters than the source EPUB")
 
         segments: list[dict[str, Any]] = []
         segment_manifest: list[dict[str, str]] = []
