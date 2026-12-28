@@ -274,8 +274,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 } else if (previous == null) {
                     app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
                 }
-                diarizationTurnCountByProject = diarizationTurnCountByProject + (projectId to app.generatorRepository.getSourceSpeakerTurnCount(projectId))
-                diarizationSpeakerCountByProject = diarizationSpeakerCountByProject + (projectId to app.generatorRepository.getSourceSpeakerIds(projectId).size)
                 message = "Audiobook selected. Speaker detection will run locally on this phone."
             } catch (failure: Exception) {
                 message = failure.message ?: "Could not select the audiobook."
