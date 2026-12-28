@@ -531,6 +531,32 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Text("Voice identity", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (generatorPreferences.generatorVoiceMode == "CHARACTERS") "Separate saved voices for identified characters"
+                                else "One consistent narrator for all dialogue",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedButton(enabled = !loading, onClick = {
+                                val next = if (generatorPreferences.generatorVoiceMode == "CHARACTERS") "NARRATOR" else "CHARACTERS"
+                                scope.launch { app.appPreferences.update { it.copy(generatorVoiceMode = next) } }
+                            }) {
+                                Text(if (generatorPreferences.generatorVoiceMode == "CHARACTERS") "Use one narrator" else "Use character voices")
+                            }
+                        }
+                        Text(
+                            if (generatorPreferences.generatorVoiceMode == "CHARACTERS")
+                                "Character mode analyzes each batch, creates and saves local voices for identified characters, and reuses them in later batches. Narration keeps its own voice. Choose this before the first batch."
+                            else "Narrator mode uses one saved voice for narration and every character's dialogue. Choose either mode before starting a book.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { cpuThreadsMenu = true }) {
                                 Text("CPU: " + if (generatorPreferences.generatorCpuThreads == 0) "Auto" else "${generatorPreferences.generatorCpuThreads} threads")
