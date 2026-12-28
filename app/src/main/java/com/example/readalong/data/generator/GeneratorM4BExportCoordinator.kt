@@ -18,12 +18,13 @@ class GeneratorM4BExportCoordinator(
     private val jobSubmission: GeneratorJobSubmission,
 ) {
     private val appContext = context.applicationContext
-    private val archiveBuilder = GeneratorM4BArchiveBuilder(repository, audioStore, payloadKeyVault)
+    private val archiveBuilder = GeneratorM4BArchiveBuilder(appContext, repository, audioStore, payloadKeyVault)
 
     suspend fun submitExport(
         projectId: String,
         onProgress: (String) -> Unit = {},
         exportScope: GeneratorM4BExportScope = GeneratorM4BExportScope.FULL,
+        continuationCursor: GeneratorSourceContinuationCursor? = null,
     ): GeneratorJobEntity = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val jobId = "m4b-${exportScope.wireValue.lowercase()}-" + UUID.randomUUID().toString()
@@ -40,7 +41,7 @@ class GeneratorM4BExportCoordinator(
         var releaseStaged = false
         try {
             onProgress("Verifying local audio and building encrypted archive…")
-            val archive = archiveBuilder.build(projectId, encryptedArchive, exportScope)
+            val archive = archiveBuilder.build(projectId, encryptedArchive, exportScope, continuationCursor)
             repository.enqueueJob(job)
             onProgress("Uploading encrypted archive to temporary GitHub Release…")
             val release = releaseAssetStager.stage(jobId, archive.encryptedFile) { uploaded, total, bytes ->
@@ -78,6 +79,8 @@ class GeneratorM4BExportCoordinator(
                         .put("segment_count", archive.segmentCount)
                         .put("source_chapter_count", archive.sourceChapterCount)
                         .put("source_segment_count", archive.sourceSegmentCount)
+                        .put("source_audio_sha256", archive.sourceAudioSha256)
+                        .put("source_audio_bytes", archive.sourceAudioBytes)
                         .put("export_scope", archive.exportScope.wireValue)
                 )
                 .toString()
