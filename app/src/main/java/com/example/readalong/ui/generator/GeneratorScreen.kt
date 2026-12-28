@@ -340,7 +340,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         localAnalysisModelReady = withContext(Dispatchers.IO) {
             app.generatorAnalysisModelStore.status().verified
         }
-        localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
+        localAnalysisEngineReady = withContext(Dispatchers.IO) { app.generatorLocalAnalysisEngine.isAvailable() }
         localAnalysisMemoryMessage = memory.message
     }
 
