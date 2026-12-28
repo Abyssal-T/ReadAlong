@@ -54,7 +54,7 @@ class LocalSpeakerDiarizationEngine(
         // (not the builder/getter API used by its older Java examples).
         val embeddingConfig = SpeakerEmbeddingExtractorConfig(
             model = models.embeddingModel().absolutePath,
-            numThreads = 2,
+            numThreads = cpuThreads.coerceIn(1, 8),
             debug = false,
             provider = "cpu",
         )
