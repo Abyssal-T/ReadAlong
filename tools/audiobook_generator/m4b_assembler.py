@@ -206,9 +206,7 @@ def assemble_m4b(
         source_bitrate = bitrate
         if source_path is not None:
             probe = json.loads(_run([
-                ffprobe, "-v", "error", "-show_chapters",
-                "-show_entries",
-                "format=duration:format_tags:stream=codec_type,codec_name,sample_rate,channels,bit_rate,profile,disposition:chapter=start_time,end_time:chapter_tags=title",
+                ffprobe, "-v", "error", "-show_format", "-show_streams", "-show_chapters",
                 "-of", "json", str(source_path),
             ], timeout=90))
             source_audio_stream = next(
