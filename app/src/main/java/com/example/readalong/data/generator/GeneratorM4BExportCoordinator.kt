@@ -12,13 +12,14 @@ import java.util.UUID
 class GeneratorM4BExportCoordinator(
     context: Context,
     private val repository: GeneratorRepository,
+    private val chapterReader: GeneratorChapterReader,
     private val audioStore: GeneratorAudioStore,
     private val payloadKeyVault: GeneratorPayloadKeyVault,
     private val releaseAssetStager: GitHubReleaseAssetStager,
     private val jobSubmission: GeneratorJobSubmission,
 ) {
     private val appContext = context.applicationContext
-    private val archiveBuilder = GeneratorM4BArchiveBuilder(appContext, repository, audioStore, payloadKeyVault)
+    private val archiveBuilder = GeneratorM4BArchiveBuilder(appContext, repository, chapterReader, audioStore, payloadKeyVault)
 
     suspend fun submitExport(
         projectId: String,
