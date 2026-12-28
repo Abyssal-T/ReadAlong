@@ -132,10 +132,11 @@ class GeneratorM4BArchiveBuilder(
                                 return@forEachIndexed
                             }
                             if (sourceCount == 0) {
-                                when (scope) {
-                                    GeneratorM4BExportScope.FULL -> error("Full audiobook export requires every chapter to be analyzed and planned.")
-                                    else -> stop = true
+                                if (scope == GeneratorM4BExportScope.FULL) {
+                                    error("Full audiobook export requires every chapter to be analyzed and planned.")
                                 }
+                                // Empty EPUB navigation/section entries do not interrupt a contiguous
+                                // batch; omit them and continue until the first non-empty unfinished chapter.
                                 return@forEachIndexed
                             }
                             var readyCount = 0
