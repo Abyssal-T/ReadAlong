@@ -99,10 +99,10 @@ class M4BAssemblerTests(unittest.TestCase):
             make_wav(source_wav, 2_000, 330.0)
             source_metadata = root / "source.ffmeta"
             source_metadata.write_text(
-                ";FFMETADATA1\\n"
-                "title=Original audiobook\\n"
-                "[CHAPTER]\\nTIMEBASE=1/1000\\nSTART=0\\nEND=1000\\ntitle=Chapter One\\n"
-                "[CHAPTER]\\nTIMEBASE=1/1000\\nSTART=1000\\nEND=2000\\ntitle=Chapter Two\\n",
+                ";FFMETADATA1\n"
+                "title=Original audiobook\n"
+                "[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Chapter One\n"
+                "[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=2000\ntitle=Chapter Two\n",
                 encoding="utf-8",
             )
             source_m4b = root / "original.m4b"
