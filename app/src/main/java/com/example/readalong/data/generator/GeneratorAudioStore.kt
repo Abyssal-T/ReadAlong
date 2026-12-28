@@ -68,6 +68,22 @@ class GeneratorAudioStore(context: Context, private val database: GeneratorDatab
             }
         }
 
+    /** Removes a segment's verified local audio when its text is already covered by the source audiobook. */
+    suspend fun deleteSegmentAudio(segmentId: String): Boolean = withContext(Dispatchers.IO) {
+        val dao = database.generatorDao()
+        val segment = dao.segment(segmentId) ?: return@withContext false
+        val file = segment.audioPath?.let { runCatching { resolve(it) }.getOrNull() }
+        if (file?.exists() == true) {
+            check(file.delete()) { "Could not remove source-covered generated audio." }
+        }
+        database.withTransaction {
+            check(dao.clearInvalidSegmentAudio(segmentId, System.currentTimeMillis()) == 1) {
+                "Could not clear source-covered audio checkpoint."
+            }
+        }
+        true
+    }
+
     /** Clears a corrupt or missing audio pointer so the same stable segment can be synthesized again. */
     suspend fun clearInvalidSegmentAudio(segmentId: String): Boolean = withContext(Dispatchers.IO) {
         val dao = database.generatorDao()
