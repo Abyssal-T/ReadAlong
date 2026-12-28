@@ -3,6 +3,8 @@ package com.example.readalong.data.transcription
 import android.content.Context
 import androidx.work.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
