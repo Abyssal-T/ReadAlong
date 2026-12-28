@@ -358,5 +358,80 @@ class WorkerTests(unittest.TestCase):
                     main()
 
 
+    def test_m4b_schema_five_assembles_without_source_audiobook(self):
+        key = bytes(range(32))
+        key_b64 = base64.b64encode(key).decode("ascii")
+        job_id, project_id = "m4b-no-source", "book-no-source"
+        audio = b"generated audio bytes"
+        audio_sha = hashlib.sha256(audio).hexdigest()
+        segment = {
+            "segment_id": "segment-1", "path": "segments/segment-0000000.audio",
+            "sha256": audio_sha, "chapter_id": "chapter-1", "chapter_title": "Chapter 1",
+            "chapter_ordinal": 0, "source_chapter_ordinal": 0, "segment_ordinal": 0,
+            "timeline_start_ms": 0, "duration_ms": 1000,
+            "source_block_ordinal": 0, "source_char_start": 0, "source_char_end": 5,
+        }
+        timing = {
+            "segment_id": "segment-1", "chapter_id": "chapter-1", "source_block_ordinal": 0,
+            "word": "Hello", "start_ms": 100, "end_ms": 500,
+            "source_char_start": 0, "source_char_end": 5, "confidence": 0.9,
+        }
+        manifest = {
+            "schema_version": 5, "project_id": project_id, "export_scope": "COMPLETED_CHAPTERS",
+            "source_chapter_count": 3, "source_segment_count": 1,
+            "source_audio_entry": "", "source_audio_sha256": "", "source_audio_bytes": 0,
+            "continuation_start_chapter_ordinal": 0, "continuation_starts_mid_chapter": False,
+            "metadata": {"title": "Source-free audiobook"},
+            "segments_entry": "segments.json", "word_timings_entry": "word-timings.json",
+            "timeline_duration_ms": 1000,
+        }
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            bundle.writestr("manifest.json", json.dumps(manifest))
+            bundle.writestr("segments.json", json.dumps([segment]))
+            bundle.writestr("word-timings.json", json.dumps([timing]))
+            bundle.writestr(segment["path"], audio)
+        nonce = bytes(range(12))
+        encrypted = ASSET_MAGIC + nonce + AESGCM(key).encrypt(nonce, zip_buffer.getvalue(), ASSET_AAD)
+        encrypted_sha = hashlib.sha256(encrypted).hexdigest()
+        tag = "readalong-export-" + hashlib.sha256(job_id.encode()).hexdigest()[:20]
+        payload = {"archive": {
+            "format": "zip", "encryption": "AES-256-GCM", "magic": "RLA1",
+            "aad": "readalong-audiobook-generator:asset:v1", "sha256": encrypted_sha,
+            "bytes": len(encrypted), "release_tag": tag, "chapter_count": 1,
+            "segment_count": 1, "source_chapter_count": 3, "source_segment_count": 1,
+            "source_audio_sha256": "", "source_audio_bytes": 0,
+            "export_scope": "COMPLETED_CHAPTERS",
+            "chunks": [{
+                "name": "archive-000.enc",
+                "url": f"https://github.com/Abyssal-T/ReadAlong/releases/download/{tag}/archive-000.enc",
+                "sha256": encrypted_sha, "bytes": len(encrypted),
+            }],
+        }}
+        with tempfile.TemporaryDirectory() as directory:
+            result_path = Path(directory) / "result.json"
+            args = type("Args", (), {"job_id": job_id, "project_id": project_id, "result_file": str(result_path)})()
+            def copy_chunk(url, destination, expected_sha, expected_bytes):
+                with destination.open("ab") as output:
+                    output.write(encrypted)
+            fake_assembly = {
+                "path": str(Path(directory) / "audiobook.m4b"), "sha256": "e" * 64,
+                "bytes": 100, "duration_ms": 1000, "chapter_count": 1,
+                "generated_chapter_count": 1, "source_duration_ms": 0,
+            }
+            captured = {}
+            def assemble(*args, **kwargs):
+                captured["source_audio_path"] = kwargs["source_audio_path"]
+                return fake_assembly
+            with patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \\
+                 patch("worker._download_release_chunk", side_effect=copy_chunk), \\
+                 patch("worker.assemble_m4b", side_effect=assemble):
+                result = _assemble_export(payload, args)
+            self.assertIsNone(captured["source_audio_path"])
+            self.assertEqual(result["export"]["chapter_count"], 1)
+            self.assertEqual(result["export"]["source_chapter_count"], 3)
+
+
+
 if __name__ == "__main__":
     unittest.main()
