@@ -330,10 +330,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         }
     }
 
-    val selectedAnalysisMode = runCatching {
-        com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
-    }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.LOCAL_ONLY)
-    val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus(generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L) }
+    LaunchedEffect(Unit) {
+        val memoryStatus = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.memoryStatus(generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L) }
         localAnalysisMemoryReady = memoryStatus.ready
         localAnalysisMemoryMessage = memoryStatus.message
         localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
