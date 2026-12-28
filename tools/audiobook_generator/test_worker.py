@@ -134,7 +134,7 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(result["export"]["timeline_duration_ms"], 1000)
             self.assertEqual(json.loads(result_path.read_text())["job_id"], job_id)
 
-    def test_m4b_schema_three_streams_word_timings_to_sidecar_file(self):
+    def test_m4b_schema_four_streams_source_audio_and_word_timings_to_sidecar_file(self):
         key = bytes(range(32))
         key_b64 = base64.b64encode(key).decode("ascii")
         job_id = "m4b-job-stream"
