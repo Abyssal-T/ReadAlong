@@ -445,12 +445,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 } else {
                     val sourceAudioUri = diarizationAudioUriByProject[activeProject.id].orEmpty()
                     val sourceAudioAttached = sourceAudioUri.isNotBlank() && !sourceAudioUri.contains("system-tts-source-")
-                    val systemTtsStandIn = sourceAudioUri.startsWith("file:")
-                    Text(activeProject.title, style = MaterialTheme.typography.headlineLarge)
                     Text(
-                        if (systemTtsStandIn) "A short system-TTS sample is standing in for an existing audiobook so the source-audio features can be exercised."
-                        else if (sourceAudioAttached) "ReadAlong will recover the original narrator and continue the book automatically."
-                        else "Choose the original audiobook first. ReadAlong will recover its narrator and continue where it ends.",
+                        if (sourceAudioAttached) "ReadAlong will recover the original narrator and continue where the audiobook ends."
+                        else "No source audiobook is needed. ReadAlong will create a local narrator and start at the beginning.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -469,7 +466,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("One narrator, like the original", style = MaterialTheme.typography.titleMedium)
                             Text("No voice assignment or speech settings. ReadAlong handles narrator recovery, story analysis, audio and word timing automatically.", style = MaterialTheme.typography.bodyMedium)
-                            Text("Your original audiobook stays untouched.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text("If supplied, your original audiobook stays untouched.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Button(
