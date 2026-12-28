@@ -211,6 +211,128 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         loading = false
     }
 
+    val diarizationAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val projectId = pendingDiarizationProjectId
+        if (uri != null && projectId != null) scope.launch {
+            loading = true
+            try {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val duration = withContext(Dispatchers.IO) {
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, uri)
+                        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                    } finally {
+                        retriever.release()
+                    }
+                } ?: error("Could not read the selected audiobook duration.")
+                require(duration > 0L) { "The selected audiobook has no readable duration." }
+                app.generatorRepository.clearDiarizationTurns(projectId)
+                app.generatorRepository.clearSourceTranscripts(projectId)
+                app.generatorRepository.saveDiarizationState(projectId, uri.toString(), duration, null, "ready")
+                diarizationAudioUriByProject = diarizationAudioUriByProject + (projectId to uri.toString())
+                message = "Original audiobook attached. Narrator recovery and continuation will run automatically."
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "Could not attach the source audiobook.", failure)
+                message = failure.message ?: "Could not attach the source audiobook."
+            } finally {
+                pendingDiarizationProjectId = null
+                loading = false
+            }
+        }
+    }
+
+    val importProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            loading = true
+            val temporary = File(context.cacheDir, "readalong-import-${UUID.randomUUID()}.zip")
+            try {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        temporary.outputStream().buffered().use { output -> input.copyTo(output, 256 * 1024) }
+                    } ?: error("Could not read the selected project archive.")
+                }
+                val imported = withContext(Dispatchers.IO) { app.generatorProjectArchive.import(temporary) }
+                projects = app.generatorRepository.getProjects()
+                val source = app.generatorRepository.getDiarizationState(imported.projectId)
+                if (!source?.audioUri.isNullOrBlank()) {
+                    diarizationAudioUriByProject = diarizationAudioUriByProject + (imported.projectId to source!!.audioUri)
+                }
+                loadProjectChapterPage(imported.projectId, 0)
+                activeProjectId = imported.projectId
+                showStudioTools = true
+                showAdvancedWorkspace = false
+                message = "Imported ${imported.title} with ${imported.assets} verified assets."
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "Project archive import failed.", failure)
+                message = failure.message ?: "Could not import the project archive."
+            } finally {
+                temporary.delete()
+                loading = false
+            }
+        }
+    }
+
+    val exportProjectLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val projectId = pendingArchiveProjectId
+        if (uri != null && projectId != null) scope.launch {
+            loading = true
+            val temporary = File(context.cacheDir, "readalong-export-${UUID.randomUUID()}.zip")
+            try {
+                val result = withContext(Dispatchers.IO) { app.generatorProjectArchive.export(projectId, temporary) }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "w")?.use { output ->
+                        temporary.inputStream().buffered().use { input -> input.copyTo(output, 256 * 1024) }
+                    } ?: error("Could not create the destination project archive.")
+                }
+                message = "Exported ${result.title}: ${result.assets} verified assets."
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "Project archive export failed.", failure)
+                message = failure.message ?: "Could not export the project archive."
+            } finally {
+                temporary.delete()
+                pendingArchiveProjectId = null
+                loading = false
+            }
+        }
+    }
+
+    val saveM4bLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mp4")) { uri ->
+        val export = pendingExport
+        if (uri != null && export != null) scope.launch {
+            loading = true
+            try {
+                val file = File(export.filePath)
+                require(file.isFile && file.length() == export.bytes) { "The completed M4B file is missing or has changed." }
+                val digest = MessageDigest.getInstance("SHA-256")
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "w")?.use { output ->
+                        file.inputStream().buffered().use { input ->
+                            val buffer = ByteArray(256 * 1024)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                digest.update(buffer, 0, count)
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                    } ?: error("Could not create the destination M4B file.")
+                }
+                val copiedHash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                require(copiedHash.equals(export.sha256, ignoreCase = true)) { "The M4B checksum did not match after copying." }
+                message = "Saved the completed M4B to your selected location."
+            } catch (failure: Exception) {
+                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "M4B save failed.", failure)
+                message = failure.message ?: "Could not save the M4B."
+            } finally {
+                pendingExport = null
+                loading = false
+            }
+        }
+    }
+
     LaunchedEffect(initialBookId, editions) {
         val bookId = initialBookId
         if (!initialBookHandled && !bookId.isNullOrBlank()) {
