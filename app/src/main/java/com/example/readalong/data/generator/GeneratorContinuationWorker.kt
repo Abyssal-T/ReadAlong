@@ -51,7 +51,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             // Run the resumable chapter analyzer here so every continuation is based on the
             // actual book text; each 4k chunk is validated and saved before moving on.
             val analysisStarted = System.currentTimeMillis()
-            var analysisPercent = 3
+            var analysisPercent = 1
             val localAnalysis = GeneratorLocalProjectAnalyzer(
                 repository = app.generatorRepository,
                 chapterReader = app.generatorChapterReader,
@@ -94,6 +94,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 )
             }
             check(app.speechModel.available()) { "The offline speech-recognition model could not be installed. Check the connection and try again." }
+            report("Offline speech-recognition model ready", 27, null, startedAt)
             val sourceState = app.generatorRepository.getDiarizationState(projectId)
                 ?: error("I couldn't find the audiobook already matched to this book. Reopen the book and check its audio attachment.")
             check(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) { "The matched audiobook is unavailable." }
@@ -110,18 +111,52 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 localAnalysisEngine = app.generatorLocalAnalysisEngine,
                 buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
             )
+            var sourcePercent = 27
+            var speakerStartedAt: Long? = null
+            var transcriptionStartedAt: Long? = null
             pipeline.prepare(
                 projectId = projectId,
-                onProgress = { value -> runBlocking { report(value, 27, null, startedAt) } },
+                onProgress = { value ->
+                    val now = System.currentTimeMillis()
+                    when {
+                        value.startsWith("Detecting speakers") -> speakerStartedAt = now
+                        value.startsWith("Transcribing source speech") -> transcriptionStartedAt = now
+                    }
+                    val speaker = Regex("Speaker detection: (\\d+)s / (\\d+)s").find(value)
+                    val transcription = Regex("Local transcription: (\\d+)s / (\\d+)s").find(value)
+                    val match = speaker ?: transcription
+                    if (match != null) {
+                        val processed = match.groupValues[1].toLongOrNull() ?: 0L
+                        val total = match.groupValues[2].toLongOrNull()?.coerceAtLeast(1L) ?: 1L
+                        val phaseStart = if (speaker != null) speakerStartedAt else transcriptionStartedAt
+                        val elapsed = (now - (phaseStart ?: now)).coerceAtLeast(1L)
+                        val eta = if (processed > 0L) elapsed * (total - processed).coerceAtLeast(0L) / processed else null
+                        sourcePercent = if (speaker != null) {
+                            28 + (processed * 4 / total).toInt().coerceIn(0, 4)
+                        } else {
+                            32 + (processed * 6 / total).toInt().coerceIn(0, 6)
+                        }
+                        report(
+                            if (speaker != null) "Analyzing source audio · $processed of $total seconds"
+                            else "Transcribing source audiobook · $processed of $total seconds",
+                            sourcePercent, eta, startedAt,
+                        )
+                    } else {
+                        report(value, sourcePercent, null, startedAt)
+                    }
+                },
                 onDiarizationDownload = { progress ->
                     val pct = progress.total?.takeIf { it > 0L }?.let { (progress.downloaded * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    runBlocking { report("Preparing original audiobook · ${progress.model}", 27 + pct * 3 / 100, null, startedAt) }
+                    sourcePercent = 27 + pct / 50
+                    runBlocking { report("Preparing original audiobook · ${progress.model}", sourcePercent, null, startedAt) }
                 },
                 onQwenDownload = { progress ->
                     val pct = progress.totalBytes?.takeIf { it > 0L }?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    runBlocking { report("Preparing local voice model · ${progress.fileName}", 30 + pct / 20, null, startedAt) }
+                    sourcePercent = 38 + pct * 2 / 100
+                    runBlocking { report("Preparing local narrator model · ${progress.fileName}", sourcePercent, null, startedAt) }
                 },
             )
+            report("Source transcript and narrator voice are ready", 40, 0L, startedAt)
             val narrator = app.generatorRepository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
                 ?: error("The original narrator voice wasn't recovered. Your preparation is saved; retry to continue.")
             val profileId = narrator.voiceProfileId ?: error("The original narrator voice wasn't recovered. Retry to continue.")
