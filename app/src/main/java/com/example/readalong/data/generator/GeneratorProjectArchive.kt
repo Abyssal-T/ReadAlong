@@ -1,6 +1,9 @@
 package com.example.readalong.data.generator
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,6 +54,7 @@ class GeneratorProjectArchive(
     suspend fun export(projectId: String, destination: File): GeneratorArchiveResult =
         withContext(Dispatchers.IO) {
             com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-export-start", "Project archive export started; projectId=${projectId}")
+            var sourceAudioTemp: File? = null
             try {
             val dao = database.generatorDao()
             val project = dao.project(projectId) ?: error("Audiobook project not found.")
@@ -72,6 +76,41 @@ class GeneratorProjectArchive(
                 "The source EPUB changed after this project was created. Re-import it to avoid archiving mismatched chapter offsets."
             }
             assets["assets/source.epub"] = source
+            val sourceAudioAssetPath = diarizationState?.audioUri?.takeIf { it.isNotBlank() }?.let { rawUri ->
+                val uri = Uri.parse(rawUri)
+                val displayName = runCatching {
+                    app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }.getOrNull().orEmpty().ifBlank { uri.lastPathSegment.orEmpty() }
+                val extension = displayName.substringAfterLast('.', "").lowercase()
+                    .takeIf { it in setOf("m4b", "m4a", "mp3", "aac", "wav", "ogg", "flac", "opus") }
+                    ?.let { ".$it" } ?: ".audio"
+                val temporaryAudio = File(app.cacheDir, "portable-source-audio-${System.nanoTime()}$extension")
+                val input = if (uri.scheme == "file") {
+                    uri.path?.let { FileInputStream(File(it)) }
+                } else {
+                    app.contentResolver.openInputStream(uri)
+                } ?: error("The source audiobook is no longer accessible. Re-select it before exporting this portable project.")
+                input.use { sourceInput ->
+                    FileOutputStream(temporaryAudio).use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val count = sourceInput.read(buffer)
+                            if (count < 0) break
+                            copied = Math.addExact(copied, count.toLong())
+                            require(copied <= MAX_ASSET_BYTES) { "The source audiobook exceeds the portable project asset limit." }
+                            output.write(buffer, 0, count)
+                        }
+                        output.flush()
+                        output.fd.sync()
+                        require(copied > 0L) { "The source audiobook is empty." }
+                    }
+                }
+                sourceAudioTemp = temporaryAudio
+                "assets/source-audio/source-audiobook$extension".also { assets[it] = temporaryAudio }
+            }
 
             segments.forEach { segment ->
                 segment.audioPath?.let { relative ->
@@ -147,10 +186,12 @@ class GeneratorProjectArchive(
                 .put("jobs", encodeEntities(jobs))
                 .put("events", encodeEntities(events))
                 .put("exports", exportJson)
-                // The source audio remains on the originating phone. Preserve the analysis
-                // checkpoint and turns, but require the destination phone to relink its audio.
+                .put("source_audio", sourceAudioAssetPath ?: JSONObject.NULL)
                 .put("diarization_state", diarizationState?.let {
-                    encodeEntity(it.copy(audioUri = "", status = "needs_audio"))
+                    encodeEntity(it.copy(
+                        audioUri = sourceAudioAssetPath?.let { path -> "@asset/$path" }.orEmpty(),
+                        status = if (sourceAudioAssetPath == null) "needs_audio" else it.status,
+                    ))
                 } ?: JSONObject.NULL)
                 .put("source_speaker_turns", encodeEntities(sourceSpeakerTurns))
                 .put("source_transcripts", encodeEntities(sourceTranscripts))
@@ -175,10 +216,12 @@ class GeneratorProjectArchive(
             } finally {
                 if (temporary.exists()) temporary.delete()
             }
+            sourceAudioTemp?.delete()
             GeneratorArchiveResult(project.id, project.title, assets.size, destination.length()).also {
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-export-complete", "Project archive exported; projectId=${project.id}; assets=${assets.size}; bytes=${destination.length()}")
             }
             } catch (failure: Exception) {
+                sourceAudioTemp?.delete()
                 com.example.readalong.data.diagnostics.DebugLog.record(app, "project-archive-export-error", "Project archive export failed; projectId=${projectId}", failure)
                 throw failure
             }
@@ -312,9 +355,24 @@ class GeneratorProjectArchive(
             val events = decodeEntities(document.optJSONArray("events"), GeneratorEventEntity::class.java)
             val exportRows = document.optJSONArray("exports")
             val exports = decodeEntities(exportRows, GeneratorExportEntity::class.java)
+            val sourceAudioAssetPath = (document.opt("source_audio") as? String)?.takeIf { it.isNotBlank() }
+            val importedSourceAudioUri = sourceAudioAssetPath?.let { rawPath ->
+                val safePath = safeEntry(rawPath)
+                require(safePath.startsWith("assets/source-audio/")) { "Archive source-audio path is invalid." }
+                val sourceAudioFile = verifiedAssets[safePath] ?: error("Archive source audiobook is missing.")
+                val extension = File(safePath).extension.lowercase().takeIf {
+                    it in setOf("m4b", "m4a", "mp3", "aac", "wav", "ogg", "flac", "opus")
+                }?.let { ".$it" } ?: ".audio"
+                val destination = File(app.filesDir, "generator/source-audio/${safeId(originalProject.id)}$extension")
+                installAsset(sourceAudioFile, destination, installed)
+                FileProvider.getUriForFile(app, "${app.packageName}.files", destination).toString()
+            }
             val diarizationState = document.optJSONObject("diarization_state")
                 ?.let { decodeEntity(it, GeneratorDiarizationStateEntity::class.java) }
-                ?.copy(audioUri = "", status = "needs_audio")
+                ?.copy(
+                    audioUri = importedSourceAudioUri.orEmpty(),
+                    status = if (importedSourceAudioUri == null) "needs_audio" else "ready",
+                )
             val sourceSpeakerTurns = decodeEntities(
                 document.optJSONArray("source_speaker_turns"),
                 GeneratorSourceSpeakerTurnEntity::class.java,
