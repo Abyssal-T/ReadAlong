@@ -42,7 +42,7 @@ class GeneratorAnalysisModelStore(context: Context) {
     @Volatile private var verifiedModified = -1L
     @Volatile private var verifiedValue = false
 
-    fun memoryStatus(): GeneratorAnalysisMemoryStatus {
+    fun memoryStatus(reserveBytes: Long = 0L): GeneratorAnalysisMemoryStatus {
         val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         if (manager == null) {
             return GeneratorAnalysisMemoryStatus(false, 0L, 0L, "Android could not report available memory.")
@@ -50,11 +50,11 @@ class GeneratorAnalysisModelStore(context: Context) {
         val info = ActivityManager.MemoryInfo()
         manager.getMemoryInfo(info)
         val ready = info.totalMem >= MIN_TOTAL_MEMORY_BYTES &&
-            info.availMem >= MIN_AVAILABLE_MEMORY_BYTES &&
+            info.availMem >= MIN_AVAILABLE_MEMORY_BYTES + reserveBytes.coerceAtLeast(0L) &&
             !info.lowMemory
         val message = when {
             info.totalMem < MIN_TOTAL_MEMORY_BYTES -> "Local inference requires a device with at least 4 GB of RAM."
-            info.lowMemory || info.availMem < MIN_AVAILABLE_MEMORY_BYTES -> "Close other apps and free at least 1.25 GB of available memory before local inference."
+            info.lowMemory || info.availMem < MIN_AVAILABLE_MEMORY_BYTES + reserveBytes.coerceAtLeast(0L) -> "Close other apps or lower the RAM reserve. Local inference needs 1.25 GB plus your selected reserve free."
             else -> "Memory headroom is sufficient for the small local model."
         }
         return GeneratorAnalysisMemoryStatus(ready, info.totalMem, info.availMem, message)
