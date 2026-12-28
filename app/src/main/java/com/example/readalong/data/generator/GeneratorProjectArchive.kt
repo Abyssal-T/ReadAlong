@@ -58,17 +58,16 @@ class GeneratorProjectArchive(
             try {
             val dao = database.generatorDao()
             val project = dao.project(projectId) ?: error("Audiobook project not found.")
-            val chapters = dao.chapters(projectId)
             val cast = dao.castMembers(projectId)
             val voices = dao.voiceProfiles(projectId)
-            val segments = dao.segments(projectId)
             val jobs = dao.jobs(projectId)
             val events = dao.events(projectId)
             val exports = dao.exports(projectId)
             val diarizationState = dao.diarizationState(projectId)
-            val sourceSpeakerTurns = dao.sourceSpeakerTurns(projectId)
-            val sourceTranscripts = dao.sourceTranscripts(projectId)
-
+            val chaptersJson = JSONArray()
+            val segmentsJson = JSONArray()
+            val sourceSpeakerTurnsJson = JSONArray()
+            val sourceTranscriptsJson = JSONArray()
             val assets = linkedMapOf<String, File>()
             val source = File(project.sourceEpubPath).canonicalFile
             require(source.isFile) { "The source EPUB is missing. Re-import the original EPUB before exporting a portable project." }
@@ -112,15 +111,52 @@ class GeneratorProjectArchive(
                 "assets/source-audio/source-audiobook$extension".also { assets[it] = temporaryAudio }
             }
 
-            segments.forEach { segment ->
-                segment.audioPath?.let { relative ->
-                    val file = audioStore.resolve(relative)
-                    require(file.isFile) { "Generated audio is missing for segment ${segment.id}." }
-                    require(segment.audioSha256 != null && sha256(file).equals(segment.audioSha256, ignoreCase = true)) {
-                        "Generated audio failed checksum verification for segment ${segment.id}."
+            // Walk chapters and their segments in bounded database pages. This avoids
+            // holding the entire 10k-chapter book and all segment entities in memory.
+            var chapterOffset = 0
+            while (chapterOffset < sourceChapterCount) {
+                val chapterPage = dao.chapterPage(projectId, chapterOffset, GeneratorRepository.DEFAULT_PAGE_SIZE)
+                require(chapterPage.isNotEmpty()) { "Chapter paging ended before the project archive was complete." }
+                chapterPage.forEach { chapter ->
+                    chaptersJson.put(encodeEntity(chapter))
+                    val segmentCount = dao.chapterSegmentCount(projectId, chapter.id)
+                    var segmentOffset = 0
+                    while (segmentOffset < segmentCount) {
+                        val page = dao.chapterSegmentPage(
+                            projectId, chapter.id, segmentOffset, GeneratorRepository.DEFAULT_PAGE_SIZE,
+                        )
+                        require(page.isNotEmpty()) { "Segment paging ended before the project archive was complete." }
+                        page.forEach { segment ->
+                            segmentsJson.put(encodeEntity(segment))
+                            segment.audioPath?.let { relative ->
+                                val file = audioStore.resolve(relative)
+                                require(file.isFile) { "Generated audio is missing for segment ${segment.id}." }
+                                require(segment.audioSha256 != null && sha256(file).equals(segment.audioSha256, ignoreCase = true)) {
+                                    "Generated audio failed checksum verification for segment ${segment.id}."
+                                }
+                                assets["assets/audio/${safeRelative(relative)}"] = file
+                            }
+                        }
+                        segmentOffset += page.size
                     }
-                    assets["assets/audio/${safeRelative(relative)}"] = file
                 }
+                chapterOffset += chapterPage.size
+            }
+            var turnOffset = 0
+            val turnCount = dao.sourceSpeakerTurnCount(projectId)
+            while (turnOffset < turnCount) {
+                val page = dao.sourceSpeakerTurnPage(projectId, turnOffset, GeneratorRepository.DEFAULT_PAGE_SIZE)
+                require(page.isNotEmpty()) { "Source speaker-turn paging ended unexpectedly." }
+                page.forEach { sourceSpeakerTurnsJson.put(encodeEntity(it)) }
+                turnOffset += page.size
+            }
+            var transcriptOffset = 0
+            val transcriptCount = dao.sourceTranscriptCount(projectId)
+            while (transcriptOffset < transcriptCount) {
+                val page = dao.sourceTranscriptPage(projectId, transcriptOffset, GeneratorRepository.DEFAULT_PAGE_SIZE)
+                require(page.isNotEmpty()) { "Source transcript paging ended unexpectedly." }
+                page.forEach { sourceTranscriptsJson.put(encodeEntity(it)) }
+                transcriptOffset += page.size
             }
             voices.forEach { voice ->
                 voice.referenceAudioPath?.let { relative ->
@@ -179,10 +215,10 @@ class GeneratorProjectArchive(
                 .put("schema_version", SCHEMA_VERSION)
                 .put("created_at", System.currentTimeMillis())
                 .put("project", projectJson)
-                .put("chapters", encodeEntities(chapters))
+                .put("chapters", chaptersJson)
                 .put("cast", encodeEntities(cast))
                 .put("voices", encodeEntities(voices))
-                .put("segments", encodeEntities(segments))
+                .put("segments", segmentsJson)
                 .put("jobs", encodeEntities(jobs))
                 .put("events", encodeEntities(events))
                 .put("exports", exportJson)
@@ -193,8 +229,8 @@ class GeneratorProjectArchive(
                         status = if (sourceAudioAssetPath == null) "needs_audio" else it.status,
                     ))
                 } ?: JSONObject.NULL)
-                .put("source_speaker_turns", encodeEntities(sourceSpeakerTurns))
-                .put("source_transcripts", encodeEntities(sourceTranscripts))
+                .put("source_speaker_turns", sourceSpeakerTurnsJson)
+                .put("source_transcripts", sourceTranscriptsJson)
                 .put("assets", assetManifest)
             sanitizeJson(document)
 
