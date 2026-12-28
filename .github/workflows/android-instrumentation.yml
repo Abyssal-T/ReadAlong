@@ -52,3 +52,15 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
           script: |
             ./gradlew --no-configuration-cache connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 --stacktrace
+
+      - name: Preserve Android test reports for failed runs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-reports-${{ github.run_id }}
+          path: |
+            app/build/reports/androidTests/connected/
+            app/build/outputs/androidTest-results/connected/
+            app/build/outputs/logs/
+          if-no-files-found: warn
+          retention-days: 14
