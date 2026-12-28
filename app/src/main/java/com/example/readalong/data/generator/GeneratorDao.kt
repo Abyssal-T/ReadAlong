@@ -212,7 +212,7 @@ interface GeneratorDao {
     @Query("DELETE FROM generator_segments WHERE id IN (:segmentIds)")
     suspend fun deleteSegments(segmentIds: List<String>): Int
 
-    @Query("UPDATE generator_segments SET speakerId = :speakerId, voiceProfileId = :voiceProfileId, updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
+    @Query("UPDATE generator_segments SET speakerId = :speakerId, voiceProfileId = :voiceProfileId, alignmentJson = NULL, updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
     suspend fun updateSegmentVoiceAssignment(segmentId: String, speakerId: String?, voiceProfileId: String?, updatedAt: Long): Int
 
     @Query("UPDATE generator_segments SET voiceProfileId = :profileId, audioPath = CASE WHEN voiceProfileId = :profileId THEN audioPath ELSE NULL END, audioSha256 = CASE WHEN voiceProfileId = :profileId THEN audioSha256 ELSE NULL END, alignmentJson = CASE WHEN voiceProfileId = :profileId THEN alignmentJson ELSE NULL END, status = CASE WHEN voiceProfileId = :profileId THEN status ELSE 'planned' END, updatedAt = :updatedAt WHERE projectId = :projectId AND (voiceProfileId IS NULL OR voiceProfileId != :profileId)")
