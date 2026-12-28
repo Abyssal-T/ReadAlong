@@ -1013,89 +1013,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                     val chapterComplete = runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
                                     val plannedSegments = segmentsByChapter[chapterKey].orEmpty()
                                     Text("${chapter.title} · ${if (chapterComplete) "analysis complete" else "analysis pending"} · ${plannedSegments.size} speech segments", style = MaterialTheme.typography.bodySmall)
-                                    val providerComparison = runCatching {
-                                        chapter.analysisJson?.let { JSONObject(it).optJSONObject("provider_comparison") }
-                                    }.getOrNull()
-                                    providerComparison?.let { comparison ->
-                                        val discrepancies = comparison.optJSONArray("discrepancies") ?: JSONArray()
-                                        val pendingDiscrepancies = (0 until discrepancies.length()).mapNotNull { index ->
-                                            discrepancies.optJSONObject(index)?.takeIf { it.optString("resolution") == "needs_review" }
-                                        }
-                                        Card(Modifier.fillMaxWidth()) {
-                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Text("AI comparison · ${pendingDiscrepancies.size} needs review", style = MaterialTheme.typography.titleSmall)
-                                                Text(
-                                                    if (pendingDiscrepancies.isEmpty()) "All detected differences have been reviewed. Provider evidence remains available in the project record."
-                                                    else "Local and cloud results differ. Review each item; neither provider silently replaces the canonical cast or a manually confirmed speaker.",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                )
-                                                pendingDiscrepancies.forEach { discrepancy ->
-                                                    Text("Chunk " + (discrepancy.optInt("chunk_index", -1) + 1) + " · " + discrepancy.optString("type").replace('_', ' ') + " · " + discrepancy.optString("key").take(180), style = MaterialTheme.typography.bodyMedium)
-                                                    Text("Cloud: " + discrepancy.optString("cloud_value").ifBlank { "not detected" }, style = MaterialTheme.typography.bodySmall)
-                                                    Text("Local: " + discrepancy.optString("local_value").ifBlank { "not detected" }, style = MaterialTheme.typography.bodySmall)
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        OutlinedButton(enabled = !loading, onClick = {
-                                                            scope.launch {
-                                                                runCatching {
-                                                                    app.generatorRepository.resolveProviderDiscrepancy(project.id, chapter.id, discrepancy.optString("id"), "accepted")
-                                                                    loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
-                                                                }.onFailure { failure -> message = failure.message ?: "Could not save review." }
-                                                            }
-                                                        }) { Text("Mark reviewed") }
-                                                        TextButton(enabled = !loading, onClick = {
-                                                            scope.launch {
-                                                                runCatching {
-                                                                    app.generatorRepository.resolveProviderDiscrepancy(project.id, chapter.id, discrepancy.optString("id"), "rejected")
-                                                                    loadProjectChapterPage(project.id, chapterPageByProject[project.id] ?: 0)
-                                                                }.onFailure { failure -> message = failure.message ?: "Could not save review." }
-                                                            }
-                                                        }) { Text("Dismiss") }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    val chapterChunks = runCatching {
-                                        chapter.analysisJson?.let { JSONObject(it).optJSONArray("chunks") } ?: JSONArray()
-                                    }.getOrDefault(JSONArray())
-                                    val comparedChunkIndices = buildSet {
-                                        val indices = providerComparison?.optJSONArray("compared_chunk_indices") ?: JSONArray()
-                                        for (index in 0 until indices.length()) indices.optInt(index, -1).takeIf { it >= 0 }?.let { add(it) }
-                                        if (indices.length() == 0) {
-                                            val legacyCount = providerComparison?.optInt("chunks_compared", 0) ?: 0
-                                            for (index in 0 until minOf(legacyCount, chapterChunks.length())) {
-                                                chapterChunks.optJSONObject(index)?.optJSONObject("chunk")?.optInt("chunk_index", -1)
-                                                    ?.takeIf { it >= 0 }?.let { add(it) }
-                                            }
-                                        }
-                                        val rows = providerComparison?.optJSONArray("discrepancies") ?: JSONArray()
-                                        for (index in 0 until rows.length()) rows.optJSONObject(index)?.optInt("chunk_index", -1)?.takeIf { it >= 0 }?.let { add(it) }
-                                        val unverifiable = providerComparison?.optJSONArray("unverifiable_chunks") ?: JSONArray()
-                                        val currentBuild = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
-                                        for (index in 0 until unverifiable.length()) {
-                                            val entry = unverifiable.optJSONObject(index) ?: continue
-                                            if (entry.optString("app_build") == currentBuild) {
-                                                entry.optInt("chunk_index", -1).takeIf { it >= 0 }?.let { add(it) }
-                                            }
-                                        }
-                                    }
-                                    val currentLocalBuild = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current()
-                                    val unverifiableEntries = providerComparison?.optJSONArray("unverifiable_chunks") ?: JSONArray()
-                                    val unverifiableChunkCount = (0 until unverifiableEntries.length()).count { index ->
-                                        unverifiableEntries.optJSONObject(index)?.optString("app_build") == currentLocalBuild
-                                    }
-                                    if (unverifiableChunkCount > 0) {
-                                        Text(
-                                            "$unverifiableChunkCount chunk(s) exceed the local model's safe context and were not compared. Their cloud results remain intact; local comparison was skipped.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    val pendingLocalChunks = (0 until chapterChunks.length()).count { index ->
-                                        val chunkIndex = chapterChunks.optJSONObject(index)?.optJSONObject("chunk")?.optInt("chunk_index", -1) ?: -1
-                                        chunkIndex >= 0 && chunkIndex !in comparedChunkIndices
-                                    }
-                                    val localVerificationMode = generatorPreferences.generatorAnalysisMode in setOf("CLOUD_FIRST", "HYBRID")
                 if (localJobs.isNotEmpty()) {
                     Text("On-device job checkpoints", style = MaterialTheme.typography.titleMedium)
                     localJobs.sortedByDescending { it.updatedAt }.forEach { job ->
@@ -1129,97 +1046,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                         },
                                     ) { Text("Save M4B to phone") }
                                 }
-                                if (job.operation == "analyze-chapter" && job.status == "succeeded") {
-                                    Button(
-                                        enabled = !loading,
-                                        onClick = {
-                                            loading = true
-                                            scope.launch {
-                                                try {
-                                                    com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-download", "Downloading completed chapter analysis job=${job.id}")
-                                                    val result = app.generatorJobMonitor.downloadChapterAnalysis(job.id)
-                                                    com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
-                                                    message = "Saved cloud chapter analysis on this phone: ${result.entityCount} entities and ${result.dialogueCount} dialogue entries."
-                                                    val currentMode = runCatching {
-                                                        com.example.readalong.data.generator.GeneratorAnalysisMode.valueOf(generatorPreferences.generatorAnalysisMode)
-                                                    }.getOrDefault(com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST)
-                                                    val shouldVerifyLocally = localAnalysisEngineReady &&
-                                                        currentMode in setOf(
-                                                            com.example.readalong.data.generator.GeneratorAnalysisMode.CLOUD_FIRST,
-                                                            com.example.readalong.data.generator.GeneratorAnalysisMode.HYBRID,
-                                                        )
-                                                    if (shouldVerifyLocally && result.chunkJson != null && result.chunkIndex >= 0) {
-                                                        try {
-                                                            val chunk = JSONObject(result.chunkJson)
-                                                            val excerpt = app.generatorChapterReader.readTextChunk(
-                                                                projectId = job.projectId,
-                                                                chapterId = result.chapterId,
-                                                                blockOffset = chunk.optInt("block_offset"),
-                                                                charOffset = chunk.optInt("char_offset"),
-                                                                maxChars = 4_000,
-                                                            )
-                                                            require(
-                                                                excerpt.nextBlockOffset == chunk.optInt("next_block_offset") &&
-                                                                    excerpt.nextCharOffset == chunk.optInt("next_char_offset")
-                                                            ) { "This cloud chunk is larger than the local verifier's safe context. Use smaller chunks for hybrid verification." }
-                                                            val cast = JSONArray().apply {
-                                                                app.generatorRepository.getCastMembers(job.projectId).forEach { member ->
-                                                                    put(JSONObject()
-                                                                        .put("speaker_id", member.id)
-                                                                        .put("canonical_name", member.displayName)
-                                                                        .put("identity_kind", member.identityKind)
-                                                                        .put("gender_presentation", member.genderPresentation)
-                                                                        .put("aliases", runCatching { JSONArray(member.aliasesJson) }.getOrDefault(JSONArray()))
-                                                                        .put("notes", member.notes)
-                                                                        .put("voice_profile_id", member.voiceProfileId))
-                                                                }
-                                                            }
-                                                            val localCast = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.boundedKnownCast(cast, excerpt.text)
-                                                            val chapterTitle = app.generatorRepository.getChapter(result.chapterId)?.title ?: result.chapterId
-                                                            val localRaw = app.generatorLocalAnalysisEngine.generate(
-                                                                com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
-                                                                com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(
-                                                                    result.chapterId, chapterTitle, excerpt.text, localCast,
-                                                                ),
-                                                            )
-                                                            val knownIds = (0 until localCast.length()).mapNotNull { index ->
-                                                                localCast.optJSONObject(index)?.optString("speaker_id")?.takeIf { it.isNotBlank() }
-                                                            }.toSet()
-                                                            val localResult = com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
-                                                                localRaw, result.chapterId, excerpt.text, knownIds, chunk,
-                                                            )
-                                                            val cloudResult = JSONObject()
-                                                                .put("chapter_id", result.chapterId)
-                                                                .put("entities", JSONArray(result.entitiesJson))
-                                                                .put("dialogue", JSONArray(result.dialogueJson))
-                                                                .put("chunk", chunk)
-                                                            val comparison = app.generatorRepository.saveProviderComparison(
-                                                                job.projectId, result.chapterId, cloudResult.toString(), localResult.toString(),
-                                                            )
-                                                            message = "Saved cloud analysis and ran local verification. ${comparison.optInt("discrepancy_count")} total differences; ${comparison.optInt("unresolved_count")} need review."
-                                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify", "Compared cloud and local chapter results; chapter=${result.chapterId}; chunk=${result.chunkIndex}")
-                                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                                            throw cancelled
-                                                        } catch (verificationFailure: Exception) {
-                                                            message = "Cloud analysis was saved. Local verification could not complete: " + (verificationFailure.message ?: "unknown local verification error")
-                                                            com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-verify-error", "Cloud result saved but local verification failed", verificationFailure)
-                                                        } finally {
-                                                            runCatching { app.generatorLocalAnalysisEngine.unload() }
-                                                        }
-                                                    }
-                                                    localJobs = projects.flatMap { app.generatorRepository.getJobs(it.id) }
-                                                    castByProject = castByProject + (job.projectId to app.generatorRepository.getCastMembers(job.projectId))
-                                                    loadProjectChapterPage(job.projectId, chapterPageByProject[job.projectId] ?: 0)
-                                                } catch (failure: Exception) {
-                        com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
-                                                    message = failure.message ?: "Could not download chapter analysis."
-                                                } finally {
-                                                    loading = false
-                                                }
-                                            }
-                                        },
-                                    ) { Text("Save analysis to phone") }
-                                }
                             }
                         }
                     }
@@ -1228,7 +1054,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 if (loading) CircularProgressIndicator()
                 message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
                 Text(
-                    "Qwen voice design, speech generation, segment planning, and real word-timing alignment run on-device. Full-book M4B assembly runs on GitHub Actions using encrypted temporary release assets; the finished file is saved locally and can be copied to Downloads. Gemini chapter analysis needs the GEMINI_API_KEY repository secret. EPUB import streams books up to 512 MiB, with 8 MiB per text entry and up to 1 million paragraphs; reader pages are loaded on demand.",
+                    "Local story analysis, source transcription, one-narrator voice recovery, speech generation and word-timing alignment run on-device. GitHub Actions packages the original audiobook and generated continuation into an M4B using encrypted temporary assets. EPUB import remains paged and memory-bounded for very large books.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
