@@ -593,32 +593,24 @@ class QwenLocalSpeechGenerator(
     }
 
     private suspend fun requireReadyVoices(segments: List<GeneratorSegmentEntity>, scope: String) {
+        val projectId = segments.firstOrNull()?.projectId ?: return
+        val narrator = repository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
+            ?: error("The original audiobook narrator has not been recovered.")
+        val profileId = narrator.voiceProfileId
+            ?: error("Recover the single narrator voice from the original audiobook before generating.")
+        repository.enforceSingleNarratorVoice(projectId, narrator.id, profileId)
         val pending = segments.filterNot { segment ->
             segment.audioPath != null && audioStore.verifySegment(segment.id)
         }
-        val unresolved = pending.filter { it.speakerId == null }
-        require(unresolved.isEmpty()) {
-            "${unresolved.size} $scope dialogue segments still need a reviewed character assignment. Review the speaker list, then re-plan before generating speech."
-        }
-        val missing = pending.filter { it.voiceProfileId == null }
-        require(missing.isEmpty()) {
-            "${missing.size} $scope segments have no assigned voice. Create synthetic voices for the narrator and every attributed character, then re-plan."
-        }
-        val profileIds = pending.mapNotNull { it.voiceProfileId }.distinct()
-        val profiles = profileIds.associateWith { repository.getVoiceProfile(it) }
-        val systemTts = isSystemTtsSelected()
-        val notReady = profileIds.filter { id ->
-            val profile = profiles[id]
-            profile == null || profile.status != "ready" ||
-                (!systemTts && (profile.reusablePromptPath.isNullOrBlank() || profile.reusablePromptSha256.isNullOrBlank()))
-        }
-        require(notReady.isEmpty()) {
-            "${notReady.size} assigned voice profiles are not ready. Finish synthetic voice creation for the narrator and every character before generating speech."
+        if (pending.isEmpty()) return
+        val profile = repository.getVoiceProfile(profileId)
+            ?: error("The cloned narrator voice profile is missing.")
+        require(profile.status == "ready" && !profile.reusablePromptPath.isNullOrBlank() &&
+            !profile.reusablePromptSha256.isNullOrBlank() &&
+            voiceAssets.verify(profile.reusablePromptPath, profile.reusablePromptSha256)) {
+            "The cloned narrator voice is not ready. Recover the voice from the original audiobook first."
         }
     }
-
-    private suspend fun isSystemTtsSelected(): Boolean =
-        com.example.readalong.data.preferences.AppPreferencesStore(appContext).preferences.first().generatorTtsEngine == "SYSTEM"
 
     private suspend fun buildPerformanceInstruction(segment: GeneratorSegmentEntity): String {
         val chapter = repository.getChapter(segment.chapterId)
