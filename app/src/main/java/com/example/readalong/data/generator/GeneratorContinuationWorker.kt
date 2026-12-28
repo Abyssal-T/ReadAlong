@@ -147,7 +147,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 },
                 onDiarizationDownload = { progress ->
                     val pct = progress.total?.takeIf { it > 0L }?.let { (progress.downloaded * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    sourcePercent = 27 + pct / 50
+                    sourcePercent = 27 + pct / 100
                     runBlocking { report("Preparing original audiobook · ${progress.model}", sourcePercent, null, startedAt) }
                 },
                 onQwenDownload = { progress ->
