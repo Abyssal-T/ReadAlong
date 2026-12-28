@@ -434,44 +434,24 @@ class QwenLocalSpeechGenerator(
         withContext(Dispatchers.IO) {
             com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Starting local speech generation; segment=$segmentId")
             val segment = repository.getSegment(segmentId) ?: error("Unknown audiobook segment.")
-            if (segment.audioPath != null && segment.audioSha256 != null && audioStore.verifySegment(segmentId)) {
-                return@withContext segment
+            val narrator = repository.getCastMembers(segment.projectId).firstOrNull { it.castRole == "narrator" }
+                ?: error("The recovered narrator profile is missing.")
+            val profileId = narrator.voiceProfileId ?: error("The cloned narrator voice is not ready.")
+            repository.enforceSingleNarratorVoice(segment.projectId, narrator.id, profileId)
+            val refreshedSegment = repository.getSegment(segmentId) ?: error("Audiobook segment disappeared.")
+            if (refreshedSegment.audioPath != null && refreshedSegment.audioSha256 != null && audioStore.verifySegment(segmentId)) {
+                return@withContext refreshedSegment
             }
-            if (segment.audioPath != null || segment.audioSha256 != null) {
+            if (refreshedSegment.audioPath != null || refreshedSegment.audioSha256 != null) {
                 audioStore.clearInvalidSegmentAudio(segmentId)
             }
-            require(segment.sourceText.isNotBlank()) { "Cannot synthesize an empty segment." }
-            require(segment.sourceText.length <= MAX_SEGMENT_CHARACTERS) {
+            require(refreshedSegment.sourceText.isNotBlank()) { "Cannot synthesize an empty segment." }
+            require(refreshedSegment.sourceText.length <= MAX_SEGMENT_CHARACTERS) {
                 "This segment is too long for one synthesis request. Split it into smaller resumable segments first."
             }
-            val profileId = segment.voiceProfileId ?: error("Segment has no assigned voice profile.")
-            val profile = repository.getVoiceProfile(profileId) ?: error("Assigned voice profile is missing.")
-            require(profile.projectId == segment.projectId) { "Voice profile belongs to another project." }
-            require(profile.status == "ready") { "Assigned voice profile is not ready yet. Finish synthetic voice creation first." }
-            if (isSystemTtsSelected()) {
-                repository.beginSegmentGeneration(segmentId)
-                try {
-                    val temporary = File(appContext.cacheDir, "system-tts-$segmentId.wav")
-                    try {
-                        val wav = AndroidSystemTtsSynthesizer(appContext).synthesize(segment.sourceText, temporary)
-                        val saved = audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
-                        com.example.readalong.data.diagnostics.DebugLog.record(
-                            appContext, "speech-generation",
-                            "Android system TTS saved and verified; segment=$segmentId; bytes=${wav.size}",
-                        )
-                        return@withContext saved
-                    } finally {
-                        temporary.delete()
-                    }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    runCatching { repository.failSegmentGeneration(segmentId) }
-                    throw cancelled
-                } catch (failure: Exception) {
-                    runCatching { repository.failSegmentGeneration(segmentId) }
-                    com.example.readalong.data.diagnostics.DebugLog.record(appContext, "system-tts-error", "Android system TTS failed; segment=$segmentId", failure)
-                    throw failure
-                }
-            }
+            val profile = repository.getVoiceProfile(profileId) ?: error("Cloned narrator voice profile is missing.")
+            require(profile.projectId == refreshedSegment.projectId) { "Narrator voice profile belongs to another project." }
+            require(profile.status == "ready") { "The cloned narrator voice is not ready yet." }
             val promptPath = profile.reusablePromptPath ?: error("Voice profile has no reusable Qwen prompt.")
             val promptSha = profile.reusablePromptSha256 ?: error("Voice profile prompt checksum is missing.")
             require(voiceAssets.verify(promptPath, promptSha)) { "Reusable Qwen voice prompt failed checksum verification." }
@@ -485,9 +465,9 @@ class QwenLocalSpeechGenerator(
             native.setProgressCallback(onProgress)
             repository.beginSegmentGeneration(segmentId)
             try {
-                val performanceInstruction = buildPerformanceInstruction(segment)
+                val performanceInstruction = buildPerformanceInstruction(refreshedSegment)
                 val result = native.synthesizeWithIclPrompt(
-                    text = segment.sourceText,
+                    text = refreshedSegment.sourceText,
                     iclPromptPath = reusablePrompt.absolutePath,
                     params = QwenEngine.NativeParams(
                         languageId = ENGLISH_LANGUAGE_ID,
