@@ -302,7 +302,25 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                         sampleText = "I am ${character.displayName}. Let me tell you what happened.",
                     )
                 }
-                if (requests.isNotEmpty()) app.generatorQwenSpeechGenerator.createDesignedVoices(projectId, requests)
+                if (requests.isNotEmpty()) {
+                    val voiceResult = app.generatorQwenSpeechGenerator.createDesignedVoices(
+                        projectId = projectId,
+                        requests = requests,
+                        onProgress = { done, total, castId ->
+                            runBlocking {
+                                val name = characters.firstOrNull { it.id == castId }?.displayName ?: "character"
+                                report("Saving character voice · $name · ${done + 1} of $total", 44, null, startedAt)
+                            }
+                        },
+                        onModelProgress = { progress ->
+                            runBlocking { report("Preparing character voice model · ${progress.fileName}", 44, null, startedAt) }
+                        },
+                    )
+                    check(voiceResult.failures.isEmpty() && voiceResult.created + voiceResult.reused == requests.size) {
+                        "Not every identified character received a reusable voice profile. " +
+                            voiceResult.failures.take(3).joinToString("; ")
+                    }
+                }
             }
             var totalSegments = 0
             for (ordinal in batchStart until batchEndExclusive) {
