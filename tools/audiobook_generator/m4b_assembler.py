@@ -239,7 +239,6 @@ def assemble_m4b(
             if profile and "lc" not in profile:
                 raise M4BAssemblyError("The original audiobook uses an AAC profile that cannot be safely joined to the generated continuation.")
             source_tags = probe.get("format", {}).get("tags", {}) or {}
-            source_had_chapters = bool(probe.get("chapters"))
             source_has_cover = any(
                 stream.get("codec_type") == "video" and
                 bool(stream.get("disposition", {}).get("attached_pic"))
@@ -254,6 +253,7 @@ def assemble_m4b(
                 chapter_title = str((chapter.get("tags") or {}).get("title") or f"Chapter {index + 1}").strip()
                 if end_ms > start_ms >= 0:
                     source_chapters.append((start_ms, min(end_ms, source_duration_ms), chapter_title))
+            source_had_chapters = bool(source_chapters)
             if not source_chapters:
                 source_chapters = [(0, source_duration_ms, "Original audiobook")]
             else:
@@ -397,7 +397,7 @@ def assemble_m4b(
         "chapter_count": len(chapters),
         "generated_chapter_count": generated_chapter_count,
         "source_duration_ms": source_duration_ms,
-        "timeline_duration_ms": source_duration_ms + generated_offset_ms - source_duration_ms,
+        "timeline_duration_ms": generated_offset_ms,
         "source_audio_sha256": _sha256(source_path) if source_path is not None else "",
         "audio_codec": streams[0]["codec_name"],
         "sample_rate": int(streams[0].get("sample_rate", 0)),
