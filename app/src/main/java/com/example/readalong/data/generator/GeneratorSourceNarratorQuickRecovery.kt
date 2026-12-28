@@ -1,0 +1,114 @@
+package com.example.readalong.data.generator
+
+import android.content.Context
+import android.net.Uri
+import com.example.readalong.data.transcription.AudioDecoder
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Recovers one narrator from a short tail sample. The continuation only needs the source
+ * audiobook's ending for text matching and one clean narrator clip; full-book diarization is
+ * intentionally avoided.
+ */
+class GeneratorSourceNarratorQuickRecovery(
+    context: Context,
+    private val repository: GeneratorRepository,
+    private val speechGenerator: QwenLocalSpeechGenerator,
+) {
+    private val app = context.applicationContext
+
+    suspend fun recover(
+        projectId: String,
+        audioUri: String,
+        durationMs: Long,
+        onProgress: suspend (String) -> Unit = {},
+        onModelProgress: (QwenDownloadProgress) -> Unit = {},
+    ) {
+        val transcriptCount = repository.getSourceTranscriptCount(projectId)
+        require(transcriptCount > 0) { "The end of the source audiobook could not be transcribed." }
+        val transcripts = repository.getSourceTranscriptPage(projectId, 0, transcriptCount)
+        val candidate = transcripts.asSequence()
+            .filter { it.confidence != null && it.confidence >= MIN_CONFIDENCE }
+            .filter { it.text.trim().split(Regex("\\s+")).size >= MIN_WORDS }
+            .filter { it.endMs - it.startMs in MIN_CLIP_MS..MAX_CLIP_MS }
+            .maxByOrNull { row ->
+                val duration = row.endMs - row.startMs
+                (row.confidence ?: 0.0) * (1.0 - kotlin.math.abs(duration - 8_000L).toDouble() / 8_000L)
+            } ?: error("There was no clear 3–15 second narrator sample near the end of the audiobook. Try a cleaner source recording.")
+        val narrator = repository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
+            ?: repository.ensureProvisionalCastMember(
+                projectId, "Narrator", "Single narrator voice cloned from the source audiobook.",
+            ).also {
+                repository.updateCastIdentity(
+                    it.id, it.displayName, emptyList(), it.notes, it.identityLocked, "narrator",
+                )
+            }
+        val startMs = candidate.startMs.coerceAtLeast(0L)
+        val endMs = candidate.endMs.coerceAtMost(durationMs)
+        require(endMs - startMs in MIN_CLIP_MS..MAX_CLIP_MS) { "The selected narrator sample is outside the supported duration." }
+        val pcm = File(app.cacheDir, "source-narrator-$projectId.pcm")
+        val wav = File(app.cacheDir, "source-narrator-$projectId.wav")
+        try {
+            onProgress("Extracting a short narrator sample")
+            val decoded = withContext(Dispatchers.IO) {
+                AudioDecoder(app).decode(Uri.parse(audioUri), startMs, endMs - startMs, pcm)
+            }
+            require(decoded >= MIN_CLIP_MS && pcm.isFile && pcm.length() > 0L) {
+                "Could not extract a clean narrator sample from the source audiobook."
+            }
+            withContext(Dispatchers.IO) { writeWav(pcm, wav) }
+            onProgress("Cloning the original narrator voice")
+            speechGenerator.createClonedVoiceFromReference(
+                projectId = projectId,
+                castMemberId = narrator.id,
+                referenceWav = wav,
+                referenceTranscript = candidate.text.trim(),
+                onProgress = onModelProgress,
+            )
+        } finally {
+            pcm.delete()
+            wav.delete()
+        }
+    }
+
+    private fun writeWav(pcm: File, destination: File) {
+        val raw = pcm.readBytes()
+        require(raw.isNotEmpty() && raw.size % 4 == 0) { "Decoded narrator PCM is incomplete." }
+        val sampleCount = raw.size / 4
+        val dataBytes = Math.multiplyExact(sampleCount, 2)
+        val output = ByteBuffer.allocate(44 + dataBytes).order(ByteOrder.LITTLE_ENDIAN)
+        output.put("RIFF".toByteArray(Charsets.US_ASCII))
+        output.putInt(dataBytes + 36)
+        output.put("WAVE".toByteArray(Charsets.US_ASCII))
+        output.put("fmt ".toByteArray(Charsets.US_ASCII))
+        output.putInt(16)
+        output.putShort(1)
+        output.putShort(1)
+        output.putInt(SAMPLE_RATE)
+        output.putInt(SAMPLE_RATE * 2)
+        output.putShort(2)
+        output.putShort(16)
+        output.put("data".toByteArray(Charsets.US_ASCII))
+        output.putInt(dataBytes)
+        val input = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(sampleCount) {
+            output.putShort((input.float.coerceIn(-1f, 1f) * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+        }
+        destination.writeBytes(output.array())
+        require(destination.isFile && destination.length() == 44L + dataBytes) {
+            "Could not create a valid narrator reference WAV."
+        }
+    }
+
+    companion object {
+        private const val SAMPLE_RATE = 16_000
+        private const val MIN_CLIP_MS = 3_000L
+        private const val MAX_CLIP_MS = 15_000L
+        private const val MIN_CONFIDENCE = 0.75
+        private const val MIN_WORDS = 5
+    }
+}
