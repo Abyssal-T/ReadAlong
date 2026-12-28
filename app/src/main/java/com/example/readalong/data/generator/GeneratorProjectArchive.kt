@@ -437,17 +437,20 @@ class GeneratorProjectArchive(
                     segment.stableKey.isNotBlank() && segmentStableKeys.add(segment.stableKey)) {
                     "Archive contains duplicate segment IDs or stable keys."
                 }
-                require(segment.chapterId in chapters.map { it.id }.toSet()) { "Archive has segments with missing chapters." }
-                require(segment.speakerId == null || segment.speakerId in cast.map { it.id }.toSet()) {
+                require(segment.chapterId in chapterIds) { "Archive has segments with missing chapters." }
+                require(segment.speakerId == null || segment.speakerId in castIds) {
                     "Archive has segments with missing cast members."
                 }
-                require(segment.voiceProfileId == null || segment.voiceProfileId in voices.map { it.id }.toSet()) {
+                require(segment.voiceProfileId == null || segment.voiceProfileId in voiceIds) {
                     "Archive has segments with missing voice profiles."
                 }
             }
             validateProjectIds(jobs.map { it.projectId })
             validateProjectIds(events.map { it.projectId })
             validateProjectIds(exports.map { it.projectId })
+            val chapterIds = chapters.map { it.id }.toSet()
+            val castIds = cast.map { it.id }.toSet()
+            val voiceIds = voices.map { it.id }.toSet()
             diarizationState?.let { require(it.projectId == project.id) { "Diarization checkpoint belongs to another project." } }
             validateProjectIds(sourceSpeakerTurns.map { it.projectId })
             validateProjectIds(sourceTranscripts.map { it.projectId })
