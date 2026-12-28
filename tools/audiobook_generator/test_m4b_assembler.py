@@ -2,6 +2,7 @@ import hashlib
 import math
 from pathlib import Path
 import shutil
+import subprocess
 import struct
 import tempfile
 import unittest
@@ -73,6 +74,66 @@ class M4BAssemblerTests(unittest.TestCase):
             self.assertEqual(result["chapter_count"], 2)
             self.assertGreaterEqual(result["duration_ms"], 1_400)
             self.assertEqual(result["sha256"], sha256(output))
+
+    def test_appends_source_aac_without_reencoding_and_merges_continued_chapter(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source_wav = root / "original.wav"
+            make_wav(source_wav, 2_000, 330.0)
+            source_metadata = root / "source.ffmeta"
+            source_metadata.write_text(
+                ";FFMETADATA1\\n"
+                "title=Original audiobook\\n"
+                "[CHAPTER]\\nTIMEBASE=1/1000\\nSTART=0\\nEND=1000\\ntitle=Chapter One\\n"
+                "[CHAPTER]\\nTIMEBASE=1/1000\\nSTART=1000\\nEND=2000\\ntitle=Chapter Two\\n",
+                encoding="utf-8",
+            )
+            source_m4b = root / "original.m4b"
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(source_wav), "-i", str(source_metadata),
+                "-map", "0:a:0", "-map_metadata", "1", "-map_chapters", "1",
+                "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "-f", "ipod",
+                str(source_m4b),
+            ], check=True, capture_output=True)
+            generated_wav = root / "continuation.wav"
+            make_wav(generated_wav, 1_000, 550.0)
+            output = root / "continued-book.m4b"
+            result = assemble_m4b(
+                [{
+                    "chapter_id": "chapter-2",
+                    "chapter_title": "Chapter Two",
+                    "chapter_ordinal": 0,
+                    "source_chapter_ordinal": 1,
+                    "segment_ordinal": 0,
+                    "path": str(generated_wav),
+                    "sha256": sha256(generated_wav),
+                }],
+                {"title": "Continued audiobook"},
+                output,
+                source_audio_path=source_m4b,
+                continuation_start_chapter_ordinal=1,
+                continuation_starts_mid_chapter=True,
+            )
+            self.assertEqual(result["source_audio_sha256"], sha256(source_m4b))
+            self.assertEqual(result["source_duration_ms"], 2_000)
+            self.assertEqual(result["generated_chapter_count"], 1)
+            self.assertEqual(result["chapter_count"], 2, "The continuation should extend the existing final chapter")
+            self.assertGreater(result["duration_ms"], result["source_duration_ms"])
+
+            source_adts = root / "source.aac"
+            final_adts = root / "final.aac"
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(source_m4b), "-map", "0:a:0", "-c:a", "copy", "-f", "adts", str(source_adts),
+            ], check=True, capture_output=True)
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(output), "-map", "0:a:0", "-c:a", "copy", "-f", "adts", str(final_adts),
+            ], check=True, capture_output=True)
+            original_packets = source_adts.read_bytes()
+            self.assertTrue(final_adts.read_bytes().startswith(original_packets),
+                            "The original AAC packets must remain byte-for-byte at the start of the continuation")
 
     def test_rejects_audio_that_does_not_match_its_checkpoint_hash(self):
         with tempfile.TemporaryDirectory() as temp:
