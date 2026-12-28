@@ -35,11 +35,12 @@ class GeneratorLocalAnalysisEngine(
     private val mutex = Mutex()
     private var handle: Long = 0L
     private var loadedThreads: Int = -1
+    @Volatile var onModelProgress: ((GeneratorAnalysisModelProgress) -> Unit)? = null
 
     suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             NativeLlamaRuntime.ensureLoaded()
-            modelStore.status().verified && modelStore.memoryStatus(reserveBytes()).ready
+            modelStore.memoryStatus(reserveBytes()).ready
         }.getOrDefault(false)
     }
 
@@ -83,6 +84,9 @@ class GeneratorLocalAnalysisEngine(
     private suspend fun loadLocked(): Boolean {
         val memory = modelStore.memoryStatus(reserveBytes())
         check(memory.ready) { memory.message }
+        if (!modelStore.status().verified) {
+            modelStore.download { progress -> onModelProgress?.invoke(progress) }
+        }
         val configuredThreads = preferences.preferences.first().generatorCpuThreads
         val threads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 6) else configuredThreads.coerceIn(1, 8)
         if (handle != 0L && loadedThreads == threads) return true
