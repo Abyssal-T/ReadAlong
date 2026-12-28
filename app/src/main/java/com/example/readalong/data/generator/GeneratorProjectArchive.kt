@@ -363,7 +363,7 @@ class GeneratorProjectArchive(
                 val extension = File(safePath).extension.lowercase().takeIf {
                     it in setOf("m4b", "m4a", "mp3", "aac", "wav", "ogg", "flac", "opus")
                 }?.let { ".$it" } ?: ".audio"
-                val destination = File(app.filesDir, "generator/source-audio/${safeId(originalProject.id)}$extension")
+                val destination = File(app.filesDir, "generator/source-audio/imported-${safeId(originalProject.id)}$extension")
                 installAsset(sourceAudioFile, destination, installed)
                 FileProvider.getUriForFile(app, "${app.packageName}.files", destination).toString()
             }
