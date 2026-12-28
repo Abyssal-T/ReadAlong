@@ -74,6 +74,8 @@ data class AppPreferences(
     val generatorCpuThreads: Int = 0,
     /** Extra free-RAM headroom to preserve before local inference, in MiB. */
     val generatorRamReserveMb: Int = 0,
+    /** Local inference acceleration preference: AUTO, CPU, or GPU (Vulkan when available). */
+    val generatorGpuMode: String = "AUTO",
 )
 
 val ResumeRewinds = listOf("OFF", "SHORT", "LONG", "SMART", "SENTENCE")
@@ -131,6 +133,7 @@ class AppPreferencesStore(private val context: Context) {
         p[stringPreferencesKey("generator_local_analysis_validated_version")] ?: "",
         (p[intPreferencesKey("generator_cpu_threads")] ?: 0).coerceIn(0, 8),
         (p[intPreferencesKey("generator_ram_reserve_mb")] ?: 0).coerceIn(0, 1536),
+        p[stringPreferencesKey("generator_gpu_mode")]?.takeIf { it in setOf("AUTO", "CPU", "GPU") } ?: "AUTO",
     )
     val preferences = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map(::decode)
     suspend fun update(change: (AppPreferences) -> AppPreferences) {
