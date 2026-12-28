@@ -57,6 +57,18 @@ jobs:
           sdkmanager="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null || true
 
+      - name: Install Vulkan SPIR-V CMake headers
+        run: |
+          git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git "$RUNNER_TEMP/SPIRV-Headers"
+          cmake -S "$RUNNER_TEMP/SPIRV-Headers" -B "$RUNNER_TEMP/SPIRV-Headers-build" \
+            -DSPIRV_HEADERS_ENABLE_TESTS=OFF \
+            -DSPIRV_HEADERS_ENABLE_INSTALL=ON \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/spirv-headers"
+          cmake --build "$RUNNER_TEMP/SPIRV-Headers-build" --target install
+          package_dir="$RUNNER_TEMP/spirv-headers/share/cmake/SPIRV-Headers"
+          test -f "$package_dir/SPIRV-HeadersConfig.cmake"
+          echo "SPIRV_HEADERS_CMAKE_DIR=$package_dir" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/spirv-headers" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
