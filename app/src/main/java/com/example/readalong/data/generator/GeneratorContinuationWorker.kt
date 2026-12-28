@@ -171,7 +171,20 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             check(cursor.chapterOrdinal in 0 until chapterCount) { "Your original audiobook already reaches the end of this EPUB." }
             suspend fun chapterIsReady(chapterId: String): Boolean {
                 val count = app.generatorRepository.getChapterSegmentCount(projectId, chapterId)
-                if (count == 0) return false
+                if (count == 0) {
+                    val chapter = app.generatorRepository.getChapter(chapterId) ?: return false
+                    val blockCount = (chapter.sourceEnd - chapter.sourceStart).coerceAtLeast(0)
+                    var blockOffset = 0
+                    while (blockOffset < blockCount) {
+                        val blocks = app.generatorChapterReader.readPage(
+                            projectId, chapterId, blockOffset, minOf(100, blockCount - blockOffset),
+                        )
+                        if (blocks.isEmpty()) break
+                        if (blocks.any { it.text.isNotBlank() }) return false
+                        blockOffset += blocks.size
+                    }
+                    return true
+                }
                 var segmentOffset = 0
                 while (segmentOffset < count) {
                     val segments = app.generatorRepository.getChapterSegmentPage(
