@@ -1,5 +1,7 @@
 package com.example.readalong.data.generator
 
+import android.content.Context
+import android.net.Uri
 import android.os.StatFs
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,8 @@ data class GeneratorM4BArchive(
     val segmentCount: Int,
     val sourceChapterCount: Int,
     val sourceSegmentCount: Int,
+    val sourceAudioSha256: String,
+    val sourceAudioBytes: Long,
     val exportScope: GeneratorM4BExportScope,
 )
 
@@ -37,14 +41,18 @@ data class GeneratorM4BArchive(
  * into memory. Database reads are bounded to Repository.DEFAULT_PAGE_SIZE; JSON is staged on disk.
  */
 class GeneratorM4BArchiveBuilder(
+    context: Context,
     private val repository: GeneratorRepository,
     private val audioStore: GeneratorAudioStore,
     private val keyVault: GeneratorPayloadKeyVault,
 ) {
+    private val appContext = context.applicationContext
+
     suspend fun build(
         projectId: String,
         destination: File,
         scope: GeneratorM4BExportScope = GeneratorM4BExportScope.FULL,
+        continuationCursor: GeneratorSourceContinuationCursor? = null,
     ): GeneratorM4BArchive = withContext(Dispatchers.IO) {
         val project = repository.getProject(projectId) ?: error("Unknown audiobook project.")
         val sourceChapterCount = repository.getChapterCount(projectId)
