@@ -11,9 +11,9 @@ data class GeneratorChapterPlanResult(
 )
 
 /**
- * Converts a bounded imported-EPUB page at a time into durable speech segments. This app uses
- * one narrator cloned from the source audiobook, so all prose and dialogue intentionally share
- * that narrator voice. Dialogue quote matching still preserves text boundaries and source order.
+ * Converts a bounded imported-EPUB page at a time into durable speech segments. Voice routing is selected by the project mode: one narrator for all text, or saved per-character
+ * profiles for attributed dialogue with a separate narrator for prose. Quote matching preserves
+ * source boundaries and reading order.
  */
 class GeneratorChapterSegmentPlanner(
     private val repository: GeneratorRepository,
@@ -234,7 +234,7 @@ class GeneratorChapterSegmentPlanner(
                 val spans = locateDialogue(block.text, dialogueEntries)
                 val planned = buildSpans(block.text, spans, narrator.id)
                 for (span in planned) {
-                    // Character attribution remains story metadata; synthesis always uses the narrator profile.
+                    // Character attribution remains attached to the segment; the selected mode chooses its voice profile.
                     val attributedSpeakerId = span.speakerId?.takeIf { it != narrator.id }
                     val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
                     for (piece in pieces) {
