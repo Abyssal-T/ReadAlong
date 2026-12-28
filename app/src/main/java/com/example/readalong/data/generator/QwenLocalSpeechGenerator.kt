@@ -659,9 +659,11 @@ class QwenLocalSpeechGenerator(
                     val startChar = range.optInt("char_offset", 0)
                     val endBlock = range.optInt("next_block_offset", Int.MAX_VALUE)
                     val endChar = range.optInt("next_char_offset", Int.MAX_VALUE)
-                    relativeBlock > startBlock ||
-                        (relativeBlock == startBlock && sourceRange.second >= startChar &&
-                            (relativeBlock < endBlock || sourceRange.second < endChar))
+                    val afterStart = relativeBlock > startBlock ||
+                        (relativeBlock == startBlock && sourceRange.second >= startChar)
+                    val beforeEnd = relativeBlock < endBlock ||
+                        (relativeBlock == endBlock && sourceRange.second < endChar)
+                    afterStart && beforeEnd
                 }
             } else null
             val dialogue = matchingChunk?.optJSONArray("dialogue") ?: analysis?.optJSONArray("dialogue")
