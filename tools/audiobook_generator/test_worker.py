@@ -173,7 +173,7 @@ class WorkerTests(unittest.TestCase):
             "schema_version": 4,
             "project_id": project_id,
             "export_scope": "FULL",
-            "source_chapter_count": 1,
+            "source_chapter_count": 2,
             "source_segment_count": 1,
             "source_audio_entry": "source/source-audiobook.bin",
             "source_audio_sha256": source_audio_sha,
@@ -210,7 +210,7 @@ class WorkerTests(unittest.TestCase):
             "format": "zip", "encryption": "AES-256-GCM", "magic": "RLA1",
             "aad": "readalong-audiobook-generator:asset:v1", "sha256": encrypted_sha,
             "bytes": len(encrypted), "release_id": 42, "release_tag": tag,
-            "chapter_count": 1, "segment_count": 1, "source_chapter_count": 1,
+            "chapter_count": 1, "segment_count": 1, "source_chapter_count": 2,
             "source_segment_count": 1, "export_scope": "FULL",
             "source_audio_sha256": source_audio_sha, "source_audio_bytes": len(source_audio),
             "chunks": [{
