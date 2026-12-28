@@ -903,6 +903,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                     val chapterComplete = runCatching { chapter.analysisJson?.let { JSONObject(it).optBoolean("complete") } == true }.getOrDefault(false)
                                     val plannedSegments = segmentsByChapter[chapterKey].orEmpty()
                                     Text("${chapter.title} · ${if (chapterComplete) "analysis complete" else "analysis pending"} · ${plannedSegments.size} speech segments", style = MaterialTheme.typography.bodySmall)
+                                }
                 if (localJobs.isNotEmpty()) {
                     Text("On-device job checkpoints", style = MaterialTheme.typography.titleMedium)
                     localJobs.sortedByDescending { it.updatedAt }.forEach { job ->
