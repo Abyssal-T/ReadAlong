@@ -35,6 +35,8 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
         val projectId = inputData.getString(KEY_PROJECT_ID) ?: return Result.failure()
         val project = app.generatorRepository.getProject(projectId) ?: return Result.failure()
         val startedAt = System.currentTimeMillis()
+        val voiceMode = app.appPreferences.preferences.first().generatorVoiceMode
+        val characterVoices = voiceMode == "CHARACTERS"
         com.example.readalong.data.diagnostics.DebugLog.record(
             app, "generator-worker-start",
             "Continuation worker started; project=${projectId.take(24)}; workId=$id; attempt=$runAttemptCount; sdk=${android.os.Build.VERSION.SDK_INT}",
@@ -166,7 +168,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 app.generatorVoiceAssetStore.verify(profile.reusablePromptPath, profile.reusablePromptSha256)) {
                 "The cloned narrator voice is not ready yet. Your preparation is saved; retry to continue."
             }
-            app.generatorRepository.enforceSingleNarratorVoice(projectId, narrator.id, profileId)
+            if (!characterVoices) app.generatorRepository.enforceSingleNarratorVoice(projectId, narrator.id, profileId)
 
             report(if (sourceState != null) "Finding where the original audiobook stops" else "Starting from the beginning of the EPUB", 41, null, startedAt)
             val cursor = if (sourceState != null) {
@@ -253,6 +255,31 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             // resume at the first chapter whose audio or word alignment is incomplete.
             val batchEndExclusive = minOf(chapterCount, batchStart + CHAPTER_BATCH_SIZE)
             val batchSize = batchEndExclusive - batchStart
+            if (characterVoices) {
+                report("Identifying characters and dialogue in the next $batchSize chapters", 43, null, startedAt)
+                val analyzer = GeneratorLocalProjectAnalyzer(
+                    repository = app.generatorRepository,
+                    chapterReader = app.generatorChapterReader,
+                    engine = app.generatorLocalAnalysisEngine,
+                    buildFingerprint = "character-voice-analysis-v1",
+                )
+                analyzer.analyzeAll(projectId = projectId, startChapterOrdinal = batchStart, maxChapters = batchSize)
+                val characters = app.generatorRepository.getCastMembers(projectId).filter { it.castRole != "narrator" }
+                val requests = characters.map { character ->
+                    val details = listOf(character.notes, character.analysisEvidence).filter { it.isNotBlank() }.joinToString(". ").take(900)
+                    QwenDesignedVoiceRequest(
+                        castMemberId = character.id,
+                        designPrompt = buildString {
+                            append("Create a distinctive, natural, consistent fictional audiobook character voice for ${character.displayName}.")
+                            if (character.genderPresentation.isNotBlank()) append(" Vocal presentation: ${character.genderPresentation}.")
+                            if (details.isNotBlank()) append(" Character description: $details.")
+                            append(" Keep this voice recognizable across the book; avoid caricature.")
+                        }.take(2_000),
+                        sampleText = "I am ${character.displayName}. Let me tell you what happened.",
+                    )
+                }
+                if (requests.isNotEmpty()) app.generatorQwenSpeechGenerator.createDesignedVoices(projectId, requests)
+            }
             var totalSegments = 0
             for (ordinal in batchStart until batchEndExclusive) {
                 coroutineContext.ensureActive()
@@ -261,7 +288,10 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 if (ordinal == cursor.chapterOrdinal) {
                     planner.planChapterFromCursor(
                         projectId, chapter.id, cursor.startBlockOffset, cursor.startCharOffset,
+                        characterVoices = characterVoices,
                     )
+                } else if (characterVoices) {
+                    planner.planChapter(projectId, chapter.id, characterVoices = true)
                 } else if (app.generatorRepository.getChapterSegmentCount(projectId, chapter.id) == 0) {
                     planner.planChapterFromCursor(projectId, chapter.id)
                 }
