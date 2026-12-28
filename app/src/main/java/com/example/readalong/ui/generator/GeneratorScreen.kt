@@ -491,17 +491,20 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     Text("Choose a book first", style = MaterialTheme.typography.headlineSmall)
                     Text("Open a book in your library and attach its EPUB and original audiobook.")
                 } else {
-                    val sourceAudioAttached = !diarizationAudioUriByProject[activeProject.id].isNullOrBlank()
+                    val sourceAudioUri = diarizationAudioUriByProject[activeProject.id].orEmpty()
+                    val sourceAudioAttached = sourceAudioUri.isNotBlank()
+                    val systemTtsStandIn = sourceAudioUri.startsWith("file:")
                     Text(activeProject.title, style = MaterialTheme.typography.headlineLarge)
                     Text(
-                        if (sourceAudioAttached) "ReadAlong will recover the original narrator and continue the book automatically."
+                        if (systemTtsStandIn) "A short system-TTS sample is standing in for an existing audiobook so the source-audio features can be exercised."
+                        else if (sourceAudioAttached) "ReadAlong will recover the original narrator and continue the book automatically."
                         else "Choose the original audiobook first. ReadAlong will recover its narrator and continue where it ends.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (sourceAudioAttached) "Original audiobook attached" else "Original audiobook required",
+                            if (systemTtsStandIn) "System-TTS stand-in attached" else if (sourceAudioAttached) "Original audiobook attached" else "Original audiobook required",
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall,
                         )
