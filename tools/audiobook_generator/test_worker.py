@@ -141,6 +141,8 @@ class WorkerTests(unittest.TestCase):
         project_id = "book-stream"
         audio = b"streamed audio"
         audio_sha = hashlib.sha256(audio).hexdigest()
+        source_audio = b"verified original M4B bytes"
+        source_audio_sha = hashlib.sha256(source_audio).hexdigest()
         segment = {
             "segment_id": "segment-stream",
             "path": "segments/segment-0000000.audio",
@@ -148,6 +150,7 @@ class WorkerTests(unittest.TestCase):
             "chapter_id": "chapter-1",
             "chapter_title": "Chapter 1",
             "chapter_ordinal": 0,
+            "source_chapter_ordinal": 0,
             "segment_ordinal": 0,
             "timeline_start_ms": 0,
             "duration_ms": 20_000,
@@ -167,11 +170,16 @@ class WorkerTests(unittest.TestCase):
             "confidence": 0.9,
         }
         manifest = {
-            "schema_version": 3,
+            "schema_version": 4,
             "project_id": project_id,
             "export_scope": "FULL",
             "source_chapter_count": 1,
             "source_segment_count": 1,
+            "source_audio_entry": "source/source-audiobook.bin",
+            "source_audio_sha256": source_audio_sha,
+            "source_audio_bytes": len(source_audio),
+            "continuation_start_chapter_ordinal": 0,
+            "continuation_starts_mid_chapter": True,
             "metadata": {"title": "Stream test"},
             "segments_entry": "segments.json",
             "word_timings_entry": "word-timings.json",
@@ -192,6 +200,7 @@ class WorkerTests(unittest.TestCase):
                 for index in range(10_000)
             ]
             bundle.writestr("word-timings.json", json.dumps(timings))
+            bundle.writestr("source/source-audiobook.bin", source_audio)
             bundle.writestr(segment["path"], audio)
         nonce = bytes(range(12))
         encrypted = ASSET_MAGIC + nonce + AESGCM(key).encrypt(nonce, zip_buffer.getvalue(), ASSET_AAD)
@@ -203,6 +212,7 @@ class WorkerTests(unittest.TestCase):
             "bytes": len(encrypted), "release_id": 42, "release_tag": tag,
             "chapter_count": 1, "segment_count": 1, "source_chapter_count": 1,
             "source_segment_count": 1, "export_scope": "FULL",
+            "source_audio_sha256": source_audio_sha, "source_audio_bytes": len(source_audio),
             "chunks": [{
                 "name": "archive-000.enc",
                 "url": f"https://github.com/Abyssal-T/ReadAlong/releases/download/{tag}/archive-000.enc",
@@ -219,12 +229,16 @@ class WorkerTests(unittest.TestCase):
                     output.write(encrypted)
             fake_assembly = {
                 "path": str(Path(directory) / "audiobook.m4b"),
-                "sha256": "d" * 64, "bytes": 15, "duration_ms": 20_000, "chapter_count": 1,
+                "sha256": "d" * 64, "bytes": 15, "duration_ms": 50_000, "chapter_count": 2,
+                "generated_chapter_count": 1, "source_duration_ms": 30_000,
             }
             with patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \
                  patch("worker._download_release_chunk", side_effect=copy_encrypted_chunk), \
-                 patch("worker.assemble_m4b", return_value=fake_assembly):
+                 patch("worker.assemble_m4b", return_value=fake_assembly) as assemble:
                 result = _assemble_export(payload, args)
+                source_path = assemble.call_args.kwargs["source_audio_path"]
+                self.assertTrue(source_path.is_file())
+                self.assertEqual(source_path.read_bytes(), source_audio)
             export = result["export"]
             self.assertNotIn("word_timing_manifest", export)
             sidecar = Path(export["word_timing_manifest_file"])
@@ -235,7 +249,9 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(len(saved_timings), 10_000)
             self.assertEqual(saved_timings[0]["word"], "a")
             self.assertEqual(saved_timings[-1]["source_char_start"], 49_995)
-            self.assertEqual(saved_timings[-1]["end_ms"], 19_999)
+            self.assertEqual(saved_timings[-1]["end_ms"], 49_999)
+            self.assertEqual(export["timeline_duration_ms"], 50_000)
+            self.assertEqual(export["chapter_count"], 2)
 
     def test_worker_refuses_unimplemented_generation_instead_of_reporting_success(self):
         key = bytes(range(32))
