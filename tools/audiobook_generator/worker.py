@@ -255,6 +255,7 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         assembly["segment_count"] = len(segments)
         source_offset_ms = int(assembly.get("source_duration_ms", 0))
         segment_by_id = {item["id"]: item for item in segment_manifest}
+        assembly["segment_manifest"] = segment_manifest
         if manifest_version >= 3:
             timing_file = result_file.with_name("word-timing-manifest.json")
             temporary_timing = timing_file.with_suffix(timing_file.suffix + ".partial")
