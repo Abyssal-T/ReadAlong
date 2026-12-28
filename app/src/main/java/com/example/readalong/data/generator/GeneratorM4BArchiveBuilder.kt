@@ -269,10 +269,11 @@ class GeneratorM4BArchiveBuilder(
                     else -> "No verified audio is ready for a progress export yet."
                 }
             }
-            require(audioBytes in 1L..(4L * 1024L * 1024L * 1024L - 64L * 1024L * 1024L)) {
-                "This audiobook archive exceeds the 4 GB GitHub runner transfer limit."
+            val totalAudioBytes = Math.addExact(audioBytes, sourceAudioBytes)
+            require(totalAudioBytes in 1L..(4L * 1024L * 1024L * 1024L - 64L * 1024L * 1024L)) {
+                "The original audiobook and generated continuation exceed the 4 GB GitHub runner transfer limit."
             }
-            val requiredFree = audioBytes + 64L * 1024L * 1024L
+            val requiredFree = totalAudioBytes + 64L * 1024L * 1024L
             require(StatFs(parent.absolutePath).availableBytes >= requiredFree) {
                 "Not enough free phone storage to stage the encrypted export archive. Free at least " +
                     (requiredFree / (1024L * 1024L)) + " MB."
@@ -289,6 +290,11 @@ class GeneratorM4BArchiveBuilder(
                 writer.write("\"export_scope\":${JSONObject.quote(scope.wireValue)},")
                 writer.write("\"source_chapter_count\":$sourceChapterCount,")
                 writer.write("\"source_segment_count\":$sourceSegmentCount,")
+                writer.write("\"source_audio_entry\":\"source/source-audiobook.bin\",")
+                writer.write("\"source_audio_sha256\":\"$sourceAudioSha256\",")
+                writer.write("\"source_audio_bytes\":$sourceAudioBytes,")
+                writer.write("\"continuation_start_chapter_ordinal\":${continuationCursor?.chapterOrdinal ?: -1},")
+                writer.write("\"continuation_starts_mid_chapter\":${continuationCursor?.continuesInsideChapter == true},")
                 writer.write("\"metadata\":${metadata},")
                 writer.write("\"segments_entry\":\"segments.json\",")
                 writer.write("\"word_timings_entry\":\"word-timings.json\",")
@@ -318,6 +324,9 @@ class GeneratorM4BArchiveBuilder(
                         zip.closeEntry()
                         zip.putNextEntry(ZipEntry("word-timings.json"))
                         timingJson.inputStream().buffered().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                        zip.putNextEntry(ZipEntry("source/source-audiobook.bin"))
+                        FileInputStream(sourceAudioFile).use { it.copyTo(zip, 256 * 1024) }
                         zip.closeEntry()
                         var globalIndex = 0
                         var chapterOffset = 0
@@ -375,6 +384,8 @@ class GeneratorM4BArchiveBuilder(
                 segmentCount = includedSegments,
                 sourceChapterCount = sourceChapterCount,
                 sourceSegmentCount = sourceSegmentCount,
+                sourceAudioSha256 = sourceAudioSha256,
+                sourceAudioBytes = sourceAudioBytes,
                 exportScope = scope,
             )
         } finally {
