@@ -127,6 +127,18 @@ jobs:
           test -d "$ANDROID_HOME/platforms/android-37.0"
           ln -sfn android-37.0 "$ANDROID_HOME/platforms/android-37"
 
+      - name: Install Vulkan SPIR-V CMake headers
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
+        run: |
+          git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git "$RUNNER_TEMP/SPIRV-Headers"
+          cmake -S "$RUNNER_TEMP/SPIRV-Headers" -B "$RUNNER_TEMP/SPIRV-Headers-build" \
+            -DSPIRV_HEADERS_ENABLE_TESTS=OFF \
+            -DSPIRV_HEADERS_ENABLE_INSTALL=ON \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/spirv-headers"
+          cmake --build "$RUNNER_TEMP/SPIRV-Headers-build" --target install
+          test -f "$RUNNER_TEMP/spirv-headers/share/cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/spirv-headers" >> "$GITHUB_ENV"
+
       - name: Set up Gradle
         if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
         uses: gradle/actions/setup-gradle@v4
