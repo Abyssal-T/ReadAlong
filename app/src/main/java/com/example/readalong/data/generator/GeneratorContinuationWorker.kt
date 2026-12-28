@@ -45,31 +45,55 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 "Foreground execution established; workId=$id; serviceType=${foregroundServiceTypeName()}",
             )
             report("Preparing your audiobook", 0, null, startedAt)
-            if (!app.generatorAnalysisModelStore.status().verified) {
-                report("Downloading the on-device story model", 0, null, startedAt)
-                app.generatorAnalysisModelStore.download { progress ->
-                    val total = progress.totalBytes?.takeIf { it > 0L }
-                    val pct = total?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    runBlocking { report("Downloading story model · ${progress.downloadedBytes / (1024 * 1024)} MB", 1 + pct * 3 / 100, null, startedAt) }
-                }
-            }
             val memory = app.generatorAnalysisModelStore.memoryStatus()
             check(memory.ready) { memory.message }
             // Loading/verifying the local story model is not the same as analyzing the EPUB.
             // Run the resumable chapter analyzer here so every continuation is based on the
             // actual book text; each 4k chunk is validated and saved before moving on.
+            val analysisStarted = System.currentTimeMillis()
+            var analysisPercent = 3
             val localAnalysis = GeneratorLocalProjectAnalyzer(
                 repository = app.generatorRepository,
                 chapterReader = app.generatorChapterReader,
                 engine = app.generatorLocalAnalysisEngine,
                 buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
-                onProgress = { stage -> runBlocking { report(stage, 3, null, startedAt) } },
+                onProgress = { stage -> report(stage, analysisPercent, null, startedAt) },
+                onModelProgress = { progress ->
+                    val total = progress.totalBytes?.takeIf { it > 0L }
+                    val pct = total?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
+                    analysisPercent = 1 + pct * 2 / 100
+                    runBlocking {
+                        report(
+                            "Downloading local story model · ${progress.downloadedBytes / (1024 * 1024)} MB",
+                            analysisPercent, null, startedAt,
+                        )
+                    }
+                },
+                onDetailedProgress = { progress ->
+                    val elapsed = (System.currentTimeMillis() - analysisStarted).coerceAtLeast(0L)
+                    val completed = progress.completedChapters
+                    val eta = if (completed > 0) {
+                        (elapsed.toDouble() * (progress.totalChapters - completed).coerceAtLeast(0) / completed)
+                            .toLong().coerceAtLeast(0L)
+                    } else null
+                    analysisPercent = 3 + completed * 22 / progress.totalChapters.coerceAtLeast(1)
+                    report(
+                        "${progress.stage} · $completed of ${progress.totalChapters} chapters · ${progress.processedChunks} chunks",
+                        analysisPercent, eta, startedAt,
+                    )
+                },
             ).analyzeAll(projectId)
             report(
                 "Story analysis complete · ${localAnalysis.completedChapters} of ${localAnalysis.completedChapters + localAnalysis.remainingChapters} chapters",
-                5, null, startedAt,
+                25, 0L, startedAt,
             )
-            check(app.speechModel.available()) { "ReadAlong needs its offline speech-recognition model. Install it once in Speech settings, then retry." }
+            if (!app.speechModel.available()) {
+                report("Installing the offline speech-recognition model automatically", 26, null, startedAt)
+                com.example.readalong.data.transcription.AutomaticModelDownload.ensureAvailable(
+                    applicationContext, app.speechModel, requestedForBook = true,
+                )
+            }
+            check(app.speechModel.available()) { "The offline speech-recognition model could not be installed. Check the connection and try again." }
             val sourceState = app.generatorRepository.getDiarizationState(projectId)
                 ?: error("I couldn't find the audiobook already matched to this book. Reopen the book and check its audio attachment.")
             check(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) { "The matched audiobook is unavailable." }
@@ -88,55 +112,15 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             )
             pipeline.prepare(
                 projectId = projectId,
-                onProgress = { value -> runBlocking { report(value, 2, null, startedAt) } },
+                onProgress = { value -> runBlocking { report(value, 27, null, startedAt) } },
                 onDiarizationDownload = { progress ->
                     val pct = progress.total?.takeIf { it > 0L }?.let { (progress.downloaded * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    runBlocking { report("Preparing original audiobook · ${progress.model}", 4 + pct * 3 / 100, null, startedAt) }
+                    runBlocking { report("Preparing original audiobook · ${progress.model}", 27 + pct * 3 / 100, null, startedAt) }
                 },
                 onQwenDownload = { progress ->
                     val pct = progress.totalBytes?.takeIf { it > 0L }?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    runBlocking { report("Preparing local voice model · ${progress.fileName}", 7 + pct / 50, null, startedAt) }
+                    runBlocking { report("Preparing local voice model · ${progress.fileName}", 30 + pct / 20, null, startedAt) }
                 },
-            )
-            val analysisStarted = System.currentTimeMillis()
-            var analysisPercent = 15
-            val analyzer = GeneratorLocalProjectAnalyzer(
-                repository = app.generatorRepository,
-                chapterReader = app.generatorChapterReader,
-                engine = app.generatorLocalAnalysisEngine,
-                buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
-                onProgress = { stage -> report(stage, analysisPercent, null, startedAt) },
-                onModelProgress = { progress ->
-                    val downloaded = progress.downloadedBytes / (1024L * 1024L)
-                    val total = progress.totalBytes?.takeIf { it > 0L }
-                    val pct = total?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                    analysisPercent = 10 + pct * 5 / 100
-                    runBlocking {
-                        report(
-                            if (total == null) "Downloading local story model · $downloaded MB"
-                            else "Downloading local story model · $pct%",
-                            analysisPercent, null, startedAt,
-                        )
-                    }
-                },
-                onDetailedProgress = { progress ->
-                    val elapsed = (System.currentTimeMillis() - analysisStarted).coerceAtLeast(0L)
-                    val completed = progress.completedChapters
-                    val eta = if (completed > 0) {
-                        (elapsed.toDouble() * (progress.totalChapters - completed).coerceAtLeast(0) / completed)
-                            .toLong().coerceAtLeast(0L)
-                    } else null
-                    analysisPercent = 15 + (completed * 15 / progress.totalChapters.coerceAtLeast(1))
-                    report(
-                        "${progress.stage} · $completed of ${progress.totalChapters} chapters · ${progress.processedChunks} chunks",
-                        analysisPercent, eta, startedAt,
-                    )
-                },
-            )
-            val analysisResult = analyzer.analyzeAll(projectId)
-            report(
-                "Story and dialogue analysis complete · ${analysisResult.completedChapters} chapters",
-                30, 0L, startedAt,
             )
             val narrator = app.generatorRepository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
                 ?: error("The original narrator voice wasn't recovered. Your preparation is saved; retry to continue.")
@@ -150,7 +134,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             }
             app.generatorRepository.enforceSingleNarratorVoice(projectId, narrator.id, profileId)
 
-            report("Finding where the original audiobook stops", 31, null, startedAt)
+            report("Finding where the original audiobook stops", 41, null, startedAt)
             val cursor = GeneratorSourceEndpointMatcher(app.generatorRepository, app.generatorChapterReader).find(projectId)
             val chapterCount = app.generatorRepository.getChapterCount(projectId)
             check(cursor.chapterOrdinal in 0 until chapterCount) { "Your original audiobook already reaches the end of this EPUB." }
@@ -172,7 +156,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     )
                     totalSegments = Math.addExact(totalSegments, app.generatorRepository.getChapterSegmentCount(projectId, chapter.id))
                     plannedChapters++
-                    val planningPercent = 31 + plannedChapters * 4 / remainingChapters
+                    val planningPercent = 41 + plannedChapters * 4 / remainingChapters
                     report("Preparing continuation · chapter $plannedChapters of $remainingChapters", planningPercent, null, startedAt)
                 }
                 offset += page.size
@@ -190,10 +174,10 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     coroutineContext.ensureActive()
                     val count = app.generatorRepository.getChapterSegmentCount(projectId, chapter.id)
                     if (count == 0) continue
-                    report("Creating chapter ${chapter.ordinal + 1} of $chapterCount", 35 + (generated * 35 / totalSegments), eta(generated, totalSegments, generationStarted), startedAt)
+                    report("Creating chapter ${chapter.ordinal + 1} of $chapterCount", 45 + (generated * 30 / totalSegments), eta(generated, totalSegments, generationStarted), startedAt)
                     app.generatorQwenSpeechGenerator.generateChapterSegments(projectId, chapter.id) { done, total, _ ->
                         val current = generated + done.coerceAtMost(total)
-                        val pct = 35 + (current * 35 / totalSegments)
+                        val pct = 45 + (current * 30 / totalSegments)
                         runBlocking { report("Creating chapter ${chapter.ordinal + 1} · part $done of $total", pct, eta(current, totalSegments, generationStarted), startedAt) }
                     }
                     generated += count
@@ -213,7 +197,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     if (count == 0) continue
                     val result = app.generatorSegmentAligner.alignChapter(projectId, chapter.id, ::wavDurationMs) { done, total, _ ->
                         val current = alignedUnits + done.coerceAtMost(total)
-                        runBlocking { report("Syncing chapter ${chapter.ordinal + 1} · part $done of $total", 70 + (current * 25 / totalSegments), eta(current, totalSegments, alignStarted), startedAt) }
+                        runBlocking { report("Syncing chapter ${chapter.ordinal + 1} · part $done of $total", 75 + (current * 20 / totalSegments), eta(current, totalSegments, alignStarted), startedAt) }
                     }
                     aligned += result.aligned + result.alreadyAligned
                     check(result.failed == 0) { "A few word timings need another try in ${chapter.title}. Your audio is saved." }
