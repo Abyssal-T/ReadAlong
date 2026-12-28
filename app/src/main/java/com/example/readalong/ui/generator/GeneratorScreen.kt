@@ -106,9 +106,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     var speechGenerationRunning by remember { mutableStateOf(false) }
     var speechGenerationPaused by remember { mutableStateOf(false) }
     var voicePromptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var cloneTranscriptByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var pendingCloneCastMemberId by remember { mutableStateOf<String?>(null) }
-    var pendingCloneProjectId by remember { mutableStateOf<String?>(null) }
     var aliasesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var nameDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
@@ -291,63 +288,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 message = "Audiobook selected. Speaker detection will run locally on this phone."
             } catch (failure: Exception) {
                 message = failure.message ?: "Could not select the audiobook."
-            }
-        }
-    }
-
-    val cloneReferenceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        val castMemberId = pendingCloneCastMemberId
-        val projectId = pendingCloneProjectId
-        pendingCloneCastMemberId = null
-        pendingCloneProjectId = null
-        if (uri != null && castMemberId != null && projectId != null) scope.launch {
-            loading = true
-            qwenProgress = "Preparing reference recording…"
-            val staged = File(context.cacheDir, "qwen-reference-${UUID.randomUUID()}.wav")
-            try {
-                val transcript = cloneTranscriptByCast[castMemberId].orEmpty().trim()
-                require(transcript.isNotBlank() && transcript.length <= 500) {
-                    "Enter the exact spoken transcript (1–500 characters) before selecting the WAV."
-                }
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        staged.outputStream().buffered().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            var copied = 0L
-                            while (true) {
-                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                copied = Math.addExact(copied, count.toLong())
-                                require(copied <= 20L * 1024L * 1024L) {
-                                    "Reference WAV exceeds the 20 MB limit. Choose a shorter, clean speaker clip."
-                                }
-                                output.write(buffer, 0, count)
-                            }
-                        }
-                    } ?: error("Could not read the selected reference WAV.")
-                }
-                val profile = app.generatorQwenSpeechGenerator.createClonedVoiceFromReference(
-                    projectId = projectId,
-                    castMemberId = castMemberId,
-                    referenceWav = staged,
-                    referenceTranscript = transcript,
-                    onProgress = { progress ->
-                        scope.launch { qwenProgress = "Cloning reference voice: ${progress.fileName} · ${progress.downloadedBytes / (1024 * 1024)} MB" }
-                    },
-                )
-                castByProject = castByProject + (projectId to app.generatorRepository.getCastMembers(projectId))
-                message = "Created and assigned a reusable reference voice profile (${profile.id.take(18)}) to the selected character."
-                com.example.readalong.data.diagnostics.DebugLog.record(app, "voice-cloning", "Created reference-audio voice profile for cast member $castMemberId.")
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                com.example.readalong.data.diagnostics.DebugLog.record(app, "voice-cloning-error", "Reference-audio voice cloning failed.", failure)
-                message = failure.message ?: "Could not clone the reference voice."
-            } finally {
-                staged.delete()
-                loading = false
-                qwenProgress = null
             }
         }
     }
