@@ -837,7 +837,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                     style = MaterialTheme.typography.bodySmall,
                                 )
                                 Text(
-                                    "ReadAlong recovers one narrator from the source audiobook automatically. Character and dialogue analysis remains separate from voice identity.",
+                                    if (generatorPreferences.generatorVoiceMode == "CHARACTERS")
+                                        "ReadAlong identifies speakers and reuses saved character voices. The narrator remains separate."
+                                    else
+                                        "ReadAlong recovers one narrator from the source audiobook automatically. Character and dialogue analysis remains separate from voice identity.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -988,7 +991,10 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 if (loading) CircularProgressIndicator()
                 message?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
                 Text(
-                    "Local story analysis, source transcription, one-narrator voice recovery, speech generation and word-timing alignment run on-device. GitHub Actions packages the original audiobook and generated continuation into an M4B using encrypted temporary assets. EPUB import remains paged and memory-bounded for very large books.",
+                    if (generatorPreferences.generatorVoiceMode == "CHARACTERS")
+                        "Local story analysis, character voice creation, source transcription, narrator recovery, speech generation and word-timing alignment run on-device. GitHub Actions packages the original audiobook and generated continuation into an M4B. EPUB import remains paged and memory-bounded."
+                    else
+                        "Local story analysis, source transcription, one-narrator voice recovery, speech generation and word-timing alignment run on-device. GitHub Actions packages the original audiobook and generated continuation into an M4B. EPUB import remains paged and memory-bounded.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
