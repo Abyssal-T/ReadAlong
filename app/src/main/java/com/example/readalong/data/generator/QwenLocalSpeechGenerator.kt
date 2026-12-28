@@ -662,9 +662,9 @@ class QwenLocalSpeechGenerator(
                     afterStart && beforeEnd
                 }?.optJSONObject("performance")
         } else null
-        val mood = performance?.optString("scene_mood")?.takeIf { it.isNotBlank() } ?: "neutral"
-        val pacing = performance?.optString("narration_pacing")?.takeIf { it.isNotBlank() } ?: "natural"
-        val intensity = performance?.optString("emotional_intensity")?.takeIf { it.isNotBlank() } ?: "subtle"
+        val mood = performance?.optString("scene_mood")?.takeIf { it.isNotBlank() } ?: "infer from the passage"
+        val pacing = performance?.optString("narration_pacing")?.takeIf { it.isNotBlank() } ?: "follow the sentence rhythm"
+        val intensity = performance?.optString("emotional_intensity")?.takeIf { it.isNotBlank() } ?: "expressive but controlled"
         val scene = performance?.optString("scene_summary")?.trim()?.take(180).orEmpty()
         val dialogueDirection = runCatching {
             val analysis = chapterAnalysis
@@ -710,6 +710,9 @@ class QwenLocalSpeechGenerator(
         return buildString {
             append("Perform this as one consistent audiobook narrator using the cloned source voice. ")
             append("Preserve the narrator's natural accent, vocal identity, and core timbre. ")
+            append("Infer emotion, tension, character intent, and scene changes from the text itself. ")
+            append("Vary tone, pitch contour, pace, emphasis, warmth, and pauses naturally as a skilled human audiobook narrator would, while keeping one unmistakable narrator identity. ")
+            append("Never turn dialogue characters into separate speakers or exaggerated caricatures. ")
             append("Scene mood: ").append(mood).append("; pacing: ").append(pacing)
                 .append("; emotional intensity: ").append(intensity).append(". ")
             if (scene.isNotBlank()) append("Immediate story context: ").append(scene).append(". ")
