@@ -71,6 +71,10 @@ data class AppPreferences(
     /** App version for which the installed local model completed its on-device smoke test. */
     val generatorLocalAnalysisValidatedVersion: String = "",
     val generatorTtsEngine: String = "QWEN",
+    /** 0 uses Android's detected CPU count; otherwise 1–8 inference threads. */
+    val generatorCpuThreads: Int = 0,
+    /** Extra free-RAM headroom to preserve before local inference, in MiB. */
+    val generatorRamReserveMb: Int = 0,
 )
 
 val ResumeRewinds = listOf("OFF", "SHORT", "LONG", "SMART", "SENTENCE")
@@ -127,6 +131,8 @@ class AppPreferencesStore(private val context: Context) {
         p[booleanPreferencesKey("generator_cloud_fallback_allowed")] ?: false,
         p[stringPreferencesKey("generator_local_analysis_validated_version")] ?: "",
         p[stringPreferencesKey("generator_tts_engine")]?.takeIf { it in setOf("QWEN", "SYSTEM") } ?: "QWEN",
+        (p[intPreferencesKey("generator_cpu_threads")] ?: 0).coerceIn(0, 8),
+        (p[intPreferencesKey("generator_ram_reserve_mb")] ?: 0).coerceIn(0, 1536),
     )
     val preferences = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map(::decode)
     suspend fun update(change: (AppPreferences) -> AppPreferences) {
@@ -179,6 +185,8 @@ class AppPreferencesStore(private val context: Context) {
         p[booleanPreferencesKey("generator_cloud_fallback_allowed")] = value.generatorCloudFallbackAllowed
         p[stringPreferencesKey("generator_local_analysis_validated_version")] = value.generatorLocalAnalysisValidatedVersion.take(64)
         p[stringPreferencesKey("generator_tts_engine")] = value.generatorTtsEngine.takeIf { it in setOf("QWEN", "SYSTEM") } ?: "QWEN"
+        p[intPreferencesKey("generator_cpu_threads")] = value.generatorCpuThreads.coerceIn(0, 8)
+        p[intPreferencesKey("generator_ram_reserve_mb")] = value.generatorRamReserveMb.coerceIn(0, 1536)
         }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.readalong.ui.launch.LaunchAppearance.request(context, decode(saved)) }
     }
