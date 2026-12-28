@@ -685,9 +685,6 @@ class QwenLocalSpeechGenerator(
             }
             names.take(4).toList()
         }.getOrNull().orEmpty()
-        if (dialogueDirection.isNotEmpty()) {
-            directions += "Dialogue in this passage is attributed to ${dialogueDirection.joinToString(", ")}. Keep the same narrator identity; use subtle, context-appropriate character inflections for each line without creating separate voices."
-        }
         val character = segment.speakerId?.let { repository.getCastMember(it) }
         val characterNotes = (character?.analysisEvidence?.takeIf { it.isNotBlank() } ?: character?.notes.orEmpty())
             .replace(Regex("\\s+"), " ")
@@ -698,6 +695,11 @@ class QwenLocalSpeechGenerator(
             append("Scene mood: ").append(mood).append("; pacing: ").append(pacing)
                 .append("; emotional intensity: ").append(intensity).append(". ")
             if (scene.isNotBlank()) append("Immediate story context: ").append(scene).append(". ")
+            if (dialogueDirection.isNotEmpty()) {
+                append("Dialogue in this passage is attributed to ")
+                    .append(dialogueDirection.joinToString(", "))
+                    .append(". Keep the same narrator identity; use subtle, context-appropriate character inflections for each line without creating separate voices. ")
+            }
             if (character != null) {
                 append("This passage is attributed to ").append(character.displayName).append(". ")
                 if (characterNotes.isNotBlank()) {
