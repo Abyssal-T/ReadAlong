@@ -310,8 +310,25 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     Text("Choose a book first", style = MaterialTheme.typography.headlineSmall)
                     Text("Open a book in your library and attach its EPUB and original audiobook.")
                 } else {
+                    val sourceAudioAttached = !diarizationAudioUriByProject[activeProject.id].isNullOrBlank()
                     Text(activeProject.title, style = MaterialTheme.typography.headlineLarge)
-                    Text("ReadAlong uses the audiobook already attached to this book to learn its narrator, then creates synced narration on this phone.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (sourceAudioAttached) "ReadAlong will recover the original narrator and continue the book automatically."
+                        else "Choose the original audiobook first. ReadAlong will recover its narrator and continue where it ends.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (sourceAudioAttached) "Original audiobook attached" else "Original audiobook required",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        OutlinedButton(enabled = !loading, onClick = {
+                            pendingDiarizationProjectId = activeProject.id
+                            diarizationAudioLauncher.launch(arrayOf("audio/*"))
+                        }) { Text(if (sourceAudioAttached) "Change" else "Choose audiobook") }
+                    }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("One narrator, like the original", style = MaterialTheme.typography.titleMedium)
@@ -320,7 +337,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         }
                     }
                     Button(
-                        enabled = !loading,
+                        enabled = !loading && sourceAudioAttached,
                         onClick = { continueAudiobook(activeProject) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
