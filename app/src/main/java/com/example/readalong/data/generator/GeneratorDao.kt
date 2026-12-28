@@ -42,6 +42,8 @@ interface GeneratorDao {
     suspend fun sourceSpeakerTurnsForRange(projectId: String, startMs: Long, endMs: Long): List<GeneratorSourceSpeakerTurnEntity>
     @Query("SELECT * FROM generator_source_speaker_turns WHERE projectId = :projectId ORDER BY startMs, endMs")
     suspend fun sourceSpeakerTurns(projectId: String): List<GeneratorSourceSpeakerTurnEntity>
+    @Query("SELECT * FROM generator_source_speaker_turns WHERE projectId = :projectId ORDER BY startMs, endMs LIMIT :limit OFFSET :offset")
+    suspend fun sourceSpeakerTurnPage(projectId: String, offset: Int, limit: Int): List<GeneratorSourceSpeakerTurnEntity>
     @Query("DELETE FROM generator_source_speaker_turns WHERE projectId = :projectId")
     suspend fun clearSourceSpeakerTurns(projectId: String)
 
