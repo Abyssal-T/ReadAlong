@@ -689,10 +689,13 @@ class QwenLocalSpeechGenerator(
     }
 
     private suspend fun ensureMemoryFor(talkerName: String, minimumBytes: Long, modelLabel: String) {
-        if (loadedTalker == talkerName && engine != null) return
+        val configuredThreads = preferences.preferences.first().generatorCpuThreads
+        val desiredThreads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceAtMost(6).coerceAtLeast(1) else configuredThreads.coerceIn(1, 8)
+        if (loadedTalker == talkerName && loadedThreads == desiredThreads && engine != null) return
         engine?.close()
         engine = null
         loadedTalker = null
+        loadedThreads = -1
         val reserve = preferences.preferences.first().generatorRamReserveMb.toLong() * 1024L * 1024L
         requireAvailableMemory(minimumBytes + reserve, modelLabel)
     }
