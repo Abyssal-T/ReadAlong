@@ -53,79 +53,80 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 ?.takeIf { it.audioUri.isNotBlank() && it.durationMs > 0L }
             if (sourceState != null) {
                 if (!app.speechModel.available()) {
-                    report("Installing the offline speech-recognition model automatically", 26, null, startedAt)
+                    report("Preparing offline speech recognition", 26, null, startedAt)
                     com.example.readalong.data.transcription.AutomaticModelDownload.ensureAvailable(
                         applicationContext, app.speechModel, requestedForBook = true,
                     )
                 }
-                check(app.speechModel.available()) { "The offline speech-recognition model could not be installed. Check the connection and try again." }
-                report("Offline speech-recognition model ready", 27, null, startedAt)
-                val sourceState = app.generatorRepository.getDiarizationState(projectId)
-                    ?: error("I couldn't find the audiobook already matched to this book. Reopen the book and check its audio attachment.")
-                check(sourceState.audioUri.isNotBlank() && sourceState.durationMs > 0L) { "The matched audiobook is unavailable." }
-    
-                val diarizationModels = SpeakerDiarizationModelStore(applicationContext)
-                val resourcePreferences = app.appPreferences.preferences.first()
-                val configuredThreads = resourcePreferences.generatorCpuThreads
-                val pipeline = GeneratorSourceAudioPipeline(
-                    context = applicationContext,
-                    repository = app.generatorRepository,
-                    diarizationModels = diarizationModels,
-                    speechModel = app.speechModel,
-                    transcriptionEngine = app.whistleEngine,
-                    speechGenerator = app.generatorQwenSpeechGenerator,
-                    chapterReader = app.generatorChapterReader,
-                    localAnalysisEngine = app.generatorLocalAnalysisEngine,
-                    buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
-                    cpuThreads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 6) else configuredThreads.coerceIn(1, 8),
-                    ramReserveMb = resourcePreferences.generatorRamReserveMb,
-                )
-                var sourcePercent = 27
-                var speakerStartedAt: Long? = null
-                var transcriptionStartedAt: Long? = null
-                pipeline.prepare(
-                    projectId = projectId,
-                    onProgress = { value ->
-                        val now = System.currentTimeMillis()
-                        when {
-                            value.startsWith("Detecting speakers") -> speakerStartedAt = now
-                            value.startsWith("Transcribing source speech") -> transcriptionStartedAt = now
-                        }
-                        val speaker = Regex("Speaker detection: (\\d+)s / (\\d+)s").find(value)
-                        val transcription = Regex("Local transcription: (\\d+)s / (\\d+)s").find(value)
-                        val match = speaker ?: transcription
-                        if (match != null) {
-                            val processed = match.groupValues[1].toLongOrNull() ?: 0L
-                            val total = match.groupValues[2].toLongOrNull()?.coerceAtLeast(1L) ?: 1L
-                            val phaseStart = if (speaker != null) speakerStartedAt else transcriptionStartedAt
-                            val elapsed = (now - (phaseStart ?: now)).coerceAtLeast(1L)
-                            val eta = if (processed > 0L) elapsed * (total - processed).coerceAtLeast(0L) / processed else null
-                            sourcePercent = if (speaker != null) {
-                                28 + (processed * 4 / total).toInt().coerceIn(0, 4)
-                            } else {
-                                32 + (processed * 6 / total).toInt().coerceIn(0, 6)
-                            }
+                check(app.speechModel.available()) { "Offline speech recognition could not be prepared. Check the connection and retry." }
+                val latestSource = app.generatorRepository.getDiarizationState(projectId) ?: sourceState
+                val savedCheckpoint = latestSource.checkpointJson
+                    ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                    ?: org.json.JSONObject()
+                val narratorAlreadyReady = app.generatorRepository.getCastMembers(projectId)
+                    .firstOrNull { it.castRole == "narrator" }?.voiceProfileId
+                    ?.let { app.generatorRepository.getVoiceProfile(it) }
+                    ?.let { it.status == "ready" && !it.reusablePromptPath.isNullOrBlank() &&
+                        !it.reusablePromptSha256.isNullOrBlank() &&
+                        app.generatorVoiceAssetStore.verify(it.reusablePromptPath, it.reusablePromptSha256) } == true
+                val sourceTailReady = savedCheckpoint.optBoolean("quick_source_tail_v1") &&
+                    app.generatorRepository.getSourceTranscriptCount(projectId) > 0 && narratorAlreadyReady
+                if (!sourceTailReady) {
+                    val tailStartMs = (sourceState.durationMs - SOURCE_TAIL_ANALYSIS_MS).coerceAtLeast(0L)
+                    app.generatorRepository.clearSourceTranscripts(projectId)
+                    app.generatorRepository.clearDiarizationTurns(projectId)
+                    var checkpoint = org.json.JSONObject()
+                        .put("schema_version", 1)
+                        .put("transcription_cursor_ms", tailStartMs)
+                    app.generatorRepository.saveDiarizationState(
+                        projectId, sourceState.audioUri, sourceState.durationMs, checkpoint.toString(), "running",
+                    )
+                    val transcriber = GeneratorSourceTranscriber(
+                        engine = app.whistleEngine,
+                        repository = app.generatorRepository,
+                        onProgress = { progress ->
+                            val percent = if (progress.totalMs > 0L) {
+                                (progress.processedMs * 100 / progress.totalMs).toInt().coerceIn(0, 100)
+                            } else 0
                             report(
-                                if (speaker != null) "Analyzing source audio · $processed of $total seconds"
-                                else "Transcribing source audiobook · $processed of $total seconds",
-                                sourcePercent, eta, startedAt,
+                                "Matching source ending · ${progress.processedMs / 1000}s of ${progress.totalMs / 1000}s",
+                                28 + percent / 10, null, startedAt,
                             )
-                        } else {
-                            report(value, sourcePercent, null, startedAt)
-                        }
-                    },
-                    onDiarizationDownload = { progress ->
-                        val pct = progress.total?.takeIf { it > 0L }?.let { (progress.downloaded * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                        sourcePercent = 27 + pct / 100
-                        runBlocking { report("Preparing original audiobook · ${progress.model}", sourcePercent, null, startedAt) }
-                    },
-                    onQwenDownload = { progress ->
-                        val pct = progress.totalBytes?.takeIf { it > 0L }?.let { (progress.downloadedBytes * 100 / it).toInt().coerceIn(0, 100) } ?: 0
-                        sourcePercent = 38 + pct * 2 / 100
-                        runBlocking { report("Preparing local narrator model · ${progress.fileName}", sourcePercent, null, startedAt) }
-                    },
-                )
-    
+                        },
+                        onCheckpoint = { value ->
+                            checkpoint = org.json.JSONObject(value)
+                            app.generatorRepository.saveDiarizationState(
+                                projectId, sourceState.audioUri, sourceState.durationMs, checkpoint.toString(), "running",
+                            )
+                        },
+                    )
+                    transcriber.transcribe(
+                        projectId = projectId,
+                        audioUri = sourceState.audioUri,
+                        durationMs = sourceState.durationMs,
+                        checkpoint = checkpoint.toString(),
+                        startMs = tailStartMs,
+                        endMs = sourceState.durationMs,
+                    )
+                    GeneratorSourceNarratorQuickRecovery(
+                        context = applicationContext,
+                        repository = app.generatorRepository,
+                        speechGenerator = app.generatorQwenSpeechGenerator,
+                    ).recover(
+                        projectId = projectId,
+                        audioUri = sourceState.audioUri,
+                        durationMs = sourceState.durationMs,
+                        onProgress = { stage -> report(stage, 39, null, startedAt) },
+                        onModelProgress = { progress ->
+                            runBlocking { report("Cloning original narrator · ${progress.fileName}", 39, null, startedAt) }
+                        },
+                    )
+                    checkpoint.put("quick_source_tail_v1", true)
+                        .put("transcription_cursor_ms", sourceState.durationMs)
+                    app.generatorRepository.saveDiarizationState(
+                        projectId, sourceState.audioUri, sourceState.durationMs, checkpoint.toString(), "completed",
+                    )
+                }
             } else {
                 report("Preparing a local narrator voice", 38, null, startedAt)
                 val narrator = app.generatorRepository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
@@ -393,6 +394,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
         const val KEY_ELAPSED_MS = "elapsed_ms"
         private const val NOTIFICATION_ID = 4812
         private const val CHAPTER_BATCH_SIZE = 100
+        private const val SOURCE_TAIL_ANALYSIS_MS = 180_000L
     }
 }
 
