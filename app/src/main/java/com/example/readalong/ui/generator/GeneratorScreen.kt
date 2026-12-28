@@ -518,7 +518,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Local AI performance", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Set CPU threads and a free-RAM safety margin for local analysis and speech synthesis. The RAM setting is not a hard cap on Android app memory. Changes apply when an inference model next loads.",
+                            "Set CPU threads and a free-RAM safety margin for local story analysis, speech recognition, narrator recovery and speech generation. The RAM setting is a reserve, not a hard cap; Android still manages process memory.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
