@@ -121,7 +121,7 @@ class GeneratorChapterSegmentPlanner(
         val pending = ArrayList<GeneratorSegmentDraft>(GeneratorRepository.DEFAULT_PAGE_SIZE)
         suspend fun flush() {
             if (pending.isEmpty()) return
-            repository.ensureSegmentsBatch(projectId, chapterId, pending)
+            ensureSegmentsBatch(projectId, chapterId, pending)
             pending.clear()
         }
         while (blockOffset < blockCount) {
@@ -253,6 +253,31 @@ class GeneratorChapterSegmentPlanner(
     private data class Span(val start: Int, val end: Int, val speakerId: String?, val quoteText: String)
     private data class TextSpan(val text: String, val sourceStart: Int, val speakerId: String?)
     private data class Piece(val text: String, val start: Int, val end: Int)
+
+    private suspend fun ensureSegmentsBatch(
+        projectId: String,
+        chapterId: String,
+        drafts: List<GeneratorSegmentDraft>,
+    ): List<GeneratorSegmentEntity> {
+        val existing = repository.getChapterSegments(projectId, chapterId)
+        val changedAudio = drafts.mapNotNull { draft ->
+            existing.firstOrNull { segment ->
+                segment.stableKey == draft.stableKey ||
+                    draft.stableKey.startsWith(segment.stableKey) ||
+                    segment.stableKey.startsWith(draft.stableKey)
+            }?.takeIf { segment ->
+                segment.audioPath != null &&
+                    (segment.speakerId != draft.speakerId || segment.voiceProfileId != draft.voiceProfileId)
+            }
+        }.distinctBy { it.id }
+        changedAudio.forEach { segment ->
+            check(audioStore != null) {
+                "Cannot safely replace audio after story attribution changes without the local audio store."
+            }
+            audioStore.deleteSegmentAudio(segment.id)
+        }
+        return repository.ensureSegmentsBatch(projectId, chapterId, drafts)
+    }
 
     private fun normalizeQuote(value: String): String =
         value.trim().trim('"', '“', '”', '‘', '’', '\'').lowercase()
