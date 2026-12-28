@@ -264,7 +264,31 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     buildFingerprint = "character-voice-analysis-v1",
                 )
                 analyzer.analyzeAll(projectId = projectId, startChapterOrdinal = batchStart, maxChapters = batchSize)
-                val characters = app.generatorRepository.getCastMembers(projectId).filter { it.castRole != "narrator" }
+                val batchSpeakerIds = linkedSetOf<String>()
+                val batchChapters = app.generatorRepository.getChapterPage(projectId, batchStart, batchSize)
+                batchChapters.forEach { chapter ->
+                    val analysis = chapter.analysisJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() } ?: return@forEach
+                    val chunks = analysis.optJSONArray("chunks")
+                    if (chunks != null) {
+                        for (chunkIndex in 0 until chunks.length()) {
+                            val dialogue = chunks.optJSONObject(chunkIndex)?.optJSONArray("dialogue") ?: continue
+                            for (dialogueIndex in 0 until dialogue.length()) {
+                                val item = dialogue.optJSONObject(dialogueIndex) ?: continue
+                                item.optString("resolved_speaker_id").ifBlank { item.optString("matched_speaker_id") }
+                                    .takeIf { it.isNotBlank() }?.let(batchSpeakerIds::add)
+                            }
+                        }
+                    } else {
+                        val dialogue = analysis.optJSONArray("dialogue")
+                        for (dialogueIndex in 0 until (dialogue?.length() ?: 0)) {
+                            val item = dialogue?.optJSONObject(dialogueIndex) ?: continue
+                            item.optString("resolved_speaker_id").ifBlank { item.optString("matched_speaker_id") }
+                                .takeIf { it.isNotBlank() }?.let(batchSpeakerIds::add)
+                        }
+                    }
+                }
+                val characters = app.generatorRepository.getCastMembers(projectId)
+                    .filter { it.castRole != "narrator" && it.id in batchSpeakerIds }
                 val requests = characters.map { character ->
                     val details = listOf(character.notes, character.analysisEvidence).filter { it.isNotBlank() }.joinToString(". ").take(900)
                     QwenDesignedVoiceRequest(
