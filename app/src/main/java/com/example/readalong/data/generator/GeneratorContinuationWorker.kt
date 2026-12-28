@@ -46,9 +46,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 "Foreground execution established; workId=$id; serviceType=${foregroundServiceTypeName()}",
             )
             report("Preparing your audiobook", 0, null, startedAt)
-            val memory = app.generatorAnalysisModelStore.memoryStatus()
-            check(memory.ready) { memory.message }
-            // Analysis is delayed until the continuation start is known; only this batch is analyzed.
+            // A single narrator does not need full-book speaker analysis before speech generation.
             val sourceState = app.generatorRepository.getDiarizationState(projectId)
                 ?.takeIf { it.audioUri.isNotBlank() && it.durationMs > 0L && !it.audioUri.contains("system-tts-source-") }
             if (sourceState != null) {
@@ -197,28 +195,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 batchStart++
             }
             check(batchStart < chapterCount) { "Every continuation chapter has already been generated and synchronized." }
-            val analysisResult = GeneratorLocalProjectAnalyzer(
-                repository = app.generatorRepository,
-                chapterReader = app.generatorChapterReader,
-                engine = app.generatorLocalAnalysisEngine,
-                buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
-                onProgress = { stage -> report(stage, 25, null, startedAt) },
-                onDetailedProgress = { progress ->
-                    val pct = 25 + (progress.completedChapters * 15 / progress.totalChapters.coerceAtLeast(1))
-                    report(
-                        "Preparing chapter ${batchStart + progress.completedChapters} · ${progress.stage}",
-                        pct, null, startedAt,
-                    )
-                },
-            ).analyzeAll(
-                projectId = projectId,
-                startChapterOrdinal = batchStart,
-                maxChapters = CHAPTER_BATCH_SIZE,
-            )
-            check(analysisResult.completedChapters > 0) {
-                "No readable chapters were available in the next batch."
-            }
-
+            report("Preparing the next batch of up to 100 chapters", 42, null, startedAt)
             val planner = GeneratorChapterSegmentPlanner(app.generatorRepository, app.generatorChapterReader, audioStore = app.generatorAudioStore)
             // Generate and publish one durable 100-chapter batch per tap. On later runs,
             // resume at the first chapter whose audio or word alignment is incomplete.
