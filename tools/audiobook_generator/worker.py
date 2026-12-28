@@ -232,22 +232,30 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
                 "chapter_id": str(item["chapter_id"]),
                 "chapter_title": str(item["chapter_title"]),
                 "chapter_ordinal": int(item["chapter_ordinal"]),
+                "source_chapter_ordinal": int(item.get("source_chapter_ordinal", item["chapter_ordinal"])),
                 "segment_ordinal": int(item["segment_ordinal"]),
             })
 
         result_file.parent.mkdir(parents=True, exist_ok=True)
         output_path = result_file.with_name("audiobook.m4b")
-        assembly = assemble_m4b(segments, {str(k): str(v) for k, v in metadata.items()}, output_path)
-        if assembly["chapter_count"] != int(archive.get("chapter_count", -1)):
+        assembly = assemble_m4b(
+            segments,
+            {str(k): str(v) for k, v in metadata.items()},
+            output_path,
+            source_audio_path=source_audio_path,
+            continuation_start_chapter_ordinal=continuation_start_chapter_ordinal,
+            continuation_starts_mid_chapter=continuation_starts_mid_chapter,
+        )
+        if assembly.get("generated_chapter_count", assembly["chapter_count"]) != int(archive.get("chapter_count", -1)):
             output_path.unlink(missing_ok=True)
-            raise JobContractError("Assembled M4B chapter count does not match the source project")
+            raise JobContractError("Assembled M4B generated chapter count does not match the source project")
         assembly["export_scope"] = export_scope
         assembly["source_chapter_count"] = source_chapter_count
         assembly["source_segment_count"] = source_segment_count
         assembly["segment_count"] = len(segments)
-        assembly["segment_manifest"] = segment_manifest
+        source_offset_ms = int(assembly.get("source_duration_ms", 0))
+        segment_by_id = {item["id"]: item for item in segment_manifest}
         if manifest_version >= 3:
-            segment_by_id = {item["id"]: item for item in segment_manifest}
             timing_file = result_file.with_name("word-timing-manifest.json")
             temporary_timing = timing_file.with_suffix(timing_file.suffix + ".partial")
             timing_count = 0
@@ -284,8 +292,8 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
                             "chapter_id": owner["chapter_id"],
                             "source_block_ordinal": block_ordinal,
                             "word": str(timing["word"]),
-                            "start_ms": start_ms,
-                            "end_ms": end_ms,
+                            "start_ms": start_ms + source_offset_ms,
+                            "end_ms": end_ms + source_offset_ms,
                             "source_char_start": char_start,
                             "source_char_end": char_end,
                             "confidence": float(timing.get("confidence", 0.0)),
@@ -306,7 +314,11 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
             assembly["word_timing_manifest_file"] = str(timing_file)
             assembly["word_timing_manifest_bytes"] = timing_file.stat().st_size
             assembly["word_timing_manifest_sha256"] = _sha256_file(timing_file)
-            assembly["timeline_duration_ms"] = int(manifest.get("timeline_duration_ms", 0))
+            assembly["timeline_duration_ms"] = source_offset_ms + int(manifest.get("timeline_duration_ms", 0))
+            for segment_item in segment_manifest:
+                if "timeline_start_ms" in segment_item:
+                    segment_item["timeline_start_ms"] += source_offset_ms
+            assembly["segment_manifest"] = segment_manifest
         elif manifest_version == 2:
             word_timings = manifest.get("word_timings")
             if not isinstance(word_timings, list):
