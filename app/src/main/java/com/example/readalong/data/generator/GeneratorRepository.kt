@@ -123,6 +123,10 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     suspend fun getSegments(projectId: String) = dao.segments(projectId)
     suspend fun getChapterSegments(projectId: String, chapterId: String) = dao.segmentsForChapter(projectId, chapterId)
 
+    suspend fun deleteSegments(segmentIds: List<String>) = database.withTransaction {
+        if (segmentIds.isNotEmpty()) dao.deleteSegments(segmentIds.distinct()) else 0
+    }
+
     suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String) = database.withTransaction {
         val segment = dao.segment(segmentId) ?: error("Unknown generator segment.")
         require(segment.audioPath != null && segment.audioSha256 != null) {
