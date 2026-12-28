@@ -179,7 +179,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                         val blocks = app.generatorChapterReader.readPage(
                             projectId, chapterId, blockOffset, minOf(100, blockCount - blockOffset),
                         )
-                        if (blocks.isEmpty()) break
+                        if (blocks.isEmpty()) return false
                         if (blocks.any { it.text.isNotBlank() }) return false
                         blockOffset += blocks.size
                     }
