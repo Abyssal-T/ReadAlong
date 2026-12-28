@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 
 /**
  * Durable, foreground continuation work. WorkManager persists the request and progress across
@@ -117,6 +118,9 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 chapterReader = app.generatorChapterReader,
                 localAnalysisEngine = app.generatorLocalAnalysisEngine,
                 buildFingerprint = GeneratorLocalAnalysisBuildFingerprint.current(),
+                cpuThreads = app.appPreferences.preferences.first().generatorCpuThreads.let { configured ->
+                    if (configured == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 6) else configured.coerceIn(1, 8)
+                },
             )
             var sourcePercent = 27
             var speakerStartedAt: Long? = null
