@@ -20,10 +20,12 @@ set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
 if (NOT DEFINED QWEN3_ANDROID_OPENMP)
     set(QWEN3_ANDROID_OPENMP OFF)
 endif()
-if (ANDROID_ABI STREQUAL "x86_64")
+# Keep Android builds independent of Vulkan loader link stubs. The NDK's
+# libvulkan stub does not export the promoted features2 entry points needed by
+# ggml's Vulkan backend; CPU inference remains available on all supported ABIs.
+# Re-enable only after ggml uses runtime vkGetInstanceProcAddr dispatch.
+if (ANDROID)
     set(QWEN3_ANDROID_VULKAN OFF CACHE BOOL "" FORCE)
-elseif (NOT DEFINED QWEN3_ANDROID_VULKAN)
-    set(QWEN3_ANDROID_VULKAN ON)
 endif()
 if (NOT DEFINED QWEN3_ANDROID_OPENCL)
     set(QWEN3_ANDROID_OPENCL OFF)
@@ -88,23 +90,6 @@ if (QWEN3_ANDROID_VULKAN AND DEFINED ENV{SPIRV_HEADERS_INCLUDE_DIR} AND
     target_include_directories(ggml-vulkan PRIVATE "$ENV{SPIRV_HEADERS_INCLUDE_DIR}")
 endif()
 
-# The Android API-26 Vulkan loader exports the KHR entry point, but its NDK
-# link stub does not export the promoted Vulkan 1.1 core symbol. ggml calls the
-# core spelling in three places. Rewrite only those call sites to the equivalent
-# KHR entry point; do not use a global preprocessor alias, which also rewrites
-# Vulkan-Hpp declarations and creates duplicate C++ dispatch members.
-if (ANDROID AND QWEN3_ANDROID_VULKAN)
-    set(_qwen3_vulkan_source "${GGML_DIR}/src/ggml-vulkan/ggml-vulkan.cpp")
-    if (EXISTS "${_qwen3_vulkan_source}")
-        file(READ "${_qwen3_vulkan_source}" _qwen3_vulkan_source_text)
-        string(REPLACE
-            "vkGetPhysicalDeviceFeatures2("
-            "vkGetPhysicalDeviceFeatures2KHR("
-            _qwen3_vulkan_source_text
-            "${_qwen3_vulkan_source_text}")
-        file(WRITE "${_qwen3_vulkan_source}" "${_qwen3_vulkan_source_text}")
-    endif()
-endif()
 
 # The pinned llama.cpp submodule reuses the already-built GGML targets above.
 # Keeping one GGML runtime avoids duplicate backend copies beside the Qwen3-TTS runtime.
