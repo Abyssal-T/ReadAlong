@@ -50,7 +50,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             check(memory.ready) { memory.message }
             // Analysis is delayed until the continuation start is known; only this batch is analyzed.
             val sourceState = app.generatorRepository.getDiarizationState(projectId)
-                ?.takeIf { it.audioUri.isNotBlank() && it.durationMs > 0L }
+                ?.takeIf { it.audioUri.isNotBlank() && it.durationMs > 0L && !it.audioUri.contains("system-tts-source-") }
             if (sourceState != null) {
                 if (!app.speechModel.available()) {
                     report("Preparing offline speech recognition", 26, null, startedAt)
