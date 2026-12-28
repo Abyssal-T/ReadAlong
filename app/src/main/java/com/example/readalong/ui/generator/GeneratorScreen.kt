@@ -255,7 +255,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     } ?: error("Could not read the selected project archive.")
                 }
                 val imported = withContext(Dispatchers.IO) { app.generatorProjectArchive.import(temporary) }
-                projects = app.generatorRepository.getProjects()
                 val source = app.generatorRepository.getDiarizationState(imported.projectId)
                 if (!source?.audioUri.isNullOrBlank()) {
                     diarizationAudioUriByProject = diarizationAudioUriByProject + (imported.projectId to source!!.audioUri)
