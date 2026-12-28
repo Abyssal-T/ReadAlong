@@ -44,6 +44,7 @@ class QwenLocalSpeechGenerator(
     private var engine: QwenEngine? = null
     private var loadedTalker: String? = null
     private var loadedThreads: Int = -1
+    private var loadedGpuMode: String = "AUTO"
     private val generationControlLock = Any()
     @Volatile private var pausedGeneration: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile private var generationCancelRequested = false
@@ -711,14 +712,17 @@ class QwenLocalSpeechGenerator(
     }
 
     private suspend fun ensureMemoryFor(talkerName: String, minimumBytes: Long, modelLabel: String) {
-        val configuredThreads = preferences.preferences.first().generatorCpuThreads
+        val prefs = preferences.preferences.first()
+        val configuredThreads = prefs.generatorCpuThreads
         val desiredThreads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceAtMost(6).coerceAtLeast(1) else configuredThreads.coerceIn(1, 8)
-        if (loadedTalker == talkerName && loadedThreads == desiredThreads && engine != null) return
+        if (loadedTalker == talkerName && loadedThreads == desiredThreads &&
+            loadedGpuMode == prefs.generatorGpuMode && engine != null) return
         engine?.close()
         engine = null
         loadedTalker = null
         loadedThreads = -1
-        val reserve = preferences.preferences.first().generatorRamReserveMb.toLong() * 1024L * 1024L
+        loadedGpuMode = prefs.generatorGpuMode
+        val reserve = prefs.generatorRamReserveMb.toLong() * 1024L * 1024L
         requireAvailableMemory(minimumBytes + reserve, modelLabel)
     }
 
@@ -732,22 +736,55 @@ class QwenLocalSpeechGenerator(
     }
 
     private suspend fun engineFor(talkerName: String): QwenEngine {
-        val configuredThreads = preferences.preferences.first().generatorCpuThreads
+        val prefs = preferences.preferences.first()
+        val configuredThreads = prefs.generatorCpuThreads
         val threads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceAtMost(6).coerceAtLeast(1) else configuredThreads.coerceIn(1, 8)
-        if (engine != null && loadedTalker == talkerName && loadedThreads == threads) return engine!!
+        val gpuMode = prefs.generatorGpuMode
+        if (engine != null && loadedTalker == talkerName && loadedThreads == threads && loadedGpuMode == gpuMode) return engine!!
         engine?.close()
         engine = null
         loadedTalker = null
+        loadedThreads = -1
         val native = QwenEngine()
-        check(native.setBackendPreference(QwenEngine.BACKEND_CPU)) { "Qwen CPU backend is unavailable." }
-        native.setCpuThreads(threads)
-        check(native.loadModels(modelStore.modelDirectory().absolutePath, talkerName)) {
-            native.getLastError() ?: "Could not load Qwen model $talkerName."
+        val requestedBackend = when (gpuMode) {
+            "CPU" -> QwenEngine.BACKEND_CPU
+            "GPU" -> QwenEngine.BACKEND_GPU
+            else -> QwenEngine.BACKEND_AUTO
         }
-        engine = native
+        val backendApplied = native.setBackendPreference(requestedBackend)
+        if (!backendApplied && requestedBackend != QwenEngine.BACKEND_CPU) {
+            native.setBackendPreference(QwenEngine.BACKEND_CPU)
+        }
+        native.setCpuThreads(threads)
+        val modelPath = modelStore.modelDirectory().absolutePath
+        var activeEngine = native
+        val loaded = runCatching { native.loadModels(modelPath, talkerName) }.getOrDefault(false)
+        if (!loaded && gpuMode != "CPU") {
+            val gpuError = native.getLastError()
+            native.close()
+            val cpu = QwenEngine()
+            check(cpu.setBackendPreference(QwenEngine.BACKEND_CPU)) { "Qwen CPU backend is unavailable." }
+            cpu.setCpuThreads(threads)
+            check(cpu.loadModels(modelPath, talkerName)) {
+                cpu.getLastError() ?: gpuError ?: "Could not load Qwen model $talkerName."
+            }
+            activeEngine = cpu
+            com.example.readalong.data.diagnostics.DebugLog.record(
+                appContext, "speech-generation",
+                "GPU backend could not load the narrator model; continued with CPU.",
+            )
+        } else {
+            check(loaded) { native.getLastError() ?: "Could not load Qwen model $talkerName." }
+        }
+        engine = activeEngine
         loadedTalker = talkerName
         loadedThreads = threads
-        return native
+        loadedGpuMode = gpuMode
+        com.example.readalong.data.diagnostics.DebugLog.record(
+            appContext, "speech-generation",
+            "Qwen backend ready: requested=$gpuMode; active=${activeEngine.getActiveBackendName() ?: "unknown"}; compiledMask=${activeEngine.getCompiledBackendMask()}",
+        )
+        return activeEngine
     }
 
     override fun close() {
