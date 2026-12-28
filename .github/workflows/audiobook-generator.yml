@@ -138,6 +138,7 @@ jobs:
           cmake --build "$RUNNER_TEMP/SPIRV-Headers-build" --target install
           test -f "$RUNNER_TEMP/spirv-headers/share/cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake"
           echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/spirv-headers" >> "$GITHUB_ENV"
+          echo "SPIRV_HEADERS_CMAKE_DIR=$RUNNER_TEMP/spirv-headers/share/cmake/SPIRV-Headers" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
         if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'build-apk')
