@@ -76,6 +76,7 @@ data class AppPreferences(
     val generatorRamReserveMb: Int = 0,
     /** Local inference acceleration preference: AUTO, CPU, or GPU (Vulkan when available). */
     val generatorGpuMode: String = "AUTO",
+    val generatorVoiceMode: String = "NARRATOR",
 )
 
 val ResumeRewinds = listOf("OFF", "SHORT", "LONG", "SMART", "SENTENCE")
@@ -134,6 +135,7 @@ class AppPreferencesStore(private val context: Context) {
         (p[intPreferencesKey("generator_cpu_threads")] ?: 0).coerceIn(0, 8),
         (p[intPreferencesKey("generator_ram_reserve_mb")] ?: 0).coerceIn(0, 1536),
         p[stringPreferencesKey("generator_gpu_mode")]?.takeIf { it in setOf("AUTO", "CPU", "GPU") } ?: "AUTO",
+        p[stringPreferencesKey("generator_voice_mode")]?.takeIf { it in setOf("NARRATOR", "CHARACTERS") } ?: "NARRATOR",
     )
     val preferences = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map(::decode)
     suspend fun update(change: (AppPreferences) -> AppPreferences) {
@@ -188,6 +190,7 @@ class AppPreferencesStore(private val context: Context) {
         p[intPreferencesKey("generator_cpu_threads")] = value.generatorCpuThreads.coerceIn(0, 8)
         p[intPreferencesKey("generator_ram_reserve_mb")] = value.generatorRamReserveMb.coerceIn(0, 1536)
         p[stringPreferencesKey("generator_gpu_mode")] = value.generatorGpuMode.takeIf { it in setOf("AUTO", "CPU", "GPU") } ?: "AUTO"
+        p[stringPreferencesKey("generator_voice_mode")] = value.generatorVoiceMode.takeIf { it in setOf("NARRATOR", "CHARACTERS") } ?: "NARRATOR"
         }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.readalong.ui.launch.LaunchAppearance.request(context, decode(saved)) }
     }
