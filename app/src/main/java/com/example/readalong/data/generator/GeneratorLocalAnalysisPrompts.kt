@@ -64,7 +64,10 @@ object GeneratorLocalAnalysisPrompts {
             if (aliases != null) for (index in 0 until aliases.length()) names += aliases.optString(index)
             names.any { name -> name.isNotBlank() && excerpt.contains(name, ignoreCase = true) }
         }
-        val selected = (relevant + all.filterNot { it in relevant }).distinctBy { it.optString("speaker_id") }.take(maxEntries)
+        // Never cap characters actually mentioned in this excerpt. The small context
+        // allowance applies only to other known cast members, not speaker identities.
+        val selected = relevant.distinctBy { it.optString("speaker_id") } +
+            all.filterNot { it in relevant }.distinctBy { it.optString("speaker_id") }.take(maxEntries)
         return JSONArray().apply {
             selected.forEach { member ->
                 put(JSONObject()
