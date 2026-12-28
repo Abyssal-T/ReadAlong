@@ -148,6 +148,13 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     },
                 )
             }
+            if (!app.speechModel.available()) {
+                report("Preparing offline word alignment", 40, null, startedAt)
+                com.example.readalong.data.transcription.AutomaticModelDownload.ensureAvailable(
+                    applicationContext, app.speechModel, requestedForBook = true,
+                )
+            }
+            check(app.speechModel.available()) { "The offline word-alignment model could not be installed. Check the connection and retry." }
             report(if (sourceState != null) "Original narrator voice is ready" else "Local narrator voice is ready", 40, 0L, startedAt)
             val narrator = app.generatorRepository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
                 ?: error("The original narrator voice wasn't recovered. Your preparation is saved; retry to continue.")
