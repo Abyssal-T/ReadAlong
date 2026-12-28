@@ -868,43 +868,22 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 }) { Text("Export project ZIP") }
                                 Card(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("Local audiobook speaker detection", style = MaterialTheme.typography.titleSmall)
+                                        Text("Original audiobook", style = MaterialTheme.typography.titleSmall)
                                         Text(
-                                            "Choose the original audiobook. ReadAlong will detect speech turns and keep speaker identities consistent across the entire recording. Audio is processed in bounded 30-second windows on this phone.",
+                                            "This is the source recording used to recover one narrator voice and find the exact continuation point. Audio stays on this phone.",
                                             style = MaterialTheme.typography.bodySmall,
                                         )
-                                        Text(
-                                            "Speaker models: ${if (diarizationModelsReady) "installed and verified" else "not installed"} · detected turns: ${diarizationTurnCountByProject[project.id] ?: 0} · voices: ${diarizationSpeakerCountByProject[project.id] ?: 0}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                        if (!diarizationModelsReady) {
-                                            OutlinedButton(enabled = !loading && diarizationRunningProjectId == null, onClick = {
-                                                loading = true
-                                                scope.launch {
-                                                    try {
-                                                        diarizationModelStore.download { progress ->
-                                                            scope.launch {
-                                                                diarizationProgressByProject = diarizationProgressByProject + (project.id to "${progress.model}: ${progress.downloaded / (1024 * 1024)} MB")
-                                                            }
-                                                        }
-                                                        diarizationModelsReady = true
-                                                        message = "Offline speaker models installed and verified."
-                                                    } catch (failure: Exception) {
-                                                        message = failure.message ?: "Could not install speaker models."
-                                                    } finally { loading = false }
-                                                }
-                                            }) { Text("Download local speaker models") }
-                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(enabled = !loading && diarizationRunningProjectId == null, onClick = {
+                                            OutlinedButton(enabled = !loading, onClick = {
                                                 pendingDiarizationProjectId = project.id
                                                 diarizationAudioLauncher.launch(arrayOf("audio/*"))
                                             }) { Text(if (diarizationAudioUriByProject[project.id].isNullOrBlank()) "Choose audiobook" else "Change audiobook") }
-                                            Text(
-                                                "ReadAlong will transcribe the original audiobook and recover one narrator voice automatically when you continue.",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                            castByProject[project.id].orEmpty().forEach { castMember ->
+                                        }
+                                        Text(
+                                            "Transcription, narrator recovery, story analysis, generation and synchronization run automatically when you continue.",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        castByProject[project.id].orEmpty().forEach { castMember ->
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
                                             "${if (castMember.castRole == "narrator") "Narrator" else "Character"}: ${castMember.displayName} · ${castMember.genderPresentation}",
