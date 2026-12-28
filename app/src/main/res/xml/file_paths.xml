@@ -4,6 +4,7 @@
     <files-path name="editions" path="editions/" />
     <files-path name="imported_epubs" path="imported-epubs/" />
     <files-path name="generator_exports" path="generator_exports/" />
+    <files-path name="generator_source_audio" path="generator/source-audio/" />
     <cache-path name="exports" path="exports/" />
     <cache-path name="downloads" path="downloads/" />
     <files-path name="audible" path="audible/books/" />
