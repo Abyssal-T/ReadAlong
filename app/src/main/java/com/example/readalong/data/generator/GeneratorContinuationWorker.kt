@@ -73,11 +73,15 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     app.generatorRepository.getSourceTranscriptCount(projectId) > 0 && narratorAlreadyReady
                 if (!sourceTailReady) {
                     val tailStartMs = (sourceState.durationMs - SOURCE_TAIL_ANALYSIS_MS).coerceAtLeast(0L)
-                    app.generatorRepository.clearSourceTranscripts(projectId)
-                    app.generatorRepository.clearDiarizationTurns(projectId)
-                    var checkpoint = org.json.JSONObject()
+                    val canResumeTail = savedCheckpoint.optLong("quick_source_tail_start_ms", -1L) == tailStartMs
+                    if (!canResumeTail) {
+                        app.generatorRepository.clearSourceTranscripts(projectId)
+                        app.generatorRepository.clearDiarizationTurns(projectId)
+                    }
+                    var checkpoint = if (canResumeTail) savedCheckpoint else org.json.JSONObject()
                         .put("schema_version", 1)
                         .put("transcription_cursor_ms", tailStartMs)
+                        .put("quick_source_tail_start_ms", tailStartMs)
                     app.generatorRepository.saveDiarizationState(
                         projectId, sourceState.audioUri, sourceState.durationMs, checkpoint.toString(), "running",
                     )
@@ -94,7 +98,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                             )
                         },
                         onCheckpoint = { value ->
-                            checkpoint = org.json.JSONObject(value)
+                            checkpoint = org.json.JSONObject(value).put("quick_source_tail_start_ms", tailStartMs)
                             app.generatorRepository.saveDiarizationState(
                                 projectId, sourceState.audioUri, sourceState.durationMs, checkpoint.toString(), "running",
                             )
