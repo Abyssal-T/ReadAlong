@@ -225,7 +225,7 @@ class ReadAlongApplication : Application() {
     val generatorAudioStore by lazy { com.example.readalong.data.generator.GeneratorAudioStore(this, generatorDatabase) }
     val generatorProjectArchive by lazy { com.example.readalong.data.generator.GeneratorProjectArchive(this, generatorDatabase, generatorAudioStore, generatorVoiceAssetStore) }
     val generatorAnalysisModelStore by lazy { com.example.readalong.data.generator.GeneratorAnalysisModelStore(this) }
-    val generatorLocalAnalysisEngine by lazy { com.example.readalong.data.generator.GeneratorLocalAnalysisEngine(generatorAnalysisModelStore) }
+    val generatorLocalAnalysisEngine by lazy { com.example.readalong.data.generator.GeneratorLocalAnalysisEngine(generatorAnalysisModelStore, appPreferences) }
     val generatorLocalAnalysisVerifier by lazy { com.example.readalong.data.generator.GeneratorLocalAnalysisVerifier(this) }
     val generatorM4BExportStore by lazy { com.example.readalong.data.generator.GeneratorM4BExportStore(this, generatorRepository) }
     val generatorPlaybackSyncCoordinator by lazy {
@@ -241,7 +241,7 @@ class ReadAlongApplication : Application() {
     val generatorChapterReader by lazy { com.example.readalong.data.generator.GeneratorChapterReader(database, generatorDatabase) }
     val generatorSegmentAligner by lazy { com.example.readalong.data.generator.GeneratorSegmentAligner(whistleEngine, generatorRepository, generatorAudioStore) }
     val generatorVoiceAssetStore by lazy { com.example.readalong.data.generator.GeneratorVoiceAssetStore(this) }
-    val generatorQwenSpeechGenerator by lazy { com.example.readalong.data.generator.QwenLocalSpeechGenerator(this, generatorRepository, generatorVoiceAssetStore, generatorAudioStore) }
+    val generatorQwenSpeechGenerator by lazy { com.example.readalong.data.generator.QwenLocalSpeechGenerator(this, generatorRepository, generatorVoiceAssetStore, generatorAudioStore, appPreferences) }
     val generatorJobMonitor by lazy {
         com.example.readalong.data.generator.GeneratorJobMonitor(generatorRepository, generatorGitHubActions, generatorGitHubActions) { category, message, failure -> com.example.readalong.data.diagnostics.DebugLog.record(this, category, message, failure) }
     }
