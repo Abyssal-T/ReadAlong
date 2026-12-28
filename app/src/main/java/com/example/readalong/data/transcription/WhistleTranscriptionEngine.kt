@@ -56,7 +56,8 @@ class WhistleTranscriptionEngine(private val context: Context, private val store
                         language = TranscriptionLanguages.forEngine(language),
                         cpuThreads = (context.applicationContext as? com.example.readalong.ReadAlongApplication)
                             ?.appPreferences?.preferences?.first()?.generatorCpuThreads ?: 0,
-                    ) { updates.trySend(it) } }
+                        onProgress = { updates.trySend(it) },
+                    ) }
                     finally { updates.close(); reporter.join() }
                 }
                 android.util.Log.d("ReadAlongPerf", "recognition_ms=${android.os.SystemClock.elapsedRealtime() - recognitionBegan}")
