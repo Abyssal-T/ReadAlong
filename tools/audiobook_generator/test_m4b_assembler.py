@@ -121,7 +121,7 @@ class M4BAssemblerTests(unittest.TestCase):
                     "chapter_id": "chapter-2",
                     "chapter_title": "Chapter Two",
                     "chapter_ordinal": 0,
-                    "source_chapter_ordinal": 1,
+                    "source_chapter_ordinal": 35,
                     "segment_ordinal": 0,
                     "path": str(generated_wav),
                     "sha256": sha256(generated_wav),
@@ -129,7 +129,7 @@ class M4BAssemblerTests(unittest.TestCase):
                 {"title": "Continued audiobook"},
                 output,
                 source_audio_path=source_m4b,
-                continuation_start_chapter_ordinal=1,
+                continuation_start_chapter_ordinal=35,
                 continuation_starts_mid_chapter=True,
             )
             self.assertEqual(result["source_audio_sha256"], sha256(source_m4b))
