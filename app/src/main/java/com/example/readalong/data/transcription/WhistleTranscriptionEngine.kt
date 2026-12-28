@@ -6,6 +6,7 @@ import com.example.readalong.domain.transcription.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.first
 import java.io.File
 
 class WhistleTranscriptionEngine(private val context: Context, private val store: SpeechModelStore, override val id: String = SpeechModelStore.ID,
@@ -50,7 +51,12 @@ class WhistleTranscriptionEngine(private val context: Context, private val store
                                 else "${store.spec(id).name} · transcribing this audio section · ${progress.coerceIn(0, 100)}%")
                         }
                     }
-                    try { connection.transcribe(model, pcm, backend = store.spec(id).backend, language = TranscriptionLanguages.forEngine(language)) { updates.trySend(it) } }
+                    try { connection.transcribe(
+                        model, pcm, backend = store.spec(id).backend,
+                        language = TranscriptionLanguages.forEngine(language),
+                        cpuThreads = (context.applicationContext as? com.example.readalong.ReadAlongApplication)
+                            ?.appPreferences?.preferences?.first()?.generatorCpuThreads ?: 0,
+                    ) { updates.trySend(it) } }
                     finally { updates.close(); reporter.join() }
                 }
                 android.util.Log.d("ReadAlongPerf", "recognition_ms=${android.os.SystemClock.elapsedRealtime() - recognitionBegan}")
