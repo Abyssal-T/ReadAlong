@@ -179,9 +179,11 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                 offset += page.size
             }
             report("Packaging your audiobook", 97, null, startedAt)
-            app.generatorM4BExportCoordinator.submitExport(projectId, onProgress = { value ->
-                runBlocking { report(value, 98, null, startedAt) }
-            })
+            app.generatorM4BExportCoordinator.submitExport(
+                projectId,
+                onProgress = { value -> runBlocking { report(value, 98, null, startedAt) } },
+                continuationCursor = cursor,
+            )
             report("Audiobook continuation submitted for packaging", 100, 0L, startedAt)
             return Result.success(workDataOf("project_id" to projectId, "aligned" to aligned))
         } catch (cancelled: CancellationException) {
