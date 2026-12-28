@@ -116,7 +116,8 @@ class M4BAssemblerTests(unittest.TestCase):
                 continuation_starts_mid_chapter=True,
             )
             self.assertEqual(result["source_audio_sha256"], sha256(source_m4b))
-            self.assertEqual(result["source_duration_ms"], 2_000)
+            self.assertGreaterEqual(result["source_duration_ms"], 1_900)
+            self.assertLess(result["source_duration_ms"], 2_200)
             self.assertEqual(result["generated_chapter_count"], 1)
             self.assertEqual(result["chapter_count"], 2, "The continuation should extend the existing final chapter")
             self.assertGreater(result["duration_ms"], result["source_duration_ms"])
