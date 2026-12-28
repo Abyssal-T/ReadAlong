@@ -25,15 +25,20 @@ class GeneratorSourceTranscriber(
         audioUri: String,
         durationMs: Long,
         checkpoint: String? = null,
+        startMs: Long = 0L,
+        endMs: Long = durationMs,
     ): Int {
         require(projectId.isNotBlank() && audioUri.isNotBlank() && durationMs > 0L)
+        require(startMs in 0 until durationMs && endMs in (startMs + 1)..durationMs) {
+            "The source-audio transcription range is invalid."
+        }
         return engine.withPersistentSession { sessionEngine ->
             val state = checkpoint?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-            var cursor = checkpointCursor(state.toString(), durationMs)
+            var cursor = checkpointCursor(state.toString(), endMs).coerceAtLeast(startMs)
             var saved = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val window = nextWindow(cursor, durationMs) ?: break
+                val window = nextWindow(cursor, endMs) ?: break
                 val start = window.first
                 val end = window.second
                 val turns = repository.getSourceSpeakerTurnsForRange(projectId, start, end)
@@ -58,7 +63,7 @@ class GeneratorSourceTranscriber(
                     .put("transcription_cursor_ms", cursor)
                     .put("transcription_schema_version", 1)
                 onCheckpoint(state.toString())
-                onProgress(SourceTranscriptionProgress(cursor, durationMs, saved))
+                onProgress(SourceTranscriptionProgress(cursor - startMs, endMs - startMs, saved))
             }
             saved
         }
