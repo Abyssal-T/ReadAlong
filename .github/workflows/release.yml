@@ -65,6 +65,9 @@ jobs:
             -DSPIRV_HEADERS_ENABLE_INSTALL=ON \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/spirv-headers"
           cmake --build "$RUNNER_TEMP/SPIRV-Headers-build" --target install
+          spirv_include="$RUNNER_TEMP/spirv-headers/include"
+          test -f "$spirv_include/spirv/unified1/spirv.hpp"
+          echo "SPIRV_HEADERS_INCLUDE_DIR=$spirv_include" >> "$GITHUB_ENV"
           package_dir="$RUNNER_TEMP/spirv-headers/share/cmake/SPIRV-Headers"
           test -f "$package_dir/SPIRV-HeadersConfig.cmake"
           echo "SPIRV_HEADERS_CMAKE_DIR=$package_dir" >> "$GITHUB_ENV"
