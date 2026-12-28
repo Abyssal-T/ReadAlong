@@ -187,6 +187,7 @@ class AppPreferencesStore(private val context: Context) {
         p[stringPreferencesKey("generator_local_analysis_validated_version")] = value.generatorLocalAnalysisValidatedVersion.take(64)
         p[intPreferencesKey("generator_cpu_threads")] = value.generatorCpuThreads.coerceIn(0, 8)
         p[intPreferencesKey("generator_ram_reserve_mb")] = value.generatorRamReserveMb.coerceIn(0, 1536)
+        p[stringPreferencesKey("generator_gpu_mode")] = value.generatorGpuMode.takeIf { it in setOf("AUTO", "CPU", "GPU") } ?: "AUTO"
         }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.readalong.ui.launch.LaunchAppearance.request(context, decode(saved)) }
     }
