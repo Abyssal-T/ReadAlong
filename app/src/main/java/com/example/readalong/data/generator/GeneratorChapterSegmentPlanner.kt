@@ -111,6 +111,10 @@ class GeneratorChapterSegmentPlanner(
             repository.deleteSegments(coveredSegments.map { it.id })
         }
 
+        val knownSpeakerIds = repository.getCastMembers(projectId)
+            .filter { it.castRole != "narrator" }
+            .map { it.id }
+            .toSet()
         var blockOffset = startBlockOffset
         var ordinal = 0
         var narratorCount = 0
@@ -133,7 +137,7 @@ class GeneratorChapterSegmentPlanner(
                         stableKey = "${chapterId}:${block.ordinal}:${piece.start}:${piece.end}",
                         ordinal = ordinal++,
                         sourceText = piece.text,
-                        speakerId = narrator.id,
+                        speakerId = resolveSpeakerForText(chapter.analysisJson, piece.text, knownSpeakerIds),
                         voiceProfileId = narrator.voiceProfileId,
                     )
                     narratorCount++
@@ -163,8 +167,7 @@ class GeneratorChapterSegmentPlanner(
                     .ifBlank { item.optString("matched_speaker_id") }
                 val quote = item.optString("quote").trim()
                 if (quote.isBlank()) null else {
-                    // Speaker identity is intentionally ignored: the single narrator reads all text.
-                    DialogueQuote(quote, "narrator")
+                    DialogueQuote(quote, speakerId.takeIf { it in castById })
                 }
             }
         }
@@ -199,8 +202,6 @@ class GeneratorChapterSegmentPlanner(
                     created.identityLocked, "narrator",
                 )
             }
-        val castByIdWithNarrator = (cast + narrator).associateBy { it.id }
-
         var pageOffset = 0
         var ordinal = 0
         var narratorCount = 0
@@ -218,8 +219,8 @@ class GeneratorChapterSegmentPlanner(
                 val spans = locateDialogue(block.text, dialogueEntries)
                 val planned = buildSpans(block.text, spans, narrator.id)
                 for (span in planned) {
-                    // Every segment, including quoted dialogue, uses the same recovered narrator profile.
-                    val castMember = narrator
+                    // Character attribution remains story metadata; synthesis always uses the narrator profile.
+                    val attributedSpeakerId = span.speakerId?.takeIf { it != narrator.id }
                     val pieces = splitBounded(span.text, span.sourceStart, maxSegmentCharacters)
                     for (piece in pieces) {
                         if (piece.text.isBlank()) continue
@@ -228,12 +229,11 @@ class GeneratorChapterSegmentPlanner(
                             stableKey = stableKey,
                             ordinal = ordinal++,
                             sourceText = piece.text,
-                            speakerId = castMember?.id,
-                            voiceProfileId = castMember?.voiceProfileId,
+                            speakerId = attributedSpeakerId,
+                            voiceProfileId = narrator.voiceProfileId,
                         )
                         if (pendingSegments.size >= GeneratorRepository.DEFAULT_PAGE_SIZE) flushPendingSegments()
-                        if (castMember?.id == narrator.id) narratorCount++
-                        else if (castMember != null) dialogueCount++
+                        if (attributedSpeakerId == null) narratorCount++ else dialogueCount++
                     }
                 }
             }
@@ -256,6 +256,41 @@ class GeneratorChapterSegmentPlanner(
 
     private fun normalizeQuote(value: String): String =
         value.trim().trim('"', '“', '”', '‘', '’', '\'').lowercase()
+
+    /** Resolve only a speaker explicitly attributed by chapter analysis; voice cloning stays single-narrator. */
+    private fun resolveSpeakerForText(
+        analysisJson: String?,
+        segmentText: String,
+        knownSpeakerIds: Set<String>,
+    ): String? {
+        if (analysisJson.isNullOrBlank() || knownSpeakerIds.isEmpty()) return null
+        val analysis = runCatching { JSONObject(analysisJson) }.getOrNull() ?: return null
+        val records = analysis.optJSONArray("chunks")
+        val dialogueRecords = buildList {
+            if (records != null) {
+                for (index in 0 until records.length()) {
+                    val dialogue = records.optJSONObject(index)?.optJSONArray("dialogue") ?: continue
+                    for (dialogueIndex in 0 until dialogue.length()) {
+                        dialogue.optJSONObject(dialogueIndex)?.let(::add)
+                    }
+                }
+            } else {
+                val dialogue = analysis.optJSONArray("dialogue")
+                if (dialogue != null) {
+                    for (index in 0 until dialogue.length()) dialogue.optJSONObject(index)?.let(::add)
+                }
+            }
+        }
+        val normalizedText = normalizeQuote(segmentText)
+        val speakers = dialogueRecords.mapNotNull { record ->
+            val quote = normalizeQuote(record.optString("quote"))
+            if (quote.isBlank() || !normalizedText.contains(quote)) return@mapNotNull null
+            record.optString("resolved_speaker_id")
+                .ifBlank { record.optString("matched_speaker_id") }
+                .takeIf { it in knownSpeakerIds }
+        }.distinct()
+        return speakers.singleOrNull()
+    }
 
     private fun locateDialogue(text: String, entries: List<DialogueQuote>): List<Span> {
         if (text.isEmpty() || entries.isEmpty()) return emptyList()
