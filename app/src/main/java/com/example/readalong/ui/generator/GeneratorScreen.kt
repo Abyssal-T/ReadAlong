@@ -628,11 +628,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                     val safeName = project.title.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').take(48).ifBlank { "ReadAlong_Project" }
                                     exportProjectLauncher.launch("$safeName.readalong.zip")
                                 }) { Text("Export project ZIP") }
-                                OutlinedButton(enabled = !loading, onClick = {
-                                    pendingArchiveProjectId = project.id
-                                    val safeName = project.title.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').take(48).ifBlank { "ReadAlong_Project" }
-                                    exportProjectLauncher.launch("$safeName.readalong.zip")
-                                }) { Text("Export project ZIP") }
                                 Card(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text("Original audiobook", style = MaterialTheme.typography.titleSmall)
