@@ -92,6 +92,7 @@ class GeneratorSourceAudioPipeline(
             onProgress = { progress ->
                 onProgress("Speaker detection: ${progress.processedMs / 1000}s / ${progress.totalMs / 1000}s")
             },
+            cpuThreads = cpuThreads,
         )
         try {
             diarizer.diarize(Uri.parse(state.audioUri), state.durationMs, checkpoint).collect { }
