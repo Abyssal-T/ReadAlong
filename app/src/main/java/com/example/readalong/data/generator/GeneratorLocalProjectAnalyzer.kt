@@ -32,6 +32,8 @@ class GeneratorLocalProjectAnalyzer(
 ) {
     suspend fun analyzeAll(
         projectId: String,
+        startChapterOrdinal: Int = 0,
+        maxChapters: Int = Int.MAX_VALUE,
         onChapterComplete: (suspend (GeneratorChapterEntity) -> Unit)? = null,
     ): GeneratorLocalProjectAnalysisResult {
         require(projectId.isNotBlank()) { "Project id is required." }
@@ -45,10 +47,15 @@ class GeneratorLocalProjectAnalyzer(
                 narrator.identityLocked, "narrator",
             )
         }
-        val total = repository.getChapterCount(projectId)
-        require(total > 0) { "This project has no indexed EPUB chapters." }
+        val bookChapterCount = repository.getChapterCount(projectId)
+        require(bookChapterCount > 0) { "This project has no indexed EPUB chapters." }
+        require(startChapterOrdinal in 0 until bookChapterCount && maxChapters > 0) {
+            "The requested analysis batch is outside the indexed EPUB."
+        }
+        val endExclusive = minOf(bookChapterCount, startChapterOrdinal + maxChapters)
+        val total = endExclusive - startChapterOrdinal
         var knownCast = JSONArray()
-        var offset = 0
+        var offset = startChapterOrdinal
         var completed = 0
         var chunks = 0
         var visited = 0
@@ -56,8 +63,8 @@ class GeneratorLocalProjectAnalyzer(
         onDetailedProgress(GeneratorLocalAnalysisProgress(0, total, 0, "Starting local story analysis"))
         try {
             engine.load().also { check(it) { "Local Qwen3 model could not be loaded." } }
-            while (offset < total) {
-                val page = repository.getChapterPage(projectId, offset, CHAPTER_PAGE_SIZE)
+            while (offset < endExclusive) {
+                val page = repository.getChapterPage(projectId, offset, minOf(CHAPTER_PAGE_SIZE, endExclusive - offset))
                 require(page.isNotEmpty()) { "Indexed chapter page ended unexpectedly." }
                 for (listedChapter in page) {
                     var chapter = listedChapter
