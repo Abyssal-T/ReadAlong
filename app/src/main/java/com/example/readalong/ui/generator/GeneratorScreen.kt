@@ -641,7 +641,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Local AI performance", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Choose how hard local analysis and speech synthesis work your phone. Changes apply when an inference model next loads.",
+                            "Set CPU threads and a free-RAM safety margin for local analysis and speech synthesis. The RAM setting is not a hard cap on Android app memory. Changes apply when an inference model next loads.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -661,12 +661,12 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                 }
                             }
                             OutlinedButton(onClick = { ramReserveMenu = true }) {
-                                Text("RAM reserve: " + if (generatorPreferences.generatorRamReserveMb == 0) "Auto" else "${generatorPreferences.generatorRamReserveMb} MB")
+                                Text("Keep free: " + if (generatorPreferences.generatorRamReserveMb == 0) "none" else "${generatorPreferences.generatorRamReserveMb} MB")
                             }
                             DropdownMenu(expanded = ramReserveMenu, onDismissRequest = { ramReserveMenu = false }) {
                                 (listOf(0, 256, 512, 1024, 1536)).forEach { reserve ->
                                     DropdownMenuItem(
-                                        text = { Text(if (reserve == 0) "Auto (no extra reserve)" else "Keep ${reserve} MB free") },
+                                        text = { Text(if (reserve == 0) "No extra reserve" else "Keep ${reserve} MB free") },
                                         onClick = {
                                             ramReserveMenu = false
                                             scope.launch { app.appPreferences.update { it.copy(generatorRamReserveMb = reserve) } }
