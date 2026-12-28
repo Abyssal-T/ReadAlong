@@ -32,6 +32,7 @@ class LocalSpeakerDiarizationEngine(
     private val onCheckpoint: suspend (String) -> Unit = {},
     private val onWindowCompleted: suspend (List<DetectedSpeakerTurn>) -> Unit = {},
     private val onProgress: suspend (DiarizationProgress) -> Unit = {},
+    private val cpuThreads: Int = 2,
 ) {
     private val app = context.applicationContext
 
@@ -63,7 +64,7 @@ class LocalSpeakerDiarizationEngine(
                 model = models.segmentationModel().absolutePath,
                 windowShiftRatio = 0.1f,
             ),
-            numThreads = 2,
+            numThreads = cpuThreads.coerceIn(1, 8),
             debug = false,
             provider = "cpu",
         )
