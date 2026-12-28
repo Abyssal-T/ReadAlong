@@ -441,7 +441,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 }
                 if (activeProject == null) {
                     Text("Choose a book first", style = MaterialTheme.typography.headlineSmall)
-                    Text("Open a book in your library and attach its EPUB and original audiobook.")
+                    Text("Open a book with an EPUB. Adding an original audiobook is optional.")
                 } else {
                     val sourceAudioUri = diarizationAudioUriByProject[activeProject.id].orEmpty()
                     val sourceAudioAttached = sourceAudioUri.isNotBlank() && !sourceAudioUri.contains("system-tts-source-")
@@ -464,8 +464,8 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                     }
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("One narrator, like the original", style = MaterialTheme.typography.titleMedium)
-                            Text("No voice assignment or speech settings. ReadAlong handles narrator recovery, story analysis, audio and word timing automatically.", style = MaterialTheme.typography.bodyMedium)
+                            Text("One narrator throughout", style = MaterialTheme.typography.titleMedium)
+                            Text("No speaker setup or manual chapter work. ReadAlong prepares the narrator, generates the next batch and matches word timings automatically.", style = MaterialTheme.typography.bodyMedium)
                             Text("If supplied, your original audiobook stays untouched.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
