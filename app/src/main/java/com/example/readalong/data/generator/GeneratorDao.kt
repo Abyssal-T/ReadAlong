@@ -209,6 +209,9 @@ interface GeneratorDao {
     @Query("SELECT * FROM generator_segments WHERE projectId = :projectId ORDER BY chapterId, ordinal")
     suspend fun segments(projectId: String): List<GeneratorSegmentEntity>
 
+    @Query("DELETE FROM generator_segments WHERE id IN (:segmentIds)")
+    suspend fun deleteSegments(segmentIds: List<String>): Int
+
     @Query("UPDATE generator_segments SET speakerId = :speakerId, voiceProfileId = :voiceProfileId, updatedAt = :updatedAt WHERE id = :segmentId AND audioPath IS NULL")
     suspend fun updateSegmentVoiceAssignment(segmentId: String, speakerId: String?, voiceProfileId: String?, updatedAt: Long): Int
 
