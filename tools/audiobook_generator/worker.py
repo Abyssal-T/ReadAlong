@@ -249,6 +249,9 @@ def _assemble_export(payload: dict[str, Any], args: argparse.Namespace) -> dict[
         if assembly.get("generated_chapter_count", assembly["chapter_count"]) != int(archive.get("chapter_count", -1)):
             output_path.unlink(missing_ok=True)
             raise JobContractError("Assembled M4B generated chapter count does not match the source project")
+        if export_scope == "FULL" and int(assembly["chapter_count"]) != source_chapter_count:
+            output_path.unlink(missing_ok=True)
+            raise JobContractError("The combined original and generated audiobook chapter count does not match the EPUB.")
         assembly["export_scope"] = export_scope
         assembly["source_chapter_count"] = source_chapter_count
         assembly["source_segment_count"] = source_segment_count
