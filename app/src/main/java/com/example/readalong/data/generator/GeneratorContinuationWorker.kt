@@ -148,7 +148,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     },
                 )
             }
-            report("Source transcript and narrator voice are ready", 40, 0L, startedAt)
+            report(if (sourceState != null) "Original narrator voice is ready" else "Local narrator voice is ready", 40, 0L, startedAt)
             val narrator = app.generatorRepository.getCastMembers(projectId).firstOrNull { it.castRole == "narrator" }
                 ?: error("The original narrator voice wasn't recovered. Your preparation is saved; retry to continue.")
             val profileId = narrator.voiceProfileId ?: error("The original narrator voice wasn't recovered. Retry to continue.")
@@ -161,7 +161,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             }
             app.generatorRepository.enforceSingleNarratorVoice(projectId, narrator.id, profileId)
 
-            report("Finding where the original audiobook stops", 41, null, startedAt)
+            report(if (sourceState != null) "Finding where the original audiobook stops" else "Starting from the beginning of the EPUB", 41, null, startedAt)
             val cursor = if (sourceState != null) {
                 GeneratorSourceEndpointMatcher(app.generatorRepository, app.generatorChapterReader).find(projectId)
             } else {
