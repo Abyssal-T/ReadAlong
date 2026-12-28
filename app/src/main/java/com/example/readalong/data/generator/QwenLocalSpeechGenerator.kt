@@ -36,12 +36,14 @@ class QwenLocalSpeechGenerator(
     private val repository: GeneratorRepository,
     private val voiceAssets: GeneratorVoiceAssetStore,
     private val audioStore: GeneratorAudioStore,
+    private val preferences: com.example.readalong.data.preferences.AppPreferencesStore,
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     private val modelStore = QwenModelStore(File(appContext.filesDir, "qwen3-tts-models"))
     private val operationMutex = Mutex()
     private var engine: QwenEngine? = null
     private var loadedTalker: String? = null
+    private var loadedThreads: Int = -1
     private val generationControlLock = Any()
     @Volatile private var pausedGeneration: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile private var generationCancelRequested = false
@@ -686,12 +688,13 @@ class QwenLocalSpeechGenerator(
         }.take(900)
     }
 
-    private fun ensureMemoryFor(talkerName: String, minimumBytes: Long, modelLabel: String) {
+    private suspend fun ensureMemoryFor(talkerName: String, minimumBytes: Long, modelLabel: String) {
         if (loadedTalker == talkerName && engine != null) return
         engine?.close()
         engine = null
         loadedTalker = null
-        requireAvailableMemory(minimumBytes, modelLabel)
+        val reserve = preferences.preferences.first().generatorRamReserveMb.toLong() * 1024L * 1024L
+        requireAvailableMemory(minimumBytes + reserve, modelLabel)
     }
 
     private fun requireAvailableMemory(minimumBytes: Long, modelLabel: String) {
@@ -703,19 +706,22 @@ class QwenLocalSpeechGenerator(
         }
     }
 
-    private fun engineFor(talkerName: String): QwenEngine {
-        if (engine != null && loadedTalker == talkerName) return engine!!
+    private suspend fun engineFor(talkerName: String): QwenEngine {
+        val configuredThreads = preferences.preferences.first().generatorCpuThreads
+        val threads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceAtMost(6).coerceAtLeast(1) else configuredThreads.coerceIn(1, 8)
+        if (engine != null && loadedTalker == talkerName && loadedThreads == threads) return engine!!
         engine?.close()
         engine = null
         loadedTalker = null
         val native = QwenEngine()
         check(native.setBackendPreference(QwenEngine.BACKEND_CPU)) { "Qwen CPU backend is unavailable." }
-        native.setCpuThreads(Runtime.getRuntime().availableProcessors().coerceAtMost(6).coerceAtLeast(1))
+        native.setCpuThreads(threads)
         check(native.loadModels(modelStore.modelDirectory().absolutePath, talkerName)) {
             native.getLastError() ?: "Could not load Qwen model $talkerName."
         }
         engine = native
         loadedTalker = talkerName
+        loadedThreads = threads
         return native
     }
 
@@ -724,6 +730,7 @@ class QwenLocalSpeechGenerator(
         engine?.close()
         engine = null
         loadedTalker = null
+        loadedThreads = -1
     }
 
     private fun sha256(value: String): String = sha256(value.toByteArray(Charsets.UTF_8))
