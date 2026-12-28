@@ -22,4 +22,13 @@ object AutomaticModelDownload {
                 ModelInstallWorker.request(automatic = true)).result.get()
         }
     }
+
+    suspend fun ensureAvailable(context: Context, store: SpeechModelStore, requestedForBook: Boolean = true) {
+        ensure(context, store, requestedForBook)
+        if (store.available()) return
+        val status = withTimeout(15 * 60 * 1000L) {
+            store.status.first { it.installed || it.state == "FAILED" }
+        }
+        check(store.available()) { status.message ?: "The offline speech model could not be installed." }
+    }
 }
