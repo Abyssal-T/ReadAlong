@@ -41,8 +41,8 @@ class RecognitionConnection(private val context: Context, private val service: C
     }
 
     /** [language] is a Whistle language code, or null to let it detect the language. */
-    suspend fun transcribe(model: File, pcm: File, backend: String = "whistle", language: String? = null, onMetrics: (LongArray) -> Unit = {}, onProgress: (Int) -> Unit = {}): String {
-        if (service == null) return withSession { it.transcribe(model, pcm, backend, language, onMetrics, onProgress) }
+    suspend fun transcribe(model: File, pcm: File, backend: String = "whistle", language: String? = null, onMetrics: (LongArray) -> Unit = {}, onProgress: (Int) -> Unit = {}, cpuThreads: Int = 0): String {
+        if (service == null) return withSession { it.transcribe(model, pcm, backend, language, onMetrics, onProgress, cpuThreads) }
         val limit = stallLimitMs()
         // The first chunk of a session includes starting the process and mapping the model: it doesn't set the pace.
         val first = chunks++ == 0
@@ -102,7 +102,7 @@ class RecognitionConnection(private val context: Context, private val service: C
                     remote = Messenger(binder)
                     try { remote!!.send(Message.obtain(null, RecognitionService.RECOGNIZE).apply {
                         replyTo = reply
-                        data = Bundle().apply { putString("model", model.absolutePath); putString("pcm", pcm.absolutePath); putString("backend", backend); putString("language", language); putString("requestId", requestId) }
+                        data = Bundle().apply { putString("model", model.absolutePath); putString("pcm", pcm.absolutePath); putString("backend", backend); putString("language", language); putInt("cpuThreads", cpuThreads.coerceIn(0, 12)); putString("requestId", requestId) }
                     }) } catch (_: RemoteException) { failed() }
                 }
                 private fun failed() {
