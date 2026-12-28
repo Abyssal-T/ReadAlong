@@ -51,7 +51,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
           script: |
-            ./gradlew --no-configuration-cache connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 --stacktrace
+            ./gradlew --no-configuration-cache testGithubDebugUnitTest connectedGithubDebugAndroidTest -PreadalongAbi=x86_64 --stacktrace
 
       - name: Preserve Android test reports for failed runs
         if: always()
