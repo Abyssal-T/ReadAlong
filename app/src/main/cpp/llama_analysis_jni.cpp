@@ -163,7 +163,7 @@ Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeRuntimeInfo(
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeLoad(
-    JNIEnv * env, jobject, jstring modelPath, jint contextTokens, jint threads) {
+    JNIEnv * env, jobject, jstring modelPath, jint contextTokens, jint threads, jint gpuLayers) {
     try {
         std::call_once(backend_once, [] { llama_backend_init(); });
         const std::string path = toUtf8(env, modelPath);
@@ -173,7 +173,7 @@ Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeLoad(
         }
         auto runtime = std::make_unique<Runtime>();
         llama_model_params modelParams = llama_model_default_params();
-        modelParams.n_gpu_layers = 0;
+        modelParams.n_gpu_layers = std::clamp(gpuLayers, -1, 999);
         modelParams.use_mmap = true;
         modelParams.use_mlock = false;
         runtime->model = llama_model_load_from_file(path.c_str(), modelParams);
@@ -188,8 +188,8 @@ Java_com_example_readalong_data_generator_NativeLlamaRuntime_nativeLoad(
         contextParams.n_seq_max = 1;
         contextParams.n_threads = std::clamp(threads, 1, 8);
         contextParams.n_threads_batch = std::clamp(threads, 2, 8);
-        contextParams.offload_kqv = false;
-        contextParams.op_offload = false;
+        contextParams.offload_kqv = gpuLayers != 0;
+        contextParams.op_offload = gpuLayers != 0;
         runtime->context = llama_init_from_model(runtime->model, contextParams);
         if (!runtime->context) {
             throwState(env, "llama.cpp could not allocate the local analysis context.");
