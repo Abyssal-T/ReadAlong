@@ -793,6 +793,7 @@ class QwenLocalSpeechGenerator(
         engine = null
         loadedTalker = null
         loadedThreads = -1
+        loadedGpuMode = "AUTO"
     }
 
     private fun sha256(value: String): String = sha256(value.toByteArray(Charsets.UTF_8))
