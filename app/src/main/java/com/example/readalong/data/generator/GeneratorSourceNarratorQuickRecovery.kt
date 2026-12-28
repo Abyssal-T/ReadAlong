@@ -39,7 +39,7 @@ class GeneratorSourceNarratorQuickRecovery(
         val candidate = transcripts.asSequence()
             .filter { it.confidence != null && it.confidence >= MIN_CONFIDENCE }
             .filter { it.text.trim().length in 1..MAX_REFERENCE_TEXT_CHARS }
-            .filter { it.text.trim().split(Regex("\\\\s+")).size >= MIN_WORDS }
+            .filter { it.text.trim().split(Regex("\\s+")).size >= MIN_WORDS }
             .filter { it.endMs - it.startMs in MIN_CLIP_MS..MAX_CLIP_MS }
             .maxByOrNull { row ->
                 val duration = row.endMs - row.startMs
