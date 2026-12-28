@@ -261,7 +261,7 @@ class ReadAlongApplication : Application() {
     }
     val generatorM4BExportCoordinator by lazy {
         com.example.readalong.data.generator.GeneratorM4BExportCoordinator(
-            this, generatorRepository, generatorAudioStore, generatorPayloadKeyVault,
+            this, generatorRepository, generatorChapterReader, generatorAudioStore, generatorPayloadKeyVault,
             generatorReleaseAssetStager, generatorJobSubmission,
         )
     }
