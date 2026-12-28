@@ -113,6 +113,7 @@ class GeneratorProjectArchive(
 
             // Walk chapters and their segments in bounded database pages. This avoids
             // holding the entire 10k-chapter book and all segment entities in memory.
+            val sourceChapterCount = dao.chapterCount(projectId)
             var chapterOffset = 0
             while (chapterOffset < sourceChapterCount) {
                 val chapterPage = dao.chapterPage(projectId, chapterOffset, GeneratorRepository.DEFAULT_PAGE_SIZE)
@@ -405,14 +406,16 @@ class GeneratorProjectArchive(
             }
             val diarizationState = document.optJSONObject("diarization_state")
                 ?.let { decodeEntity(it, GeneratorDiarizationStateEntity::class.java) }
-                ?.copy(
-                    audioUri = importedSourceAudioUri.orEmpty(),
-                    status = when {
-                        importedSourceAudioUri == null -> "needs_audio"
-                        status == "running" -> "paused"
-                        else -> status
-                    },
-                )
+                ?.let { importedState ->
+                    importedState.copy(
+                        audioUri = importedSourceAudioUri.orEmpty(),
+                        status = when {
+                            importedSourceAudioUri == null -> "needs_audio"
+                            importedState.status == "running" -> "paused"
+                            else -> importedState.status
+                        },
+                    )
+                }
             val sourceSpeakerTurns = decodeEntities(
                 document.optJSONArray("source_speaker_turns"),
                 GeneratorSourceSpeakerTurnEntity::class.java,
