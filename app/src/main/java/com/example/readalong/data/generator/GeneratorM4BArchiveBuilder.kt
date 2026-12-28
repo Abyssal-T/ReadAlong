@@ -140,7 +140,10 @@ class GeneratorM4BArchiveBuilder(
                                     val blocks = chapterReader.readPage(
                                         projectId, chapter.id, blockOffset, minOf(100, blockCount - blockOffset),
                                     )
-                                    if (blocks.isEmpty()) break
+                                    if (blocks.isEmpty()) {
+                                        hasReadableText = true
+                                        break
+                                    }
                                     hasReadableText = blocks.any { it.text.isNotBlank() }
                                     blockOffset += blocks.size
                                 }
