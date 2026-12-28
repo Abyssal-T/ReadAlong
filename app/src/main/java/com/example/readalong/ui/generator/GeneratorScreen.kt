@@ -793,7 +793,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             style = MaterialTheme.typography.bodySmall,
                                         )
                                         val usedSegments = segmentsByChapter.values.flatten().count { it.speakerId == castMember.id }
-                                        Text("Assigned dialogue/narration segments: $usedSegments", style = MaterialTheme.typography.bodySmall)
+                                        if (castMember.castRole != "narrator") {
+                                            Text("Dialogue segments attributed: $usedSegments", style = MaterialTheme.typography.bodySmall)
+                                        }
                                         OutlinedTextField(
                                             value = nameDraftByCast[castMember.id] ?: castMember.displayName,
                                             onValueChange = { nameDraftByCast = nameDraftByCast + (castMember.id to it) },
