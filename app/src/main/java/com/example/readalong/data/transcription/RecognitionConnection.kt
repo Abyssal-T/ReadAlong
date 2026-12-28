@@ -41,8 +41,8 @@ class RecognitionConnection(private val context: Context, private val service: C
     }
 
     /** [language] is a Whistle language code, or null to let it detect the language. */
-    suspend fun transcribe(model: File, pcm: File, backend: String = "whistle", language: String? = null, onMetrics: (LongArray) -> Unit = {}, onProgress: (Int) -> Unit = {}, cpuThreads: Int = 0): String {
-        if (service == null) return withSession { it.transcribe(model, pcm, backend, language, onMetrics, onProgress, cpuThreads) }
+    suspend fun transcribe(model: File, pcm: File, backend: String = "whistle", language: String? = null, cpuThreads: Int = 0, onMetrics: (LongArray) -> Unit = {}, onProgress: (Int) -> Unit = {}): String {
+        if (service == null) return withSession { it.transcribe(model, pcm, backend, language, cpuThreads, onMetrics, onProgress) }
         val limit = stallLimitMs()
         // The first chunk of a session includes starting the process and mapping the model: it doesn't set the pace.
         val first = chunks++ == 0
