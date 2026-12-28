@@ -333,6 +333,18 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         }
     }
 
+    LaunchedEffect(generatorPreferences.generatorRamReserveMb) {
+        val reserveBytes = generatorPreferences.generatorRamReserveMb.toLong() * 1024L * 1024L
+        val memory = withContext(Dispatchers.IO) {
+            app.generatorAnalysisModelStore.memoryStatus(reserveBytes)
+        }
+        localAnalysisModelReady = withContext(Dispatchers.IO) {
+            app.generatorAnalysisModelStore.status().verified
+        }
+        localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
+        localAnalysisMemoryMessage = memory.message
+    }
+
     LaunchedEffect(initialBookId, editions) {
         val bookId = initialBookId
         if (!initialBookHandled && !bookId.isNullOrBlank()) {
@@ -523,7 +535,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             cpuThreadsMenu = false
                                             scope.launch {
                                                 app.appPreferences.update { it.copy(generatorCpuThreads = count) }
-                                                generatorPreferences = app.appPreferences.preferences.first()
                                             }
                                         },
                                     )
@@ -540,7 +551,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             ramReserveMenu = false
                                             scope.launch {
                                                 app.appPreferences.update { it.copy(generatorRamReserveMb = reserve) }
-                                                generatorPreferences = app.appPreferences.preferences.first()
                                             }
                                         },
                                     )
@@ -563,7 +573,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             gpuModeMenu = false
                                             scope.launch {
                                                 app.appPreferences.update { it.copy(generatorGpuMode = mode) }
-                                                generatorPreferences = app.appPreferences.preferences.first()
                                             }
                                         },
                                     )
