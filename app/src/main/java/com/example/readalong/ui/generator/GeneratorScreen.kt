@@ -190,8 +190,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 activeProjectId = project.id
                 showStudioTools = true
                 showAdvancedWorkspace = false
-                com.example.readalong.data.generator.GeneratorContinuationWork.enqueue(context, project.id)
-                message = "Generating the first batch of up to 100 chapters. You can leave this screen; your progress is saved automatically."
+                message = "Ready. Tap Generate once to create the first synchronized batch of up to 100 chapters."
             } catch (failure: Exception) {
                     com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", failure.message ?: "Generator operation failed", failure)
                 message = failure.message ?: "Could not create the project."
@@ -208,52 +207,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
         com.example.readalong.data.generator.GeneratorContinuationWork.enqueue(context, project.id)
         message = "Your audiobook is queued. You can leave this screen; progress and the time estimate are on the Queue page."
         loading = false
-    }
-
-    fun createSystemTtsSourceSample(project: com.example.readalong.data.generator.GeneratorProjectEntity) {
-        if (loading) return
-        loading = true
-        message = "Creating a short system-TTS source sample…"
-        scope.launch {
-            val sampleFile = File(context.filesDir, "generator/system-tts-source-${project.id}.wav")
-            try {
-                val firstChapter = app.generatorRepository.getChapterPage(project.id, 0, 1).firstOrNull()
-                    ?: error("This EPUB has no indexed chapter to use for the source-audio sample.")
-                val blocks = app.generatorChapterReader.readPage(project.id, firstChapter.id, 0, 100)
-                val sampleText = buildString {
-                    for (block in blocks) {
-                        if (length >= 4_500) break
-                        if (isNotEmpty()) append(' ')
-                        append(block.text)
-                    }
-                }.take(4_500)
-                require(sampleText.length >= 120) { "The first chapter does not contain enough text for a source-audio sample." }
-                val audio = com.example.readalong.data.generator.GeneratorSystemTtsEmulator
-                    .synthesizeSourceSample(context, sampleText, sampleFile)
-                val duration = withContext(Dispatchers.IO) {
-                    val retriever = android.media.MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(context, Uri.fromFile(audio))
-                        retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                    } finally {
-                        retriever.release()
-                    }
-                } ?: error("Android could not read the generated system-TTS audio duration.")
-                require(duration >= 3_000L) { "The system-TTS source sample is too short to exercise narrator recovery." }
-                app.generatorRepository.clearDiarizationTurns(project.id)
-                app.generatorRepository.clearSourceTranscripts(project.id)
-                val sourceUri = Uri.fromFile(audio).toString()
-                app.generatorRepository.saveDiarizationState(project.id, sourceUri, duration, null, "ready")
-                diarizationAudioUriByProject = diarizationAudioUriByProject + (project.id to sourceUri)
-                message = "Short system-TTS source sample ready. It stands in for an existing audiobook so the current analysis, narrator-recovery, synchronization and continuation pipeline can run; it is not a full-book audiobook."
-            } catch (failure: Exception) {
-                sampleFile.delete()
-                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-system-tts-emulator-error", "Could not create the short system-TTS source-audio stand-in.", failure)
-                message = failure.message ?: "Could not create the system-TTS source sample."
-            } finally {
-                loading = false
-            }
-        }
     }
 
     val diarizationAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -524,7 +477,7 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                         onClick = { continueAudiobook(activeProject) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (loading) "Working…" else "Generate / continue next 100 chapters")
+                        Text(if (loading) "Working…" else "Generate first 100 chapters")
                     }
                     if (loading) {
                         CircularProgressIndicator()
