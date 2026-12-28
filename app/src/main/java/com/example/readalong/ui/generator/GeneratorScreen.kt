@@ -700,137 +700,25 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                 }
 
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Text-analysis provider", style = MaterialTheme.typography.titleMedium)
-                        Text("Mode: " + generatorPreferences.generatorAnalysisMode.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Local story analysis", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Local inference is separate from Qwen speech. Download the Qwen3 0.6B Instruct Q4_K_M model to enable local analysis. The self-test is an optional diagnostic; it never blocks analysis or audiobook generation.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            "Local model: " + (if (localAnalysisModelReady) "downloaded and SHA-256 verified" else "not downloaded") +
-                                " · engine: " + (if (localAnalysisEngineReady) "ready" else "not ready") +
-                                " · self-test: " + (if (localAnalysisSelfTestPassed) "passed (optional)" else "not run (optional)") + " · 484 MB",
+                            "Character, dialogue, relationship, scene and performance analysis runs on this phone. The local model downloads and verifies automatically when you continue; book text is not sent to a cloud model.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(enabled = !loading && !localAnalysisModelReady, onClick = {
-                                loading = true
-                                scope.launch {
-                                    try {
-                                        app.generatorAnalysisModelStore.download { progress ->
-                                            scope.launch { localAnalysisModelProgress = progress }
-                                        }
-                                        localAnalysisModelReady = withContext(Dispatchers.IO) { app.generatorAnalysisModelStore.status().verified }
-                                        val memoryStatus = app.generatorAnalysisModelStore.memoryStatus()
-                                        localAnalysisMemoryReady = memoryStatus.ready
-                                        localAnalysisMemoryMessage = memoryStatus.message
-                                        localAnalysisEngineReady = app.generatorLocalAnalysisEngine.isAvailable()
-                                        message = if (localAnalysisEngineReady) "Local Qwen3 model downloaded, verified, and ready for on-device analysis." else "Model downloaded and verified, but the native inference library is unavailable on this build."
-                                    } catch (failure: Exception) {
-                                        message = failure.message ?: "Could not download the local analysis model."
-                                    } finally {
-                                        localAnalysisModelProgress = null
-                                        loading = false
-                                    }
-                                }
-                            }) { Text(if (localAnalysisModelReady) "Model verified" else "Download local model") }
-                            TextButton(enabled = !loading && localAnalysisModelReady, onClick = {
-                                scope.launch {
-                                    runCatching { app.generatorAnalysisModelStore.delete() }
-                                        .onSuccess {
-                                            localAnalysisModelReady = false
-                                            localAnalysisEngineReady = false
-                                            message = "Local analysis model deleted."
-                                        }
-                                        .onFailure { message = it.message ?: "Could not delete the model." }
-                                }
-                            }) { Text("Delete") }
-                        }
-                        localAnalysisModelProgress?.let { progress ->
-                            Text(
-                                "Downloaded " + (progress.downloadedBytes / (1024 * 1024)) + " MB" +
-                                    (progress.totalBytes?.let { " / " + (it / (1024 * 1024)) + " MB" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
+                        Text(
+                            "Model: " + (if (localAnalysisModelReady) "downloaded and verified" else "will download automatically") +
+                                " · runtime: " + (if (localAnalysisEngineReady) "ready" else "waiting for available memory or native runtime"),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         Text(
                             localAnalysisMemoryMessage,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        OutlinedButton(
-                            enabled = localAnalysisEngineReady && localAnalysisMemoryReady && !localAnalysisTestBusy && !loading,
-                            onClick = {
-                                scope.launch {
-                                    localAnalysisTestBusy = true
-                                    val startedAt = android.os.SystemClock.elapsedRealtime()
-                                    val testChapterId = "local-model-self-test"
-                                    val excerpt = "Mira stepped into the room. \"Stop right there,\" she said."
-                                    val chunk = JSONObject()
-                                        .put("chunk_index", 0)
-                                        .put("block_offset", 0)
-                                        .put("char_offset", 0)
-                                        .put("next_block_offset", 1)
-                                        .put("next_char_offset", 0)
-                                        .put("end_reached", true)
-                                    try {
-                                        val runtimeInfo = app.generatorLocalAnalysisEngine.runtimeInfo()
-                                        val raw = app.generatorLocalAnalysisEngine.generate(
-                                            com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.systemPrompt(),
-                                            com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.userPrompt(
-                                                testChapterId, "Local model self-test", excerpt, JSONArray(),
-                                            ),
-                                            maxTokens = 500,
-                                        )
-                                        com.example.readalong.data.generator.GeneratorLocalAnalysisPrompts.parseAndValidate(
-                                            raw, testChapterId, excerpt, emptySet(), chunk,
-                                        )
-                                        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
-                                        app.appPreferences.update {
-                                            it.copy(generatorLocalAnalysisValidatedVersion = com.example.readalong.data.generator.GeneratorLocalAnalysisBuildFingerprint.current())
-                                        }
-                                        com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(app)
-                                        localAnalysisTestMessage = "Local model passed schema and quote checks in ${elapsed} ms."
-                                        com.example.readalong.data.diagnostics.DebugLog.record(
-                                            app,
-                                            "local-analysis-self-test",
-                                            "Local model passed on-device self-test; durationMs=${elapsed}; runtime=${runtimeInfo.take(800)}",
-                                        )
-                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                        throw cancelled
-                                    } catch (failure: Exception) {
-                                        localAnalysisTestMessage = failure.message ?: "Local model self-test failed."
-                                        com.example.readalong.data.diagnostics.DebugLog.record(app, "local-analysis-self-test-error", "Local model failed on-device self-test", failure)
-                                    } finally {
-                                        runCatching { app.generatorLocalAnalysisEngine.unload() }
-                                        localAnalysisTestBusy = false
-                                    }
-                                }
-                            },
-                        ) { Text(if (localAnalysisTestBusy) "Testing local model…" else "Optional self-test") }
-                        localAnalysisTestMessage?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        OutlinedButton(onClick = { aiModePicker = true }) { Text("Choose analysis mode") }
-                        TextButton(onClick = {
-                            scope.launch {
-                                app.appPreferences.update { it.copy(generatorCloudAllowed = !it.generatorCloudAllowed) }
-                            }
-                        }) { Text(if (generatorPreferences.generatorCloudAllowed) "Disable cloud analysis" else "Allow cloud analysis") }
-                        TextButton(onClick = {
-                            scope.launch {
-                                app.appPreferences.update { it.copy(generatorCloudFallbackAllowed = !it.generatorCloudFallbackAllowed) }
-                            }
-                        }) { Text(if (generatorPreferences.generatorCloudFallbackAllowed) "Disable cloud fallback" else "Allow cloud fallback") }
-                        Text(
-                            "Cloud text analysis: ${if (generatorPreferences.generatorCloudAllowed) "permitted" else "blocked"} · fallback: ${if (generatorPreferences.generatorCloudFallbackAllowed) "permitted" else "blocked"}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
                     }
                 }
-    
+
                 Text("Create a project from an imported EPUB", style = MaterialTheme.typography.titleMedium)
                 if (editions.isEmpty()) {
                     Text("No EPUB is attached to a library book yet. Open a book, import its EPUB, then return here.")
