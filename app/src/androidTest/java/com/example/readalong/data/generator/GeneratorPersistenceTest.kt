@@ -195,7 +195,13 @@ class GeneratorPersistenceTest {
         val persisted = db.generatorDao().segment(segment.id)!!
         assertTrue(persisted.status == "audio_ready")
         assertTrue(persisted.audioSha256 == digest)
-        assertTrue(store.resolve(persisted.audioPath!!).isFile)
+        val savedAudio = store.resolve(persisted.audioPath!!)
+        assertTrue(savedAudio.isFile)
+        assertTrue(store.deleteSegmentAudio(segment.id))
+        assertFalse(savedAudio.exists())
+        assertTrue(db.generatorDao().segment(segment.id)?.audioPath == null)
+        assertEquals(1, repository.deleteSegments(listOf(segment.id)))
+        assertTrue(repository.getSegment(segment.id) == null)
     }
 
 
