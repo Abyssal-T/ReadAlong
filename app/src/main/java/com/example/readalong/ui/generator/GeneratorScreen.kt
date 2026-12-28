@@ -102,7 +102,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
     var speakerReviewMenuKey by remember { mutableStateOf<String?>(null) }
     var speakerReviewOffsetByProject by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var castMergeMenuKey by remember { mutableStateOf<String?>(null) }
-    var castRoleMenuKey by remember { mutableStateOf<String?>(null) }
     var newCharacterNameByProject by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var notesDraftByCast by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var chaptersByProject by remember { mutableStateOf<Map<String, List<com.example.readalong.data.generator.GeneratorChapterEntity>>>(emptyMap()) }
@@ -777,39 +776,9 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                             }.getOrDefault(false)
                                         }
                                         Text(
-                                            "Role: ${castMember.castRole} · ${if (castMember.identityLocked) "identity locked" else "editable identity"}",
+                                            "Automatically identified as ${castMember.castRole} · ${if (castMember.identityLocked) "identity locked" else "editable identity"}",
                                             style = MaterialTheme.typography.bodySmall,
                                         )
-                                        Box {
-                                            OutlinedButton(enabled = !loading, onClick = {
-                                                castRoleMenuKey = if (castRoleMenuKey == castMember.id) null else castMember.id
-                                            }) { Text("Change role · ${castMember.castRole}") }
-                                            DropdownMenu(expanded = castRoleMenuKey == castMember.id, onDismissRequest = { castRoleMenuKey = null }) {
-                                                listOf("character", "incidental", "narrator").forEach { nextRole ->
-                                                    DropdownMenuItem(text = { Text(nextRole.replaceFirstChar { it.uppercase() }) }, onClick = {
-                                                        castRoleMenuKey = null
-                                                        scope.launch {
-                                                            try {
-                                                                val aliasText = aliasesDraftByCast[castMember.id] ?: runCatching {
-                                                                    val aliases = JSONArray(castMember.aliasesJson)
-                                                                    (0 until aliases.length()).map { aliases.optString(it) }.joinToString(", ")
-                                                                }.getOrDefault("")
-                                                                app.generatorRepository.updateCastIdentity(
-                                                                    castMember.id, nameDraftByCast[castMember.id] ?: castMember.displayName,
-                                                                    aliasText.split(","), notesDraftByCast[castMember.id] ?: castMember.notes,
-                                                                    castMember.identityLocked, nextRole,
-                                                                )
-                                                                castByProject = castByProject + (project.id to app.generatorRepository.getCastMembers(project.id))
-                                                                message = "Changed ${castMember.displayName} to the $nextRole role."
-                                                            } catch (failure: Exception) {
-                                                                com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-error", "Could not change cast role.", failure)
-                                                                message = failure.message ?: "Could not change cast role."
-                                                            }
-                                                        }
-                                                    })
-                                                }
-                                            }
-                                        }
     
                                         if (castMember.analysisEvidence.isNotBlank()) {
                                             Text("Analysis evidence: ${castMember.analysisEvidence}", style = MaterialTheme.typography.bodySmall)
@@ -928,16 +897,6 @@ fun GeneratorScreen(app: ReadAlongApplication, onBack: () -> Unit, onCredentials
                                     analyzedChapters.any { it.id == segment.chapterId }
                                 }
                                 val projectAudioSegments = allPlannedSegments.filter { it.audioPath != null && it.audioSha256 != null }
-                                val projectUnalignedSegments = projectAudioSegments.filter { it.alignmentJson == null }
-                                val projectChapters = chaptersByProject[project.id].orEmpty()
-                                val projectChapterIds = projectChapters.map { it.id }.toSet()
-                                val allProjectSegments = segmentsByChapter.filterKeys { it in projectChapterIds }.values.flatten()
-                                val everyChapterHasSegments = projectChapters.isNotEmpty() &&
-                                    projectChapters.all { chapter -> allProjectSegments.any { it.chapterId == chapter.id } }
-                                val exportReady = (chapterCountByProject[project.id] ?: 0) > 0 &&
-                                    projectFullyExportReadyChapterCountByProject[project.id] == chapterCountByProject[project.id] &&
-                                    (projectSegmentCountByProject[project.id] ?: 0) > 0 &&
-                                    projectExportReadySegmentCountByProject[project.id] == projectSegmentCountByProject[project.id]
                                 Text(
                                     "${analyzedChapters.size} chapters analyzed · ${allPlannedSegments.size} segments planned · ${projectAudioSegments.size} audio segments saved",
                                     style = MaterialTheme.typography.bodySmall,
