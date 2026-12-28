@@ -2,6 +2,7 @@ package com.example.readalong.data.generator
 
 import android.content.Context
 import android.app.ActivityManager
+import android.os.SystemClock
 import com.qwen.tts.studio.engine.QwenEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -466,22 +467,39 @@ class QwenLocalSpeechGenerator(
             native.setProgressCallback(onProgress)
             repository.beginSegmentGeneration(segmentId)
             try {
+                val instructionStartedAt = SystemClock.elapsedRealtime()
                 val performanceInstruction = buildPerformanceInstruction(refreshedSegment)
+                val instructionMs = SystemClock.elapsedRealtime() - instructionStartedAt
+                val synthesisStartedAt = SystemClock.elapsedRealtime()
+                val maxAudioTokens = (refreshedSegment.sourceText.length * 2).coerceIn(256, 4_096)
                 val result = native.synthesizeWithIclPrompt(
                     text = refreshedSegment.sourceText,
                     iclPromptPath = reusablePrompt.absolutePath,
                     params = QwenEngine.NativeParams(
                         languageId = ENGLISH_LANGUAGE_ID,
                         instruction = performanceInstruction,
-                        maxAudioTokens = (segment.sourceText.length * 2).coerceIn(256, 4_096),
+                        maxAudioTokens = maxAudioTokens,
                     ),
                 )
+                val synthesisWallMs = SystemClock.elapsedRealtime() - synthesisStartedAt
                 val samples = result.audio
                 check(result.success && samples != null && samples.isNotEmpty()) {
                     result.errorMsg ?: "Qwen CustomVoice did not return speech audio."
                 }
+                val audioDurationMs = samples.size.toLong() * 1_000L / result.sampleRate.coerceAtLeast(1)
+                val realtimeFactor = if (audioDurationMs > 0) result.timeMs.toDouble() / audioDurationMs else 0.0
+                val wavStartedAt = SystemClock.elapsedRealtime()
                 val wav = PcmWav.encode(samples, result.sampleRate)
+                val wavEncodeMs = SystemClock.elapsedRealtime() - wavStartedAt
+                val commitStartedAt = SystemClock.elapsedRealtime()
                 val saved = audioStore.commitSegmentAudio(segmentId, wav, sha256(wav))
+                val commitMs = SystemClock.elapsedRealtime() - commitStartedAt
+                val words = refreshedSegment.sourceText.trim().split(Regex("\\s+")).size
+                com.example.readalong.data.diagnostics.DebugLog.record(
+                    appContext,
+                    "speech-generation-performance",
+                    "Segment timing; segment=$segmentId; chars=${refreshedSegment.sourceText.length}; words=$words; audioMs=$audioDurationMs; nativeMs=${result.timeMs}; synthesisWallMs=$synthesisWallMs; instructionMs=$instructionMs; wavEncodeMs=$wavEncodeMs; storageCommitMs=$commitMs; realtimeFactor=${"%.2f".format(java.util.Locale.US, realtimeFactor)}; maxAudioTokens=$maxAudioTokens; backend=${native.getActiveBackendName() ?: "unknown"}; compiledBackendMask=${native.getCompiledBackendMask()}; cpuThreads=${native.getCpuThreads()}; sampleRate=${result.sampleRate}"
+                )
                 com.example.readalong.data.diagnostics.DebugLog.record(appContext, "speech-generation", "Local speech generation saved and verified; segment=$segmentId; bytes=${wav.size}")
                 saved
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -747,6 +765,7 @@ class QwenLocalSpeechGenerator(
         engine = null
         loadedTalker = null
         loadedThreads = -1
+        val modelLoadStartedAt = SystemClock.elapsedRealtime()
         val native = QwenEngine()
         val requestedBackend = when (gpuMode) {
             "CPU" -> QwenEngine.BACKEND_CPU
@@ -782,6 +801,11 @@ class QwenLocalSpeechGenerator(
         loadedTalker = talkerName
         loadedThreads = threads
         loadedGpuMode = gpuMode
+        val modelLoadMs = SystemClock.elapsedRealtime() - modelLoadStartedAt
+        com.example.readalong.data.diagnostics.DebugLog.record(
+            appContext, "speech-generation-performance",
+            "Qwen model ready; talker=$talkerName; loadMs=$modelLoadMs; requestedBackend=$gpuMode; activeBackend=${activeEngine.getActiveBackendName() ?: "unknown"}; compiledBackendMask=${activeEngine.getCompiledBackendMask()}; requestedCpuThreads=$threads; activeCpuThreads=${activeEngine.getCpuThreads()}; availableProcessors=${Runtime.getRuntime().availableProcessors()}",
+        )
         com.example.readalong.data.diagnostics.DebugLog.record(
             appContext, "speech-generation",
             "Qwen backend ready: requested=$gpuMode; active=${activeEngine.getActiveBackendName() ?: "unknown"}; compiledMask=${activeEngine.getCompiledBackendMask()}",
