@@ -124,7 +124,11 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
     suspend fun getChapterSegments(projectId: String, chapterId: String) = dao.segmentsForChapter(projectId, chapterId)
 
     suspend fun deleteSegments(segmentIds: List<String>) = database.withTransaction {
-        if (segmentIds.isNotEmpty()) dao.deleteSegments(segmentIds.distinct()) else 0
+        var deleted = 0
+        segmentIds.distinct().chunked(500).forEach { batch ->
+            deleted += dao.deleteSegments(batch)
+        }
+        deleted
     }
 
     suspend fun saveSegmentAlignment(segmentId: String, alignmentJson: String) = database.withTransaction {
