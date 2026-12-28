@@ -637,6 +637,42 @@ class QwenLocalSpeechGenerator(
         val pacing = performance?.optString("narration_pacing")?.takeIf { it.isNotBlank() } ?: "natural"
         val intensity = performance?.optString("emotional_intensity")?.takeIf { it.isNotBlank() } ?: "subtle"
         val scene = performance?.optString("scene_summary")?.trim()?.take(180).orEmpty()
+        val dialogueDirection = runCatching {
+            val analysis = repository.getChapter(segment.chapterId)?.analysisJson?.let(::JSONObject)
+            val chunks = analysis?.optJSONArray("chunks")
+            val sourceRange = parseSegmentSourceRange(segment.stableKey, segment.chapterId)
+            val matchingChunk = if (chunks != null && sourceRange != null) {
+                (0 until chunks.length()).mapNotNull { chunks.optJSONObject(it) }.firstOrNull { chunk ->
+                    val startBlock = chunk.optInt("block_offset", -1)
+                    val startChar = chunk.optInt("char_offset", 0)
+                    val endBlock = chunk.optInt("next_block_offset", Int.MAX_VALUE)
+                    val endChar = chunk.optInt("next_char_offset", Int.MAX_VALUE)
+                    sourceRange.first > startBlock ||
+                        (sourceRange.first == startBlock && sourceRange.second >= startChar &&
+                            (sourceRange.first < endBlock || sourceRange.second < endChar))
+                }
+            } else null
+            val dialogue = matchingChunk?.optJSONArray("dialogue") ?: analysis?.optJSONArray("dialogue")
+            val normalizedText = segment.sourceText.lowercase().replace(Regex("\\s+"), " ")
+            val names = linkedSetOf<String>()
+            if (dialogue != null) {
+                val cast = repository.getCastMembers(segment.projectId).associateBy { it.id }
+                for (index in 0 until dialogue.length()) {
+                    val item = dialogue.optJSONObject(index) ?: continue
+                    val quote = item.optString("quote").lowercase().replace(Regex("\\s+"), " ").trim()
+                    if (quote.isBlank() || !normalizedText.contains(quote)) continue
+                    val speakerId = item.optString("resolved_speaker_id")
+                        .ifBlank { item.optString("matched_speaker_id") }
+                    val name = cast[speakerId]?.displayName
+                        ?: item.optString("speaker_name").takeIf { it.isNotBlank() }
+                    if (!name.isNullOrBlank()) names += name
+                }
+            }
+            names.take(4).toList()
+        }.getOrNull().orEmpty()
+        if (dialogueDirection.isNotEmpty()) {
+            directions += "Dialogue in this passage is attributed to ${dialogueDirection.joinToString(", ")}. Keep the same narrator identity; use subtle, context-appropriate character inflections for each line without creating separate voices."
+        }
         val character = segment.speakerId?.let { repository.getCastMember(it) }
         val characterNotes = (character?.analysisEvidence?.takeIf { it.isNotBlank() } ?: character?.notes.orEmpty())
             .replace(Regex("\\s+"), " ")
