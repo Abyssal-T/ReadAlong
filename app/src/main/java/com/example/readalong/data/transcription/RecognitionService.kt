@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object WhistleNative {
     init { System.loadLibrary("readalong_whistle") }
     /** [language] is a Whistle language code ("de"), or null to detect it. */
-    external fun transcribe(modelPath: String, pcmPath: String, language: String?): ByteArray
+    external fun transcribe(modelPath: String, pcmPath: String, language: String?, cpuThreads: Int): ByteArray
 }
 
 /** Private process owns the upstream non-thread-safe runtime and its bounded model lifetime. */
@@ -60,7 +60,7 @@ open class RecognitionService : Service() {
             handler.postDelayed(heartbeat, HEARTBEAT_MS)
             executor.execute {
                 try {
-                    val result = WhistleNative.transcribe(model, pcm, language).toString(Charsets.UTF_8)
+                    val result = WhistleNative.transcribe(model, pcm, language, message.data.getInt("cpuThreads", 0)).toString(Charsets.UTF_8)
                     handler.post { busy = false; if (!cancelled.get()) send(reply, result, null) }
                 } catch (failure: Throwable) {
                     android.util.Log.w("ReadAlong", "Whistle recognition failed: ${failure.javaClass.simpleName}")
