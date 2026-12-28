@@ -73,6 +73,7 @@ class GeneratorChapterSegmentPlanner(
         chapterId: String,
         startBlockOffset: Int = 0,
         startCharOffset: Int = 0,
+        characterVoices: Boolean = false,
     ): GeneratorChapterPlanResult {
         val chapter = repository.getChapter(chapterId) ?: error("Unknown chapter.")
         require(chapter.projectId == projectId) { "Chapter belongs to another project." }
@@ -111,10 +112,9 @@ class GeneratorChapterSegmentPlanner(
             repository.deleteSegments(coveredSegments.map { it.id })
         }
 
-        val knownSpeakerIds = repository.getCastMembers(projectId)
-            .filter { it.castRole != "narrator" }
-            .map { it.id }
-            .toSet()
+        val castMembers = repository.getCastMembers(projectId)
+        val castById = castMembers.associateBy { it.id }
+        val knownSpeakerIds = castMembers.filter { it.castRole != "narrator" }.map { it.id }.toSet()
         var blockOffset = startBlockOffset
         var ordinal = 0
         var narratorCount = 0
@@ -138,7 +138,11 @@ class GeneratorChapterSegmentPlanner(
                         ordinal = ordinal++,
                         sourceText = piece.text,
                         speakerId = resolveSpeakerForText(chapter.analysisJson, piece.text, knownSpeakerIds),
-                        voiceProfileId = narrator.voiceProfileId,
+                        voiceProfileId = if (characterVoices) {
+                            val speakerId = resolveSpeakerForText(chapter.analysisJson, piece.text, knownSpeakerIds)
+                            speakerId?.let { castById[it]?.voiceProfileId }?.takeIf { !it.isNullOrBlank() }
+                                ?: narrator.voiceProfileId
+                        } else narrator.voiceProfileId,
                     )
                     narratorCount++
                     if (pending.size >= GeneratorRepository.DEFAULT_PAGE_SIZE) flush()
@@ -150,7 +154,7 @@ class GeneratorChapterSegmentPlanner(
         return GeneratorChapterPlanResult(chapterId, ordinal, narratorCount, 0, 0)
     }
 
-    suspend fun planChapter(projectId: String, chapterId: String): GeneratorChapterPlanResult {
+    suspend fun planChapter(projectId: String, chapterId: String, characterVoices: Boolean = false): GeneratorChapterPlanResult {
         val chapter = repository.getChapter(chapterId) ?: error("Unknown chapter.")
         require(chapter.projectId == projectId) { "Chapter belongs to another project." }
         val analysis = chapter.analysisJson?.let(::JSONObject)
@@ -230,7 +234,10 @@ class GeneratorChapterSegmentPlanner(
                             ordinal = ordinal++,
                             sourceText = piece.text,
                             speakerId = attributedSpeakerId,
-                            voiceProfileId = narrator.voiceProfileId,
+                            voiceProfileId = if (characterVoices && attributedSpeakerId != null) {
+                                castById[attributedSpeakerId]?.voiceProfileId?.takeIf { !it.isNullOrBlank() }
+                                    ?: narrator.voiceProfileId
+                            } else narrator.voiceProfileId,
                         )
                         if (pendingSegments.size >= GeneratorRepository.DEFAULT_PAGE_SIZE) flushPendingSegments()
                         if (attributedSpeakerId == null) narratorCount++ else dialogueCount++
