@@ -423,8 +423,8 @@ class WorkerTests(unittest.TestCase):
             def assemble(*args, **kwargs):
                 captured["source_audio_path"] = kwargs["source_audio_path"]
                 return fake_assembly
-            with patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \\
-                 patch("worker._download_release_chunk", side_effect=copy_chunk), \\
+            with patch.dict(os.environ, {"GENERATOR_PAYLOAD_KEY_B64": key_b64}), \
+                 patch("worker._download_release_chunk", side_effect=copy_chunk), \
                  patch("worker.assemble_m4b", side_effect=assemble):
                 result = _assemble_export(payload, args)
             self.assertIsNone(captured["source_audio_path"])
