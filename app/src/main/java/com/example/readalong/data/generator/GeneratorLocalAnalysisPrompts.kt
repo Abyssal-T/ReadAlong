@@ -16,6 +16,9 @@ object GeneratorLocalAnalysisPrompts {
         Identify named characters. Attribute dialogue only when the excerpt gives clear evidence.
         If uncertain, leave matched_speaker_id empty and explain uncertainty.
         Reuse a known speaker_id only when the evidence clearly identifies that same character.
+        Every character is performed by one recovered audiobook narrator. Do not assign, request,
+        or create separate character voice profiles. voice_notes describe only contextual delivery
+        and inflection for that same narrator, never a different underlying voice identity.
         Never invent a speaker_id. Do not infer gender from stereotypes; use unknown when absent.
         Return one JSON object only, without Markdown or commentary, matching this exact schema:
         {
@@ -76,8 +79,7 @@ object GeneratorLocalAnalysisPrompts {
                     .put("identity_kind", member.optString("identity_kind"))
                     .put("gender_presentation", member.optString("gender_presentation"))
                     .put("aliases", member.optJSONArray("aliases") ?: JSONArray())
-                    .put("notes", member.optString("notes").take(120))
-                    .put("voice_profile_id", member.optString("voice_profile_id")))
+                    .put("notes", member.optString("notes").take(120)))
             }
         }
     }
