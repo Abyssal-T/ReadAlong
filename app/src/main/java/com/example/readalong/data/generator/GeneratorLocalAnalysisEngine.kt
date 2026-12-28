@@ -34,6 +34,7 @@ class GeneratorLocalAnalysisEngine(
 ) {
     private val mutex = Mutex()
     private var handle: Long = 0L
+    private var loadedThreads: Int = -1
 
     suspend fun isAvailable(): Boolean = withContext(Dispatchers.IO) {
         runCatching {
@@ -74,6 +75,7 @@ class GeneratorLocalAnalysisEngine(
             if (handle != 0L) {
                 NativeLlamaRuntime.nativeRelease(handle)
                 handle = 0L
+                loadedThreads = -1
             }
         }
     }
@@ -81,12 +83,18 @@ class GeneratorLocalAnalysisEngine(
     private suspend fun loadLocked(): Boolean {
         val memory = modelStore.memoryStatus(reserveBytes())
         check(memory.ready) { memory.message }
-        if (handle != 0L) return true
-        NativeLlamaRuntime.ensureLoaded()
-        val model = modelStore.modelFile()
         val configuredThreads = preferences.preferences.first().generatorCpuThreads
         val threads = if (configuredThreads == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 6) else configuredThreads.coerceIn(1, 8)
+        if (handle != 0L && loadedThreads == threads) return true
+        if (handle != 0L) {
+            NativeLlamaRuntime.nativeRelease(handle)
+            handle = 0L
+            loadedThreads = -1
+        }
+        NativeLlamaRuntime.ensureLoaded()
+        val model = modelStore.modelFile()
         handle = NativeLlamaRuntime.nativeLoad(model.absolutePath, CONTEXT_TOKENS, threads)
+        loadedThreads = if (handle != 0L) threads else -1
         return handle != 0L
     }
 
