@@ -41,7 +41,7 @@ if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_WIN32 AND NOT DEFINED GGML_VULKAN_HOST_C
         set(GGML_VULKAN_HOST_LINKER "${_qwen3_host_cl_dir}/link.exe" CACHE FILEPATH "" FORCE)
     endif()
 endif()
-if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_LINUX)
+if (QWEN3_ANDROID_VULKAN AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     set(_qwen3_glslc "${CMAKE_ANDROID_NDK}/shader-tools/linux-x86_64/glslc")
     set(_qwen3_ndk_sysroot "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/sysroot")
     if (EXISTS "${_qwen3_glslc}")
