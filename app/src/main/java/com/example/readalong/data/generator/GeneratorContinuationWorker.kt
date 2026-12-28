@@ -116,7 +116,7 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
             val cursor = GeneratorSourceEndpointMatcher(app.generatorRepository, app.generatorChapterReader).find(projectId)
             val chapterCount = app.generatorRepository.getChapterCount(projectId)
             check(cursor.chapterOrdinal in 0 until chapterCount) { "Your original audiobook already reaches the end of this EPUB." }
-            val planner = GeneratorChapterSegmentPlanner(app.generatorRepository, app.generatorChapterReader)
+            val planner = GeneratorChapterSegmentPlanner(app.generatorRepository, app.generatorChapterReader, audioStore = app.generatorAudioStore)
             // Keep only a single bounded page of chapter entities in memory. A 10,000-chapter
             // EPUB must not become a 10,000-object in-memory work list.
             var totalSegments = 0
