@@ -69,11 +69,15 @@ class GeneratorContinuationWorker(context: Context, params: WorkerParameters) : 
                     ?.let { it.status == "ready" && !it.reusablePromptPath.isNullOrBlank() &&
                         !it.reusablePromptSha256.isNullOrBlank() &&
                         app.generatorVoiceAssetStore.verify(it.reusablePromptPath, it.reusablePromptSha256) } == true
+                val savedSourceTranscriptCount = app.generatorRepository.getSourceTranscriptCount(projectId)
                 val sourceTailReady = savedCheckpoint.optBoolean("quick_source_tail_v1") &&
-                    app.generatorRepository.getSourceTranscriptCount(projectId) > 0 && narratorAlreadyReady
+                    savedSourceTranscriptCount > 0 && narratorAlreadyReady
                 if (!sourceTailReady) {
                     val tailStartMs = (sourceState.durationMs - SOURCE_TAIL_ANALYSIS_MS).coerceAtLeast(0L)
-                    val canResumeTail = savedCheckpoint.optLong("quick_source_tail_start_ms", -1L) == tailStartMs
+                    // A completed checkpoint without its transcript rows is not resumable:
+                    // reset the cursor instead of treating missing data as already transcribed.
+                    val canResumeTail = savedSourceTranscriptCount > 0 &&
+                        savedCheckpoint.optLong("quick_source_tail_start_ms", -1L) == tailStartMs
                     if (!canResumeTail) {
                         app.generatorRepository.clearSourceTranscripts(projectId)
                         app.generatorRepository.clearDiarizationTurns(projectId)
