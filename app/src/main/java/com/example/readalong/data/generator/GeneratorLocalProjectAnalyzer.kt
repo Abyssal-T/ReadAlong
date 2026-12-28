@@ -10,6 +10,13 @@ data class GeneratorLocalProjectAnalysisResult(
     val unresolvedDialogueLines: Int = 0,
 )
 
+data class GeneratorLocalAnalysisProgress(
+    val completedChapters: Int,
+    val totalChapters: Int,
+    val processedChunks: Int,
+    val stage: String,
+)
+
 /**
  * Runs local chapter analysis across the complete EPUB automatically. Every 4k-character chunk
  * is validated and committed before continuing; the next invocation resumes from saved offsets.
@@ -20,6 +27,8 @@ class GeneratorLocalProjectAnalyzer(
     private val engine: GeneratorLocalAnalysisEngine,
     private val buildFingerprint: String,
     private val onProgress: suspend (String) -> Unit = {},
+    private val onModelProgress: (GeneratorAnalysisModelProgress) -> Unit = {},
+    private val onDetailedProgress: suspend (GeneratorLocalAnalysisProgress) -> Unit = {},
 ) {
     suspend fun analyzeAll(
         projectId: String,
@@ -43,6 +52,8 @@ class GeneratorLocalProjectAnalyzer(
         var completed = 0
         var chunks = 0
         var visited = 0
+        engine.onModelProgress = onModelProgress
+        onDetailedProgress(GeneratorLocalAnalysisProgress(0, total, 0, "Starting local story analysis"))
         try {
             engine.load().also { check(it) { "Local Qwen3 model could not be loaded." } }
             while (offset < total) {
@@ -53,6 +64,7 @@ class GeneratorLocalProjectAnalyzer(
                     var analysis = chapter.analysisJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                     if (analysis?.optBoolean("complete") == true) {
                         completed++
+                        onDetailedProgress(GeneratorLocalAnalysisProgress(completed, total, chunks, "Story analysis"))
                         if (onChapterComplete != null) {
                             engine.unload()
                             try {
@@ -141,11 +153,13 @@ class GeneratorLocalProjectAnalyzer(
                         val validated = GeneratorLocalAnalysisPrompts.attachProvenance(parsed, buildFingerprint)
                         repository.saveChapterAnalysis(projectId, chapter.id, validated.toString())
                         chunks++
+                        onDetailedProgress(GeneratorLocalAnalysisProgress(completed, total, chunks, "Analyzing ${chapter.title}"))
                         chapter = repository.getChapter(chapter.id) ?: error("Chapter disappeared during local analysis.")
                         analysis = chapter.analysisJson?.let(::JSONObject)
                     }
                     completed++
                     visited++
+                    onDetailedProgress(GeneratorLocalAnalysisProgress(completed, total, chunks, "Story analysis"))
                     if (onChapterComplete != null) {
                         // Release the analysis model before local TTS and alignment to stay within
                         // phone memory limits, then reload it for the next chapter.
@@ -168,6 +182,7 @@ class GeneratorLocalProjectAnalyzer(
             )
         } finally {
             engine.unload()
+            engine.onModelProgress = null
         }
     }
 
