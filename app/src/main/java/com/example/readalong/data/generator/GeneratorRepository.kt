@@ -1132,7 +1132,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
         drafts.map { resolved.getValue(it.stableKey) }
     }
 
-    /** Routes every existing planned segment through the one narrator profile. Audio made with a different profile is invalidated for safe regeneration. */
+    /** Routes synthesis through the one narrator profile while preserving character/dialogue speaker metadata. Incompatible audio is invalidated for safe regeneration. */
     suspend fun enforceSingleNarratorVoice(
         projectId: String,
         narratorId: String,
@@ -1147,7 +1147,7 @@ class GeneratorRepository(private val database: GeneratorDatabase) {
             "The narrator voice profile is not ready for this project."
         }
         val changed = dao.enforceProjectNarratorVoice(
-            projectId, narratorId, profileId, System.currentTimeMillis(),
+            projectId, profileId, System.currentTimeMillis(),
         )
         if (changed > 0) {
             event(projectId, "single_narrator_enforced", "Routed $changed existing segment(s) through the single narrator voice; incompatible audio was marked for regeneration.")
