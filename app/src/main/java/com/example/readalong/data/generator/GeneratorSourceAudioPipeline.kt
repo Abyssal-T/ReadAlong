@@ -31,6 +31,7 @@ class GeneratorSourceAudioPipeline(
     private val chapterReader: GeneratorChapterReader,
     private val localAnalysisEngine: GeneratorLocalAnalysisEngine,
     private val buildFingerprint: String,
+    private val cpuThreads: Int = 2,
 ) {
     private val app = context.applicationContext
 
