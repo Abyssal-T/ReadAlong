@@ -19,7 +19,7 @@ The patch must use the app's normal account, subscription, quota, and generation
 
 Research/scaffolding only. No installable patched APK or Morphe `.mpp` has been produced yet.
 
-The first implementation milestone is a safe chunk-capture hook at the streaming boundary. It must preserve normal playback and must not write or export any audio until the user explicitly starts a capture job. See [TARGET_ANALYSIS.md](TARGET_ANALYSIS.md) for the verified 1.7.42 code path and unresolved questions.
+The current implementation direction is to reuse ElevenReader's existing `downloadAllChapters` service for the selected imported read, then export the completed offline TTS cache to a chaptered M4B. This is preferable to capturing live playback because the app already has a background conversion/download pipeline and stores structured audio chunks with alignment. The built-in path explicitly blocks free-plan accounts and enforces its conversion/credit limits; the patch will preserve those checks. See [TARGET_ANALYSIS.md](TARGET_ANALYSIS.md) for the verified 1.7.42 code path and remaining validation work.
 
 ## Build target
 
