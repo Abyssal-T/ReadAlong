@@ -43,16 +43,23 @@ Relevant classes:
 
 The offline downloader contains chapter conversion/download methods and database-backed offline-read records. The inspected methods accept ElevenReader read identifiers, chapter identifiers/indices, voice identifiers, and download settings. The decompiler could not reconstruct several coroutine method bodies, so the exact service request sequence remains to be verified from smali.
 
-**Not established:** that this offline-download subsystem accepts a locally imported EPUB as an arbitrary text source. It must not be treated as the solution until that path is demonstrated.
+**Promising and now verified at the service boundary:** imported/user-uploaded reads are stored as normal read records (the metadata model includes `fromUserImport`), and the all-chapters offline method looks up the supplied read ID in `ReadsDao`, reads its chapter-bearing metadata record, selects TTS versus media from the record's audio type, then schedules the corresponding download path. The method does not itself reject a record because it came from a user import. The complete imported-EPUB path still needs an on-device test, because server-side eligibility and chapter metadata can still reject a particular imported item.
+
+## Confirmed built-in bulk-download path
+
+- `OfflineReadsService.downloadAllChapters(readId, voiceId, timestamp, fast, continuation)` is a real service API.
+- `DownloadReadUseCaseImpl.startAllChapters(...)` already calls it; the player exposes an existing `DownloadAction.DOWNLOAD` action that reaches this flow.
+- The service explicitly blocks free-plan users and returns `DownloadReadResult.Error.UserIsOnFreePlan`; it also routes through existing conversion/credit limits. The patch will preserve these checks rather than bypass them.
+- Completed offline TTS chunks are stored under the app-private `files/audiodata-v1/{readId}/{voiceId}/` tree. `DiskChunkReader` reads ordered `{alignmentPosition}_chunk.json` files, each deserializing to `EnrichedAudioChunk`; optional `{alignmentPosition}.preroll.mp3` files are also present. This gives the exporter a defined source for audio and alignment, without intercepting live playback.
 
 ## Proposed implementation order
 
-1. Fingerprint the exact `WssStreamingSession` chunk collector in the 1.7.42 APK and add a no-op-compatible hook.
-2. Implement opt-in chunk persistence in an app-private directory. Record the source read/chapter identity, chunk order, final marker, and alignment alongside each chunk.
-3. Determine how a user-imported EPUB is represented in the app's streaming request and whether the normal generation API accepts arbitrary imported chapter text.
-4. Add a resumable chapter queue only after the source-text and request path are confirmed.
-5. Add an M4B assembly/export stage that validates every chapter, preserves chapter boundaries, embeds metadata/cover art, and writes to a user-selected destination.
-6. Validate on the target phone, including interruption/restart, storage pressure, long books, and incomplete/failed chapter handling.
+1. Add an explicit in-app export action for the currently selected imported read.
+2. Reuse `DownloadReadUseCaseImpl.startAllChapters` / `OfflineReadsService.downloadAllChapters` to generate and download every chapter through ElevenReader's own supported flow.
+3. Observe offline-read/chapter status until every chapter is ready; keep per-chapter failure and retry states visible.
+4. Read the ordered `EnrichedAudioChunk` cache for each chapter, decode the audio payloads, and preserve alignment as a sidecar while assembling a chaptered M4B.
+5. Copy completed chapter outputs to durable app storage so they survive the service's cache expiry/cleanup; support restart recovery and partial exports.
+6. Validate on the target phone, including imported EPUB eligibility, interruption/restart, storage pressure, long books, and incomplete/failed chapter handling.
 
 ## Constraints and open questions
 
