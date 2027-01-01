@@ -28,7 +28,7 @@ import com.example.readalong.R
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () -> Unit, onAbout: () -> Unit, onLink: () -> Unit = {}, onGenerator: () -> Unit = {}) {
+fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () -> Unit, onAbout: () -> Unit, onLink: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val preferences by app.appPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.AppPreferences())
     val reader by app.readerPreferences.preferences.collectAsStateWithLifecycle(com.example.readalong.data.preferences.ReaderPreferences())
@@ -208,7 +208,6 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                 PreferenceSwitch("Only while charging", preferences.chargingOnly, summary = "Pauses when you unplug and picks up again when you charge") { value -> scope.launch { app.appPreferences.update { it.copy(chargingOnly = value) }; app.processing.chargingPreferenceChanged() } }
                 PreferenceSwitch("Fast transcription", preferences.aggressiveTranscription, summary = "Keeps going when the phone is warm or on battery saver. Uses more battery, and still pauses if the phone gets hot") { value -> save { it.copy(aggressiveTranscription = value) } }
                 SettingsRow("Offline speech models", onClick = onModel)
-                SettingsRow("Full-cast audiobook generator", summary = "Continue a matched audiobook in the background", onClick = onGenerator)
                 SettingsRow("Background work and battery", onClick = { battery = true })
             }
         }
@@ -222,7 +221,7 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
                 UpdateSettings()
                 SettingsRow(
                     "Export full backup",
-                    summary = "Library, imported EPUBs, generator projects, audio, and app settings",
+                    summary = "Library, imported EPUBs, audio, and app settings",
                     enabled = !fullBackupBusy,
                     onClick = { fullBackupExport.launch("readalong-full-backup.zip") },
                 )
@@ -311,10 +310,10 @@ fun SettingsScreen(app: ReadAlongApplication, onBack: () -> Unit, onModel: () ->
             title = { Text("Restore full backup?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This replaces the current ReadAlong library and audiobook-generator databases and restores the backed-up app files.")
+                    Text("This replaces the current ReadAlong library and restores the backed-up app files.")
                     Text("Validated contents: ${summary.fileCount} files · ${summary.bytes / (1024 * 1024)} MB · backup app version ${summary.sourceAppVersion}.")
                     Text("Cloud credentials and Android Keystore keys are not included. Re-enter provider credentials after restoring on a new device.")
-                    Text("Pending GitHub jobs may need to be resubmitted if their device-bound encryption key was lost during uninstall or device migration.")
+                    Text("")
                     Text("Audio stored outside ReadAlong's private app storage may need to be selected again. Downloaded AI model weights are not included.")
                     Text("ReadAlong will close after scheduling. Open it again to complete the restore. Keep the original backup file until the restored library opens successfully.")
                 }
