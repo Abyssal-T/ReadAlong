@@ -19,7 +19,6 @@ android {
         versionName = "0.61.0-core"
 
         ndk { abiFilters += providers.gradleProperty("readalongAbi").orNull?.let { listOf(it) } ?: listOf("arm64-v8a") }
-        externalNativeBuild { cmake { arguments += listOf("-DANDROID_STL=c++_shared", "-DQWEN3_ANDROID_VULKAN=ON") } }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
