@@ -41,15 +41,10 @@ fun rememberAddAudiobooks(model: ImportViewModel, origin: String, onAdded: () ->
         uri?.let { model.previewFolder(it, origin) }
     }
     AddPreviewDialog(model, origin, onAdded)
-    // Open at Downloads for convenience. Android deliberately prevents granting a tree
-    // permission to the Downloads directory itself; users can select a child folder,
-    // or use the multi-file picker to add audio files stored directly in Downloads.
-    val initialFolder = remember {
-        android.provider.DocumentsContract.buildDocumentUri(
-            "com.android.externalstorage.documents", "primary:Download"
-        )
-    }
-    return { picker.launch(initialFolder) }
+    // Do not preselect Downloads. Android blocks tree grants to the Downloads directory
+    // itself on modern versions, which makes the picker appear broken before the user can
+    // choose a valid child folder. Let the system picker open at its neutral starting point.
+    return { picker.launch() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
