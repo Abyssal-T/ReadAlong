@@ -31,6 +31,8 @@ fun ImportControls(model: ImportViewModel, onFolders: () -> Unit, onBook: (Strin
     val priority by model.priority.collectAsStateWithLifecycle()
     val epubUploaded by model.epubUploaded.collectAsStateWithLifecycle()
     val add = rememberAddAudiobooks(model, "add_button")
+    // Providers frequently mislabel EPUB/M4B files (for example application/zip or application/x-m4b).
+    // Let the importer validate by extension/content instead of hiding valid files in the picker.
     val epub = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::addStandaloneEpub) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) model.files(uris)
@@ -47,10 +49,10 @@ fun ImportControls(model: ImportViewModel, onFolders: () -> Unit, onBook: (Strin
         SourceButton(shades[0], com.example.readalong.R.drawable.ic_bookshelf, "Add one book", null, true,
             Modifier.heightIn(min = 96.dp).testTag("add_one_book"), large = true, hero = true) { choosing = false; add() }
         SourceButton(shades[1], com.example.readalong.R.drawable.ic_book, "Add EPUB", "Read or analyze it now; add audio whenever you're ready.", true, Modifier.heightIn(min = 64.dp), large = true) {
-            choosing = false; epub.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+            choosing = false; epub.launch(arrayOf("*/*"))
         }
         SourceButton(shades[2], com.example.readalong.R.drawable.ic_play, "Add audio files", null, true, Modifier.heightIn(min = 64.dp), large = true) {
-            choosing = false; files.launch(arrayOf("audio/*", "application/octet-stream", "video/mp4"))
+            choosing = false; files.launch(arrayOf("*/*"))
         }
         SourceButton(shades.getOrElse(3) { shades.last() }, com.example.readalong.R.drawable.ic_headphones, "Import from Audible", null, true, Modifier.heightIn(min = 64.dp), large = true) {
             choosing = false; audible = true
