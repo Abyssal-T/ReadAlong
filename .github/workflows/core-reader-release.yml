@@ -1,0 +1,106 @@
+name: ReadAlong Core Android APK
+
+# main produces a signed, installable APK artifact.
+# A v* tag additionally publishes that APK to GitHub Releases.
+on:
+  push:
+    branches: [edition/core-reader-only]
+    tags: ["core-v*"]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/PULL_REQUEST_TEMPLATE/**"
+  workflow_dispatch:
+
+# A newer push to the same ref supersedes an older build. This prevents
+# every commit in a rapid series from consuming a full Android build runner.
+# Branch and tag refs use separate groups, so a tagged release is not
+# cancelled by an unrelated main-branch push.
+concurrency:
+  group: android-apk-core-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Test, build and sign Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Accept Android SDK licenses
+        run: |
+          sdkmanager="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests
+        run: ./gradlew --no-configuration-cache :app:testGithubDebugUnitTest :app:compileGithubDebugAndroidTestKotlin
+
+      - name: Build release APK
+        run: ./gradlew --no-configuration-cache :app:assembleGithubRelease
+
+      - name: Align, sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.READALONG_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.READALONG_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo "::error::READALONG_KEYSTORE_BASE64 secret is missing"; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "::error::READALONG_KEYSTORE_PASSWORD secret is missing"; exit 1; }
+          printf "%s" "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/readalong.keystore"
+          test -s "$RUNNER_TEMP/readalong.keystore" || { echo "::error::Decoded keystore is empty"; exit 1; }
+          version=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          unsigned=$(find app/build/outputs/apk/github/release -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$unsigned" || { echo "::error::APK was not produced"; exit 1; }
+          "$tools/zipalign" -f -p 4 "$unsigned" aligned.apk
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/readalong.keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias readalong-release --key-pass env:KEYSTORE_PASSWORD --out "ReadAlong-$version.apk" aligned.apk
+          verification=$("$tools/apksigner" verify --verbose --print-certs "ReadAlong-$version.apk")
+          printf '%s\\n' "$verification"
+          expected_cert="369f7ece720edc478b4f55335bdb342bb0a6177af434cb1afb66077623c06153"
+          printf '%s\\n' "$verification" | grep -qi "$expected_cert" || { echo "::error::APK certificate does not match the permanent ReadAlong signing key"; exit 1; }
+          sha256sum "ReadAlong-$version.apk" > "ReadAlong-$version.apk.sha256"
+          rm -f "$RUNNER_TEMP/readalong.keystore" aligned.apk
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReadAlong-Core-${{ env.VERSION }}-signed
+          path: |
+            ReadAlong-Core-${{ env.VERSION }}.apk
+            ReadAlong-${{ env.VERSION }}.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/core-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: core-v${{ env.VERSION }}
+          name: ReadAlong Core ${{ env.VERSION }}
+          draft: false
+          prerelease: ${{ contains(env.VERSION, 'preview') }}
+          generate_release_notes: true
+          overwrite_files: true
+          files: |
+            ReadAlong-${{ env.VERSION }}.apk
+            ReadAlong-${{ env.VERSION }}.apk.sha256
