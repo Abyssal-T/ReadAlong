@@ -82,8 +82,6 @@ class ReadAlongApplication : Application() {
         com.example.readalong.data.diagnostics.DebugLog.record(this, "lifecycle", "Application process started; model=${android.os.Build.MODEL}; sdk=${android.os.Build.VERSION.SDK_INT}")
         com.example.readalong.data.diagnostics.BackgroundFailures.install(this)
         if (processName != packageName) return
-        com.example.readalong.data.generator.GeneratorJobSyncScheduler.schedule(this)
-        com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(this)
         com.example.readalong.ui.about.AppLanguage.load(this)
         // Audible books saved in ReadAlong's own storage by 0.49.0/0.49.1 move to shared Documents, where an uninstall can't delete them.
         Thread({ runCatching { com.example.readalong.data.importing.OwnFolderProvider.migrate(this) } }, "own-folder-migration").start()
@@ -98,7 +96,6 @@ class ReadAlongApplication : Application() {
             override fun onActivityStopped(activity: android.app.Activity) {
                 startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
                 isForeground = startedActivityCount > 0
-                if (!isForeground) com.example.readalong.data.generator.GeneratorJobSyncScheduler.enqueueNow(this@ReadAlongApplication)
                 com.example.readalong.data.diagnostics.DebugLog.record(this@ReadAlongApplication, "lifecycle", "Activity stopped: ${activity.javaClass.simpleName}")
                 if (com.example.readalong.ui.launch.LaunchAppearance.activityStopped()) applicationScope.launch {
                     try { com.example.readalong.ui.launch.LaunchAppearance.flush(this@ReadAlongApplication) }
