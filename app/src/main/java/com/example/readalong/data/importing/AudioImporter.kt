@@ -82,12 +82,18 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
     /** An EPUB was added or found beside the audio; unlike [matchedEpub] this doesn't import it. */
     suspend fun hasFolderEpub(bookId: String) = database.importedEpubDao().find(bookId) != null || books.metadata("folder_epub:$bookId") != null
 
-    fun persist(uri: Uri) {
-        // Write access too where it was granted, so listening progress can be saved beside the book.
-        try { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-        catch (_: SecurityException) {
-            try { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            catch (_: SecurityException) { error("This provider cannot keep access to the selection. Choose a file or folder from device storage.") }
+    fun persist(uri: Uri, write: Boolean = false) {
+        // Individual audiobook files are read-only inputs. Requesting write access to a file
+        // provider is unnecessary and can fail on providers that intentionally grant read-only.
+        val requested = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            (if (write) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+        try {
+            resolver.takePersistableUriPermission(uri, requested)
+        } catch (failure: SecurityException) {
+            // Do not silently keep a transient grant: the database would then contain a URI
+            // that stops working after the activity/process or device lifecycle changes.
+            val access = if (write) "read/write" else "read"
+            error("Android did not grant persistent $access access to this selection. Choose it again using the system file picker.")
         }
     }
 
@@ -140,7 +146,7 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
     suspend fun addFolder(uri: Uri, mode: FolderMode, persistAccess: Boolean = true, restoreDeleted: Boolean = mode == FolderMode.ONE_BOOK, restore: Set<String> = emptySet()): ImportResult = withContext(Dispatchers.IO) {
         debug("audio-folder-import-start", "Folder import requested; mode=${mode.name}; restoreDeleted=${restoreDeleted}")
         try {
-            if (persistAccess) persist(uri)
+            if (persistAccess) persist(uri, write = true)
             val root = requireNotNull(DocumentFile.fromTreeUri(context, uri)) { "Couldn't open this folder." }
             folderLock.withLock {
                 media.folder(uri.toString())?.takeIf { it.mode != mode.name }?.let { dropFolderBooks(it.uri) }
@@ -657,9 +663,19 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
 
     internal fun sourceIdentity(uri: Uri): String = LibraryExclusions.source(uri)
 
-    private fun displayName(uri: Uri): String = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-        if (it.moveToFirst()) it.getString(0) else null
-    } ?: uri.lastPathSegment ?: "Audiobook"
+    private fun displayName(uri: Uri): String {
+        val queried = runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0)?.takeIf(String::isNotBlank) else null
+            }
+        }.getOrNull()
+        // Some document providers omit DISPLAY_NAME or expose only an opaque document ID
+        // as the URI's last segment. DocumentFile asks the provider for its actual name.
+        val providerName = runCatching { DocumentFile.fromSingleUri(context, uri)?.name }.getOrNull()
+        return queried ?: providerName?.takeIf(String::isNotBlank)
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.contains('.') }
+            ?: "Audiobook"
+    }
 
     private companion object {
         val DISC = Regex("(?i)^(cd|disc|disk|part)\\s*[-_ ]?\\d+.*")
