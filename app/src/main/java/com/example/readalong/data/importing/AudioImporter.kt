@@ -437,7 +437,10 @@ class AudioImporter(private val context: Context, private val database: ReadAlon
     private data class Metadata(val source: Source, val title: String?, val album: String?, val author: String?, val duration: Long?, val art: ByteArray?, val chapters: List<AudioChapter> = emptyList())
 
     private fun metadata(source: Source): Metadata {
-        resolver.openFileDescriptor(source.uri, "r")?.use { } ?: error("Audio file can't be opened.")
+        // Do not require a ParcelFileDescriptor just to accept a document. Some SAF/cloud
+        // providers expose a readable stream but cannot provide a seekable descriptor.
+        // MediaMetadataRetriever can resolve the content URI itself; chapter extraction below
+        // is optional and must never make an otherwise readable audiobook unimportable.
         val retriever = MediaMetadataRetriever()
         val metadata = try {
             retriever.setDataSource(context, source.uri)
