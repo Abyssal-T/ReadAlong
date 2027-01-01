@@ -44,7 +44,7 @@ fun rememberAddAudiobooks(model: ImportViewModel, origin: String, onAdded: () ->
     // Do not preselect Downloads. Android blocks tree grants to the Downloads directory
     // itself on modern versions, which makes the picker appear broken before the user can
     // choose a valid child folder. Let the system picker open at its neutral starting point.
-    return { picker.launch() }
+    return { picker.launch(null) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
