@@ -36,9 +36,6 @@ import com.example.readalong.ui.library.LibraryViewModel
 private object Routes {
     const val Library = "library"
     const val About = "about"
-    const val Generator = "generator"
-    const val GeneratorCredentials = "generator-credentials"
-    const val GeneratorAnalysis = "generator-analysis"
     const val Book = "book/{bookId}?fromMini={fromMini}"
 }
 
@@ -226,34 +223,7 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
         }
         composable("settings") { entry ->
             com.example.readalong.ui.about.SettingsScreen(app, { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
-                { navController.navigate("speech-model") }, { navController.navigate(Routes.About) }, { navController.navigate("link") }, { navController.navigate(Routes.Generator) })
-        }
-        composable(Routes.Generator) { entry ->
-            com.example.readalong.ui.generator.GeneratorScreen(
-                app,
-                onBack = { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
-                onCredentials = { navController.navigate(Routes.GeneratorCredentials) { launchSingleTop = true } },
-                onAnalysis = { navController.navigate(Routes.GeneratorAnalysis) { launchSingleTop = true } },
-            )
-        }
-        composable("generator/from/{bookId}", arguments = listOf(navArgument("bookId") { type = NavType.StringType })) { entry ->
-            com.example.readalong.ui.generator.GeneratorScreen(
-                app,
-                onBack = { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
-                onCredentials = { navController.navigate(Routes.GeneratorCredentials) { launchSingleTop = true } },
-                onAnalysis = { navController.navigate(Routes.GeneratorAnalysis) { launchSingleTop = true } },
-                initialBookId = entry.arguments?.getString("bookId"),
-            )
-        }
-        composable(Routes.GeneratorAnalysis) { entry ->
-            com.example.readalong.ui.generator.GeneratorAnalysisScreen(app) {
-                if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
-            }
-        }
-        composable(Routes.GeneratorCredentials) { entry ->
-            com.example.readalong.ui.generator.GeneratorCredentialsScreen(app) {
-                if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
-            }
+                { navController.navigate("speech-model") }, { navController.navigate(Routes.About) }, { navController.navigate("link") })
         }
         composable("link") { entry ->
             com.example.readalong.ui.link.LinkScreen(app) { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() }
