@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
@@ -68,13 +69,18 @@ class ImportedEpubRepository(private val context: Context, private val database:
         try {
             context.contentResolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "The EPUB could not be opened. Choose it again." }
-                file.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024); var count = 0L
+                FileOutputStream(file).use { output ->
+                    val buffer = ByteArray(256 * 1024); var count = 0L
                     while (true) {
                         coroutineContext.ensureActive()
                         val n = input.read(buffer); if (n < 0) break
-                        count += n; require(count <= 512L * 1024 * 1024) { "This EPUB is too large (limit 512 MB)." }; output.write(buffer, 0, n)
+                        count = Math.addExact(count, n.toLong())
+                        require(count <= 512L * 1024 * 1024) { "This EPUB is too large (limit 512 MB)." }
+                        output.write(buffer, 0, n)
                     }
+                    output.flush()
+                    output.fd.sync()
+                    require(count > 0L) { "The selected EPUB is empty. Choose the original .epub file again." }
                 }
             }
             val job = coroutineContext[Job]
