@@ -26,6 +26,6 @@ object WhistleKeywords {
             words.forEach { terms += it }
             if (terms.size >= limit) break
         }
-        return terms.asSequence().filter { it.length in 3..48 }.take(limit).joinToString("\\n")
+        return terms.asSequence().filter { it.length in 3..48 }.take(limit).joinToString("\n")
     }
 }
