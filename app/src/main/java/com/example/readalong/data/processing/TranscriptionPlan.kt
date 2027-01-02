@@ -5,6 +5,43 @@ import com.example.readalong.data.local.*
 import com.example.readalong.data.reading.DemoTranscript
 import com.example.readalong.domain.transcription.TranscriptionInput
 
+/** Resolves user-entered story chapter numbers against embedded chapter titles.
+ * If titles carry explicit chapter numbers (e.g. "Chapter 200 - ..."), those numbers
+ * win over the audiobook list position. Positional selection is retained for unnumbered titles.
+ */
+object AudioChapterRange {
+    private val leadingNumber = Regex("(?i)^\\\\s*(?:(?:chapter|ch\\\\.?|part|book)\\\\s*[-#:]?\\\\s*(\\\\d+)\\\\b|(\\\\d+)\\\\s*[-.:)] )".replace("[-.:)] ", "[-.:)]"))
+
+    fun resolve(chapters: List<AudioChapterEntity>, first: Int, last: Int): List<AudioChapterEntity> {
+        require(first >= 1 && last >= first) { "Enter a valid inclusive chapter range." }
+        val numbered = chapters.map { chapter ->
+            val match = leadingNumber.find(chapter.title.trim())
+            chapter to (match?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.toIntOrNull())
+        }
+        val hasNumbers = numbered.any { it.second != null }
+        if (hasNumbers) {
+            val firstMatches = numbered.withIndex().filter { it.value.second == first }
+            val lastMatches = numbered.withIndex().filter { it.value.second == last }
+            require(firstMatches.size == 1 && lastMatches.size == 1) {
+                "Couldn't uniquely find story chapters $first and $last in the audiobook's embedded chapter titles."
+            }
+            val start = firstMatches.single().index
+            val end = lastMatches.single().index
+            require(end >= start) { "The selected audiobook chapters are not in story order." }
+            val selected = numbered.subList(start, end + 1)
+            require(selected.all { it.second != null } &&
+                selected.map { it.second!! } == (first..last).toList()) {
+                "The embedded audiobook chapter numbers between $first and $last are incomplete or out of order."
+            }
+            return selected.map { it.first }
+        }
+        require(last <= chapters.size) {
+            "The audiobook has ${chapters.size} embedded chapters; the selected range is $first–$last."
+        }
+        return chapters.subList(first - 1, last)
+    }
+}
+
 object TranscriptionPlan {
     const val CHUNK_MS = 30_000L
     suspend fun inputs(database: ReadAlongDatabase, bookId: String): List<TranscriptionInput> {
@@ -41,10 +78,7 @@ object TranscriptionPlan {
             require(parts.size == 2) { "Invalid audiobook chapter range." }
             val first = requireNotNull(parts[0].toIntOrNull()) { "Invalid audiobook chapter range." }
             val last = requireNotNull(parts[1].toIntOrNull()) { "Invalid audiobook chapter range." }
-            require(first >= 1 && last >= first && last <= chapters.size) {
-                "The audiobook has ${chapters.size} indexed chapters; the selected range is $first–$last."
-            }
-            val selected = chapters.subList(first - 1, last)
+            val selected = AudioChapterRange.resolve(chapters, first, last)
             val byFile = chapters.groupBy { it.fileId }
             val inputs = ArrayList<TranscriptionInput>()
             for (chapter in selected) {
