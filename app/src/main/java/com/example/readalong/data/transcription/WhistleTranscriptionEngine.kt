@@ -13,7 +13,8 @@ class WhistleTranscriptionEngine(private val context: Context, private val store
     private val connection: RecognitionConnection = RecognitionConnection(context),
     /** A [TranscriptionLanguages] code; "auto" lets Whistle detect the language. */
     private val language: String = TranscriptionLanguages.AUTO,
-    private val onProgress: suspend (String) -> Unit = {}) : TranscriptionEngine {
+    private val onProgress: suspend (String) -> Unit = {},
+    private val keywords: String = "") : TranscriptionEngine {
     /**
      * Keeps the recognition service bound across a sequence of bounded windows. The caller still
      * decodes and commits each window separately; this only avoids repeatedly starting the model
@@ -21,7 +22,7 @@ class WhistleTranscriptionEngine(private val context: Context, private val store
      */
     suspend fun <T> withPersistentSession(block: suspend (WhistleTranscriptionEngine) -> T): T =
         connection.withSession { session ->
-            block(WhistleTranscriptionEngine(context, store, id, session, language, onProgress))
+            block(WhistleTranscriptionEngine(context, store, id, session, language, onProgress, keywords))
         }
 
     override fun transcribe(input: TranscriptionInput) = flow {
@@ -54,13 +55,18 @@ class WhistleTranscriptionEngine(private val context: Context, private val store
                     try { connection.transcribe(
                         model, pcm, backend = store.spec(id).backend,
                         language = TranscriptionLanguages.forEngine(language),
+                        keywords = keywords.takeIf { it.isNotBlank() },
                         cpuThreads = (context.applicationContext as? com.example.readalong.ReadAlongApplication)
                             ?.appPreferences?.preferences?.first()?.transcriptionCpuThreads ?: 0,
                         onProgress = { updates.trySend(it) },
                     ) }
                     finally { updates.close(); reporter.join() }
                 }
-                android.util.Log.d("ReadAlongPerf", "recognition_ms=${android.os.SystemClock.elapsedRealtime() - recognitionBegan}")
+                val recognitionMs = android.os.SystemClock.elapsedRealtime() - recognitionBegan
+                runCatching {
+                    val metrics = org.json.JSONObject(json)
+                    android.util.Log.i("ReadAlongPerf", "recognition_ms=$recognitionMs whistle_ttft_ms=${metrics.optDouble("ttft_ms", -1.0)} whistle_decode_tps=${metrics.optDouble("decode_tps", -1.0)} detected_language=${metrics.optString("language", "unknown")} keyword_count=${keywords.lineSequence().count { it.isNotBlank() }}")
+                }.onFailure { android.util.Log.d("ReadAlongPerf", "recognition_ms=$recognitionMs whistle_metrics_unavailable") }
                 onProgress("Saving recognized text…")
                 WhistleResult.segments(json, input.copy(endMs = minOf(input.endMs, input.startMs + decodedMs))).forEach { emit(it) }
             }
