@@ -45,7 +45,7 @@ import com.example.readalong.ui.components.navSharedCover
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, onCollapse: () -> Unit, onFinished: (Boolean) -> Unit, reading: com.example.readalong.ui.reading.ReadingViewModel, onSpeechModel: () -> Unit, onFollow: () -> Unit, onFolders: () -> Unit = {}, onQueue: () -> Unit = {}, onActivateTts: () -> Unit = {}, onSwitchEdition: (String) -> Unit = {}) {
+fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, onCollapse: () -> Unit, onFinished: (Boolean) -> Unit, reading: com.example.readalong.ui.reading.ReadingViewModel, onSpeechModel: () -> Unit, onFollow: () -> Unit, onFolders: () -> Unit = {}, onQueue: () -> Unit = {}, onSwitchEdition: (String) -> Unit = {}) {
     LaunchedEffect(book.id) { reading.warmPreview() }
     val appSettings = com.example.readalong.ui.theme.LocalAppSettings.current
     var showText by rememberSaveable(book.id) { mutableStateOf(appSettings.openingView != "COVER") }
@@ -180,12 +180,7 @@ fun PlayerScreen(book: Book, state: PlaybackState, playback: PlaybackControls, o
                                 colors = MenuDefaults.itemColors(textColor = colors.onPrimaryContainer, leadingIconColor = colors.onPrimaryContainer),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp).clip(RoundedCornerShape(12.dp))
                                     .background(colors.primaryContainer).testTag("menu_add_epub"))
-                            if (epub != null) DropdownMenuItem(
-                                text = { Text(tr("Activate TTS · create a generated audiobook"), fontWeight = FontWeight.SemiBold) },
-                                leadingIcon = { menuIcon(R.drawable.ic_headphones) },
-                                onClick = { menu = false; onActivateTts() },
-                                modifier = Modifier.testTag("menu_activate_tts"),
-                            )
+
                             pairedBookId?.let { pairedId -> DropdownMenuItem(
                                 text = { Text(tr(pairedBookAction)) },
                                 leadingIcon = { menuIcon(R.drawable.ic_book) },
