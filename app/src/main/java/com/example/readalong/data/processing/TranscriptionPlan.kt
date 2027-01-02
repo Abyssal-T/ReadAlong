@@ -15,27 +15,89 @@ object TranscriptionPlan {
         val files = database.mediaDao().audioFiles(bookId)
         check(files.isNotEmpty()) { "No audio is available for this book. Restore its file access." }
         val chapters = database.mediaDao().chapters(bookId)
-        val inputs = mutableListOf<TranscriptionInput>()
+        val range = database.bookDao().metadata("epub_audio_chapter_range:$bookId")
+        return buildAudioInputs(bookId, files, chapters, range)
+    }
+
+    /** Builds only the selected embedded audiobook chapters when a range is configured. */
+    internal fun buildAudioInputs(
+        bookId: String,
+        files: List<AudioFileEntity>,
+        chapters: List<AudioChapterEntity>,
+        rangeSetting: String?,
+    ): List<TranscriptionInput> {
+        check(files.isNotEmpty()) { "No audio is available for this book. Restore its file access." }
+        val durations = files.associate { file ->
+            file.id to requireNotNull(file.durationMs) {
+                "ReadAlong couldn't read this book's length. Play it for a moment, then try again."
+            }.also { check(it > 0) }
+        }
+        val offsets = HashMap<String, Long>()
         var bookOffset = 0L
+        files.forEach { file -> offsets[file.id] = bookOffset; bookOffset += durations.getValue(file.id) }
+
+        if (!rangeSetting.isNullOrBlank()) {
+            val parts = rangeSetting.split(':')
+            require(parts.size == 2) { "Invalid audiobook chapter range." }
+            val first = parts[0].toIntOrNull() ?: error("Invalid audiobook chapter range.")
+            val last = parts[1].toIntOrNull() ?: error("Invalid audiobook chapter range.")
+            require(first >= 1 && last >= first && last <= chapters.size) {
+                "The audiobook has ${chapters.size} indexed chapters; the selected range is $first–$last."
+            }
+            val selected = chapters.subList(first - 1, last)
+            val byFile = chapters.groupBy { it.fileId }
+            val inputs = ArrayList<TranscriptionInput>()
+            for (chapter in selected) {
+                val duration = durations[chapter.fileId]
+                    ?: error("Audiobook chapter ${chapter.ordinal + 1} refers to a missing audio file.")
+                val start = chapter.startMs
+                val nextStart = byFile[chapter.fileId].orEmpty()
+                    .firstOrNull { it.startMs > start }?.startMs
+                val end = minOf(chapter.endMs ?: nextStart ?: duration, duration)
+                require(start >= 0 && start < duration && end > start) {
+                    "Audiobook chapter ${chapter.ordinal + 1} has invalid timestamps."
+                }
+                var position = start
+                while (position < end) {
+                    val chunkEnd = minOf(position + CHUNK_MS, end)
+                    inputs += TranscriptionInput(
+                        bookId, chapter.id, files.first { it.id == chapter.fileId }.uri,
+                        offsets.getValue(chapter.fileId) + position,
+                        offsets.getValue(chapter.fileId) + chunkEnd, false, position
+                    )
+                    position = chunkEnd
+                }
+            }
+            return inputs.sortedBy { it.startMs }.also { result ->
+                require(result.zipWithNext().all { (a, b) -> a.endMs <= b.startMs }) {
+                    "Selected audiobook chapters have overlapping timestamps; refusing an ambiguous transcription plan."
+                }
+            }
+        }
+
+        val inputs = mutableListOf<TranscriptionInput>()
         for (file in files) {
-            val duration = requireNotNull(file.durationMs) { "ReadAlong couldn't read this book's length. Play it for a moment, then try again." }
-            check(duration > 0)
+            val duration = durations.getValue(file.id)
+            val fileChapters = chapters.filter { it.fileId == file.id }.sortedBy { it.startMs }
             var position = 0L
             while (position < duration) {
-                val chapter = chapters.filter { it.fileId == file.id && it.startMs <= position }.lastOrNull()
-                val nextChapter = chapters.firstOrNull { it.fileId == file.id && it.startMs > position }?.startMs ?: duration
+                val chapter = fileChapters.lastOrNull { it.startMs <= position }
+                val nextChapter = fileChapters.firstOrNull { it.startMs > position }?.startMs ?: duration
                 val end = minOf(position + CHUNK_MS, duration, nextChapter)
-                inputs += TranscriptionInput(bookId, chapter?.id ?: file.id, file.uri, bookOffset + position, bookOffset + end, false, position)
+                require(end > position) { "Audiobook chapter timestamps do not advance." }
+                inputs += TranscriptionInput(bookId, chapter?.id ?: file.id, file.uri,
+                    offsets.getValue(file.id) + position, offsets.getValue(file.id) + end, false, position)
                 position = end
             }
-            bookOffset += duration
         }
         return inputs
     }
+
     suspend fun fingerprint(database: ReadAlongDatabase, bookId: String): String {
         val identity = org.json.JSONArray().apply {
             database.mediaDao().audioFiles(bookId).forEach { put(org.json.JSONArray(listOf(it.id, it.uri, it.ordinal, it.durationMs))) }
             database.mediaDao().chapters(bookId).forEach { put(org.json.JSONArray(listOf(it.id, it.fileId, it.ordinal, it.startMs, it.endMs))) }
+            put(database.bookDao().metadata("epub_audio_chapter_range:$bookId") ?: "")
         }.toString()
         return java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
     }
