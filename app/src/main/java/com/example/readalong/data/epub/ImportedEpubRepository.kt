@@ -621,7 +621,27 @@ class ImportedEpubRepository(private val context: Context, private val database:
             }
             Pair(version?.transcriptRevision ?: 0L, rows)
         }
-        val segments = snapshot.second
+        val allSegments = snapshot.second
+        // The range is indexed against the embedded audiobook chapter order (the same
+        // numbering VLC displays), not against EPUB spine/chapter numbering.
+        val rangeSetting = database.bookDao().metadata("epub_audio_chapter_range:$bookId")
+        val segments = if (rangeSetting.isNullOrBlank()) allSegments else {
+            val parts = rangeSetting.split(':')
+            val firstChapter = parts.getOrNull(0)?.toIntOrNull() ?: error("Invalid audiobook chapter range.")
+            val lastChapter = parts.getOrNull(1)?.toIntOrNull() ?: error("Invalid audiobook chapter range.")
+            val audioChapters = database.mediaDao().chapters(bookId)
+            require(firstChapter >= 1 && lastChapter >= firstChapter && lastChapter <= audioChapters.size) {
+                "The audiobook has ${audioChapters.size} indexed chapters; the selected range is $firstChapter–$lastChapter."
+            }
+            val rangeStartMs = audioChapters[firstChapter - 1].startMs
+            val lastChapterEntity = audioChapters[lastChapter - 1]
+            val rangeEndMs = lastChapterEntity.endMs
+                ?: audioChapters.getOrNull(lastChapter)?.startMs
+                ?: database.bookDao().findBook(bookId)?.durationMs
+                ?: Long.MAX_VALUE
+            require(rangeEndMs > rangeStartMs) { "The selected audiobook chapter range has invalid timestamps." }
+            allSegments.filter { it.endMs > rangeStartMs && it.startMs < rangeEndMs }
+        }
         val tokenPattern = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
         val speechTokenCounts = IntArray(segments.size) { tokenPattern.findAll(segments[it].text).count() }
         val totalSpeechTokens = speechTokenCounts.sum()
@@ -645,9 +665,9 @@ class ImportedEpubRepository(private val context: Context, private val database:
             val revision = database.readingDao().findVersion(bookId)?.transcriptRevision ?: 0L
             if (revision == snapshot.first) return true
             if (database.processingDao().find(bookId)?.workId != snapshotWorkId) return false
-            val current = database.readingDao().alignmentSegments(bookId, segments.size, 0)
+            val current = database.readingDao().alignmentSegments(bookId, allSegments.size, 0)
                 .map { TranscriptSegment(it.id, it.bookId, it.chapterId, it.startMs, it.endMs, it.text, it.confidence) }
-            return current == segments
+            return current == allSegments
         }
 
         /** Publish only one bounded group; manual sync points always win over automatic anchors. */
