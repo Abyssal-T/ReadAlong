@@ -59,24 +59,6 @@ class EpubAligner {
         val mapped = IntArray(speech.size) { -1 }; val scores = FloatArray(speech.size)
         val anchored = BooleanArray(speech.size)
         val width = 4
-        // Both phrase indexes are scoped here so they can be collected before the gap pass.
-        val pairs = run {
-            val bookPhrases = phrases(book, width, checkpoint)
-            val speechPhrases = phrases(speech, width, checkpoint)
-            // Packed (speech shl 32 | book): speech positions are unique, so sorting by value sorts by speech.
-            val found = LongArray(max(0, speech.size - width + 1)); var count = 0
-            speechPhrases.forEach { hash, s ->
-                val b = bookPhrases[hash]
-                if (!(s < 0 || b < 0 || (0 until width).any { speech[s + it].value != book[b + it].value })) found[count++] = (s.toLong() shl 32) or b.toLong()
-            }
-            found.copyOf(count).also { it.sort() }
-        }
-        val chain = monotonic(pairs)
-        val anchors = mutableListOf<Pair<Int, Int>>()
-        chain.forEach { packed ->
-            val pair = Pair((packed ushr 32).toInt(), packed.toInt())
-            if (anchors.isEmpty() || (pair.first >= anchors.last().first + width && pair.second >= anchors.last().second + width)) anchors += pair
-        }
         fun gap(s0: Int, s1: Int, b0: Int, b1: Int) {
             checkpoint()
             val n = s1 - s0; val m = b1 - b0
@@ -106,19 +88,63 @@ class EpubAligner {
                 }
             }
         }
-        if (anchors.isEmpty()) {
-            // Small matching excerpts can still align, but a short phrase is never globally searched.
-            if (speech.size <= 256 && book.size <= 256 && abs(speech.size - book.size) <= 2) gap(0, speech.size, 0, book.size)
-        } else {
-            val first = anchors.first()
-            gap(max(0, first.first - 128), first.first, max(0, first.second - 128), first.second)
-            anchors.forEachIndexed { index, (s, b) ->
-                checkpoint()
-                for (k in 0 until width) { mapped[s + k] = b + k; scores[s + k] = 1f; anchored[s + k] = true }
-                if (index + 1 < anchors.size) gap(s + width, anchors[index + 1].first, b + width, anchors[index + 1].second)
+
+        // The common case for an audiobook made from this exact EPUB: find the complete
+        // normalized EPUB token run in the transcript with KMP. This is linear-time and
+        // avoids building two large phrase hash tables and a monotonic-chain buffer.
+        val exactStart = exactSubsequence(book, speech, checkpoint)
+        if (exactStart >= 0) {
+            for (index in book.indices) {
+                if (index % 2048 == 0) checkpoint()
+                val speechIndex = exactStart + index
+                mapped[speechIndex] = index
+                scores[speechIndex] = 1f
+                anchored[speechIndex] = true
             }
-            val last = anchors.last()
-            gap(last.first + width, min(speech.size, last.first + width + 128), last.second + width, min(book.size, last.second + width + 128))
+        } else {
+            // Approximate path for narration differences, ASR errors, or abridged editions.
+            val pairs = run {
+                val bookPhrases = phrases(book, width, checkpoint)
+                val speechPhrases = phrases(speech, width, checkpoint)
+                val found = LongArray(max(0, speech.size - width + 1)); var count = 0
+                speechPhrases.forEach { hash, speechAt ->
+                    val bookAt = bookPhrases[hash]
+                    if (!(speechAt < 0 || bookAt < 0 ||
+                            (0 until width).any { speech[speechAt + it].value != book[bookAt + it].value })) {
+                        found[count++] = (speechAt.toLong() shl 32) or bookAt.toLong()
+                    }
+                }
+                found.copyOf(count).also { it.sort() }
+            }
+            val chain = monotonic(pairs)
+            val anchors = mutableListOf<Pair<Int, Int>>()
+            chain.forEach { packed ->
+                val pair = Pair((packed ushr 32).toInt(), packed.toInt())
+                if (anchors.isEmpty() || (pair.first >= anchors.last().first + width &&
+                        pair.second >= anchors.last().second + width)) anchors += pair
+            }
+            if (anchors.isEmpty()) {
+                if (speech.size <= 256 && book.size <= 256 && abs(speech.size - book.size) <= 2) {
+                    gap(0, speech.size, 0, book.size)
+                }
+            } else {
+                val first = anchors.first()
+                gap(max(0, first.first - 128), first.first, max(0, first.second - 128), first.second)
+                anchors.forEachIndexed { index, (speechAt, bookAt) ->
+                    checkpoint()
+                    for (k in 0 until width) {
+                        mapped[speechAt + k] = bookAt + k
+                        scores[speechAt + k] = 1f
+                        anchored[speechAt + k] = true
+                    }
+                    if (index + 1 < anchors.size) {
+                        gap(speechAt + width, anchors[index + 1].first, bookAt + width, anchors[index + 1].second)
+                    }
+                }
+                val last = anchors.last()
+                gap(last.first + width, min(speech.size, last.first + width + 128),
+                    last.second + width, min(book.size, last.second + width + 128))
+            }
         }
         val timedWordsBySegment = segments.map { segment ->
             var cursor = 0
@@ -237,6 +263,33 @@ class EpubAligner {
         }
         return result
     }
+    /** Returns the only exact occurrence of the EPUB token sequence in the transcript, or -1. */
+    private fun exactSubsequence(book: List<Token>, speech: List<Token>, checkpoint: () -> Unit): Int {
+        if (book.isEmpty() || speech.size < book.size) return -1
+        val prefix = IntArray(book.size)
+        var matched = 0
+        for (index in 1 until book.size) {
+            while (matched > 0 && book[index].value != book[matched].value) matched = prefix[matched - 1]
+            if (book[index].value == book[matched].value) matched++
+            prefix[index] = matched
+            if (index % 4096 == 0) checkpoint()
+        }
+        var found = -1
+        matched = 0
+        for (index in speech.indices) {
+            while (matched > 0 && speech[index].value != book[matched].value) matched = prefix[matched - 1]
+            if (speech[index].value == book[matched].value) matched++
+            if (matched == book.size) {
+                val start = index - book.size + 1
+                if (found >= 0) return -1 // repeated complete passages are not safe to choose arbitrarily
+                found = start
+                matched = prefix[matched - 1]
+            }
+            if (index % 4096 == 0) checkpoint()
+        }
+        return found
+    }
+
     private fun phrases(tokens: List<Token>, width: Int, checkpoint: () -> Unit): PhraseIndex {
         val result = PhraseIndex(tokens.size - width + 1)
         for (i in 0..tokens.size - width) {
