@@ -139,7 +139,7 @@ class AudiobookTranscriptionService : Service() {
                                 val budget = com.example.readalong.domain.transcription.TranscriptionBatch()
                                 val language = app.appPreferences.preferences.first().transcriptionLanguage
                                 val keywordHeadings = app.database.importedEpubDao().find(book)?.let { edition ->
-                                    app.database.importedEpubDao().chapterSummaryBlocks(book, edition.editionId).map { it.text }
+                                    app.database.importedEpubDao().keywordHeadings(book, edition.editionId)
                                 }.orEmpty()
                                 val keywords = WhistleKeywords.fromHeadings(keywordHeadings)
                                 val engine = WhistleTranscriptionEngine(
