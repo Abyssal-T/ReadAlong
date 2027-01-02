@@ -17,7 +17,7 @@ object AudioChapterRange {
             leadingNumber.find(chapter.title.trim())?.groupValues?.drop(1)
                 ?.firstOrNull { it.isNotBlank() }?.toIntOrNull()
         }
-        return if (numbers.size == chapters.size && numbers.isNotEmpty()) numbers.minOrNull()!! to numbers.maxOrNull()!! else null
+        return if (numbers.isNotEmpty()) numbers.minOrNull()!! to numbers.maxOrNull()!! else null
     }
 
     fun resolve(chapters: List<AudioChapterEntity>, first: Int, last: Int): List<AudioChapterEntity> {
