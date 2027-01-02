@@ -243,7 +243,7 @@ class EpubAligner {
             confidence[index]?.average()?.toFloat() ?: 0f,
             wordOutput[index].orEmpty().distinctBy { it.start to it.end }.sortedBy { it.startMs },
         ) },
-            matchedSegments, segments.size, matchedTokens, speech.size)
+            matchedSegments, segments.size, matchedTokens, speech.size, exactStart >= 0)
     }
 
     private data class Token(val value: String, val owner: Int, val start: Int, val end: Int)
@@ -385,7 +385,8 @@ data class AlignedBlock(
     val confidence: Float,
     val words: List<AlignedWord> = emptyList(),
 )
-data class AlignmentResult(val blocks: List<AlignedBlock>, val matchedSegments: Int, val totalSegments: Int, val matchedTokens: Int, val totalTokens: Int) {
+data class AlignmentResult(val blocks: List<AlignedBlock>, val matchedSegments: Int, val totalSegments: Int, val matchedTokens: Int, val totalTokens: Int,
+    val exactTextMatch: Boolean = false) {
     val coverage: Float get() = if (totalTokens == 0) 0f else matchedTokens.toFloat() / totalTokens
     val useful: Boolean get() = coverage >= .35f && (matchedSegments >= 2 || matchedTokens >= 12)
 }
