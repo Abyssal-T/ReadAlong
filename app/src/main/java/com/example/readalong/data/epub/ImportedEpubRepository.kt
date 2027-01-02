@@ -637,8 +637,14 @@ class ImportedEpubRepository(private val context: Context, private val database:
             val firstAudioChapter = selectedAudioChapters.first()
             val lastChapterEntity = selectedAudioChapters.last()
             val rangeStartMs = firstAudioChapter.startMs
+            val lastAudioIndex = audioChapters.indexOfFirst { it.id == lastChapterEntity.id }
             val rangeEndMs = lastChapterEntity.endMs
-                ?: audioChapters.getOrNull(lastChapter)?.startMs
+                ?: audioChapters.getOrNull(lastAudioIndex + 1)?.takeIf { it.fileId == lastChapterEntity.fileId }?.startMs
+                ?: database.mediaDao().audioFiles(bookId).firstOrNull { it.id == lastChapterEntity.fileId }?.durationMs
+                    ?.let { duration -> audioChapters.filter { it.fileId == lastChapterEntity.fileId }.firstOrNull()?.let { first ->
+                        val precedingFiles = database.mediaDao().audioFiles(bookId).takeWhile { it.id != first.fileId }
+                        precedingFiles.sumOf { it.durationMs ?: 0L } + duration
+                    } }
                 ?: database.bookDao().findBook(bookId)?.durationMs
                 ?: Long.MAX_VALUE
             require(rangeEndMs > rangeStartMs) { "The selected audiobook chapter range has invalid timestamps." }
