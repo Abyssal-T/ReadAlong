@@ -64,19 +64,8 @@ data class AppPreferences(
     val resetVolume: Int = 40,
     /** The language Whistle transcribes in: a [com.example.readalong.domain.transcription.TranscriptionLanguages] code, or "auto" to detect it. */
     val transcriptionLanguage: String = com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO,
-    /** Text-analysis provider policy; speech synthesis remains independently local. */
-    val generatorAnalysisMode: String = "LOCAL_ONLY",
-    val generatorCloudAllowed: Boolean = false,
-    val generatorCloudFallbackAllowed: Boolean = false,
-    /** App version for which the installed local model completed its on-device smoke test. */
-    val generatorLocalAnalysisValidatedVersion: String = "",
-    /** 0 uses Android's detected CPU count; otherwise 1–8 inference threads. */
-    val generatorCpuThreads: Int = 0,
-    /** Extra free-RAM headroom to preserve before local inference, in MiB. */
-    val generatorRamReserveMb: Int = 0,
-    /** Local inference acceleration preference: AUTO, CPU, or GPU (Vulkan when available). */
-    val generatorGpuMode: String = "AUTO",
-    val generatorVoiceMode: String = "NARRATOR",
+    /** 0 uses Android's detected CPU count; otherwise 1–8 offline transcription threads. */
+    val transcriptionCpuThreads: Int = 0,
 )
 
 val ResumeRewinds = listOf("OFF", "SHORT", "LONG", "SMART", "SENTENCE")
@@ -128,14 +117,7 @@ class AppPreferencesStore(private val context: Context) {
         (p[intPreferencesKey("reset_volume")] ?: 40).coerceIn(0, 100),
         p[stringPreferencesKey("transcription_language")]?.takeIf { com.example.readalong.domain.transcription.TranscriptionLanguages.valid(it) }
             ?: com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO,
-        p[stringPreferencesKey("generator_analysis_mode")]?.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "LOCAL_ONLY",
-        p[booleanPreferencesKey("generator_cloud_allowed")] ?: true,
-        p[booleanPreferencesKey("generator_cloud_fallback_allowed")] ?: false,
-        p[stringPreferencesKey("generator_local_analysis_validated_version")] ?: "",
-        (p[intPreferencesKey("generator_cpu_threads")] ?: 0).coerceIn(0, 8),
-        (p[intPreferencesKey("generator_ram_reserve_mb")] ?: 0).coerceIn(0, 1536),
-        p[stringPreferencesKey("generator_gpu_mode")]?.takeIf { it in setOf("AUTO", "CPU", "GPU") } ?: "AUTO",
-        p[stringPreferencesKey("generator_voice_mode")]?.takeIf { it in setOf("NARRATOR", "CHARACTERS") } ?: "NARRATOR",
+        (p[intPreferencesKey("transcription_cpu_threads")] ?: p[intPreferencesKey("generator_cpu_threads")] ?: 0).coerceIn(0, 8),
     )
     val preferences = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.map(::decode)
     suspend fun update(change: (AppPreferences) -> AppPreferences) {
@@ -183,14 +165,15 @@ class AppPreferencesStore(private val context: Context) {
         p[intPreferencesKey("reset_volume")] = value.resetVolume.coerceIn(0, 100)
         p[stringPreferencesKey("transcription_language")] = value.transcriptionLanguage
             .takeIf { com.example.readalong.domain.transcription.TranscriptionLanguages.valid(it) } ?: com.example.readalong.domain.transcription.TranscriptionLanguages.AUTO
-        p[stringPreferencesKey("generator_analysis_mode")] = value.generatorAnalysisMode.takeIf { it in setOf("CLOUD_FIRST", "LOCAL_FIRST", "HYBRID", "LOCAL_ONLY", "CLOUD_ONLY") } ?: "LOCAL_ONLY"
-        p[booleanPreferencesKey("generator_cloud_allowed")] = value.generatorCloudAllowed
-        p[booleanPreferencesKey("generator_cloud_fallback_allowed")] = value.generatorCloudFallbackAllowed
-        p[stringPreferencesKey("generator_local_analysis_validated_version")] = value.generatorLocalAnalysisValidatedVersion.take(64)
-        p[intPreferencesKey("generator_cpu_threads")] = value.generatorCpuThreads.coerceIn(0, 8)
-        p[intPreferencesKey("generator_ram_reserve_mb")] = value.generatorRamReserveMb.coerceIn(0, 1536)
-        p[stringPreferencesKey("generator_gpu_mode")] = value.generatorGpuMode.takeIf { it in setOf("AUTO", "CPU", "GPU") } ?: "AUTO"
-        p[stringPreferencesKey("generator_voice_mode")] = value.generatorVoiceMode.takeIf { it in setOf("NARRATOR", "CHARACTERS") } ?: "NARRATOR"
+        p[intPreferencesKey("transcription_cpu_threads")] = value.transcriptionCpuThreads.coerceIn(0, 8)
+        p.remove(stringPreferencesKey("generator_analysis_mode"))
+        p.remove(booleanPreferencesKey("generator_cloud_allowed"))
+        p.remove(booleanPreferencesKey("generator_cloud_fallback_allowed"))
+        p.remove(stringPreferencesKey("generator_local_analysis_validated_version"))
+        p.remove(intPreferencesKey("generator_cpu_threads"))
+        p.remove(intPreferencesKey("generator_ram_reserve_mb"))
+        p.remove(stringPreferencesKey("generator_gpu_mode"))
+        p.remove(stringPreferencesKey("generator_voice_mode"))
         }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.example.readalong.ui.launch.LaunchAppearance.request(context, decode(saved)) }
     }
