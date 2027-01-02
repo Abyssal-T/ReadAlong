@@ -37,9 +37,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.Observer
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 import com.example.readalong.ReadAlongApplication
 import com.example.readalong.R
@@ -47,78 +44,10 @@ import com.example.readalong.data.local.*
 import com.example.readalong.data.processing.*
 import com.example.readalong.domain.model.Book
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.*
 
 internal data class QueueBook(val item: PreparationQueueItem, val book: Book?, val job: ProcessingJobEntity?, val chapter: String)
-internal data class GeneratorQueueEntry(val projectTitle: String, val job: com.example.readalong.data.generator.GeneratorJobEntity)
-internal data class GeneratorProjectQueueProgress(
-    val projectId: String,
-    val projectTitle: String,
-    val analyzedChapters: Int,
-    val totalChapters: Int,
-    val generatingSegments: Int,
-    val failedSegments: Int,
-    val pendingSegments: Int,
-)
 class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
-    internal val generatorProgress = app.generatorRepository.observeProjects().flatMapLatest { projects ->
-        val progressFlows = projects.map { project ->
-            combine(
-                app.generatorRepository.observeAnalyzedChapterCount(project.id),
-                app.generatorRepository.observeChapterCount(project.id),
-                app.generatorRepository.observeGeneratingSegmentCount(project.id),
-                app.generatorRepository.observeFailedSegmentCount(project.id),
-                app.generatorRepository.observePendingSegmentCount(project.id),
-            ) { analyzed, total, generating, failed, pending ->
-                GeneratorProjectQueueProgress(project.id, project.title, analyzed, total, generating, failed, pending)
-            }
-        }
-        if (progressFlows.isEmpty()) flowOf(emptyList())
-        else combine(progressFlows) { rows -> rows.toList() }
-    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    internal val generatorJobs = app.generatorRepository.observeProjects().flatMapLatest { projects ->
-        val jobFlows = projects.map { project ->
-            app.generatorRepository.observeJobs(project.id).map { jobs ->
-                jobs.map { GeneratorQueueEntry(project.title, it) }
-            }
-        }
-        if (jobFlows.isEmpty()) flowOf(emptyList())
-        else combine(jobFlows) { groups -> groups.flatMap { it } }
-    }.map { it.sortedByDescending { entry -> entry.job.updatedAt } }
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    internal val continuationWork = app.generatorRepository.observeProjects().flatMapLatest { projects ->
-        val flows = projects.map { project ->
-            callbackFlow {
-                val liveData = WorkManager.getInstance(app).getWorkInfosForUniqueWorkLiveData(
-                    com.example.readalong.data.generator.GeneratorContinuationWork.uniqueName(project.id)
-                )
-                val observer = Observer<List<WorkInfo>> { infos ->
-                    trySend(infos.orEmpty().map { info -> project.title to info })
-                }
-                // LiveData observer registration/removal is main-thread-only. This flow is
-                // collected on IO below, so marshal both lifecycle operations explicitly.
-                withContext(Dispatchers.Main.immediate) {
-                    com.example.readalong.data.diagnostics.DebugLog.record(
-                        app, "queue-work-observer", "Registering continuation observer for project " + project.id.take(12)
-                    )
-                    liveData.observeForever(observer)
-                }
-                awaitClose {
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        liveData.removeObserver(observer)
-                        com.example.readalong.data.diagnostics.DebugLog.record(
-                            app, "queue-work-observer", "Removed continuation observer for project " + project.id.take(12)
-                        )
-                    }
-                }
-            }
-        }
-        if (flows.isEmpty()) flowOf(emptyList()) else combine(flows) { it.flatMap { group -> group } }
-    }.map { rows -> rows.filter { (_, info) -> info.state != WorkInfo.State.CANCELLED } }
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val repository = app.processing
     internal val books = repository.queue.mapLatest { rows -> rows.map { item ->
         val job = app.database.processingDao().find(item.bookId)
@@ -150,10 +79,6 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
         val state = books.value?.firstOrNull { it.item.bookId == newFirst }?.item?.state
         if (state !in activeStates) repository.playQueued(newFirst)
     }
-    fun cancelContinuation(workId: java.util.UUID) {
-        com.example.readalong.data.diagnostics.DebugLog.record(app, "generator-cancel-request", "User cancelled continuation work; workId=$workId")
-        WorkManager.getInstance(app).cancelWorkById(workId)
-    }
     fun dismissError() { mutableError.value = null }
     private fun action(block: suspend () -> Unit) { viewModelScope.launch {
         try { mutableError.value = null; block() }
@@ -168,15 +93,12 @@ class QueueViewModel(private val app: ReadAlongApplication) : ViewModel() {
 }
 
 @Composable
-fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> Unit = {}, onOpenGenerator: () -> Unit = {}) {
+fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val queueContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(Unit) {
         com.example.readalong.data.diagnostics.DebugLog.record(queueContext, "screen-open", "Queue screen opened")
     }
     val loaded by model.books.collectAsStateWithLifecycle()
-    val generatorJobs by model.generatorJobs.collectAsStateWithLifecycle()
-    val generatorProgress by model.generatorProgress.collectAsStateWithLifecycle()
-    val continuationWork by model.continuationWork.collectAsStateWithLifecycle()
     val loading = loaded == null
     val books = loaded.orEmpty()
     val error by model.error.collectAsStateWithLifecycle()
@@ -230,80 +152,6 @@ fun QueueScreen(model: QueueViewModel, onBack: () -> Unit, onOpen: (String) -> U
                         IconButton(onClick = { adding = true }, Modifier.offset(x = 24.dp)) { Icon(painterResource(R.drawable.ic_add), tr("Add book to queue")) }
                     }
                     Text(tr("Queue"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (continuationWork.isNotEmpty()) {
-                item(key = "continuation-work-heading") {
-                    QueueHeading("Generating", Modifier.padding(top = 8.dp, bottom = 8.dp))
-                }
-                items(continuationWork, key = { "continuation-work:${it.second.id}" }) { (title, info) ->
-                    val progress = info.progress
-                    val percent = progress.getInt(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_PERCENT, 0)
-                    val stage = when (info.state) {
-                        WorkInfo.State.ENQUEUED -> "Waiting to start"
-                        WorkInfo.State.RUNNING -> progress.getString(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_STAGE) ?: "Starting"
-                        WorkInfo.State.SUCCEEDED -> "Finished"
-                        WorkInfo.State.FAILED -> info.outputData.getString("error") ?: "Needs attention"
-                        WorkInfo.State.BLOCKED -> "Waiting"
-                        WorkInfo.State.CANCELLED -> "Cancelled"
-                    }
-                    val etaMs = progress.getLong(com.example.readalong.data.generator.GeneratorContinuationWorker.KEY_ETA_MS, -1L)
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(stage, style = MaterialTheme.typography.bodySmall)
-                            if (info.state == WorkInfo.State.RUNNING || info.state == WorkInfo.State.ENQUEUED) {
-                                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("$percent%", style = MaterialTheme.typography.labelSmall)
-                                    Text(if (etaMs >= 0L) "About " + formatQueueEta(etaMs) + " left" else "Calculating time remaining…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            } else if (info.state == WorkInfo.State.SUCCEEDED) {
-                                Text("Generated audio is saved; M4B packaging is underway.", style = MaterialTheme.typography.bodySmall)
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = onOpenGenerator) { Text("Open audiobook") }
-                                if (info.state == WorkInfo.State.RUNNING || info.state == WorkInfo.State.ENQUEUED || info.state == WorkInfo.State.BLOCKED) {
-                                    TextButton(onClick = { model.cancelContinuation(info.id) }) { Text("Cancel") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (generatorProgress.isNotEmpty() || generatorJobs.isNotEmpty()) {
-                item(key = "generator-queue-heading") {
-                    QueueHeading("Audiobook generation", Modifier.padding(top = 8.dp, bottom = 8.dp))
-                }
-                items(generatorProgress, key = { "generator-progress:${it.projectId}" }) { progress ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(progress.projectTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text("Chapter analysis: ${progress.analyzedChapters} / ${progress.totalChapters}", style = MaterialTheme.typography.bodySmall)
-                            Text("Speech generation: ${progress.generatingSegments} active · ${progress.failedSegments} failed · ${progress.pendingSegments} waiting", style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = onOpenGenerator) { Text("Open audiobook generator") }
-                        }
-                    }
-                }
-            }
-            if (generatorJobs.isNotEmpty()) {
-                item(key = "generator-job-heading") {
-                    QueueHeading("Audiobook generation", Modifier.padding(top = 8.dp, bottom = 8.dp))
-                }
-                items(generatorJobs, key = { "generator:${it.job.id}" }) { entry ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(entry.projectTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(entry.job.operation.replace('-', ' ').replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
-                            Text("Status: ${entry.job.status.replace('_', ' ')}" +
-                                (entry.job.remoteRunId?.let { " · GitHub run #$it" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            entry.job.lastError?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            }
-                            TextButton(onClick = onOpenGenerator) { Text("Open audiobook generator") }
-                        }
-                    }
                 }
             }
             // Placeholders, shaped like the real card and rows, until the queue has loaded.
