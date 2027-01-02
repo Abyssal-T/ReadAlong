@@ -17,10 +17,13 @@ object LegacyGeneratorDataCleanup {
         val disposableDirectories = listOf(
             File(app.filesDir, "qwen3-tts-models"),
             File(app.filesDir, "generator-analysis-models"),
+            File(app.filesDir, "audiobook-generator"),
+            File(app.filesDir, "speaker-diarization"),
             File(app.cacheDir, "qwen3-tts"),
             File(app.cacheDir, "generator-analysis"),
             File(app.noBackupFilesDir, "qwen3-tts-models"),
             File(app.noBackupFilesDir, "generator-analysis-models"),
+            File(app.noBackupFilesDir, "audiobook-generator"),
         )
         disposableDirectories.forEach { directory ->
             if (directory.exists() && !directory.deleteRecursively()) {
