@@ -243,7 +243,7 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
                     else if (navController.previousBackStackEntry?.arguments?.getString("bookId") == bookId) navController.popBackStack()
                     else navController.navigate("book/${Uri.encode(bookId)}") { launchSingleTop = true }
                 },
-                onOpenGenerator = { })
+                )
         }
         composable(Routes.About) {
             AboutScreen(onBack = { navController.popBackStack() }, onSpeechModel = { navController.navigate("speech-model") })
@@ -339,7 +339,6 @@ fun ReadAlongApp(libraryViewModel: LibraryViewModel, app: com.example.readalong.
                         { navController.navigate("speech-model") }, { reading.preloadReader(displayState.positionMs); setReaderMode("follow") },
                         onFolders = { navController.navigate("folders") { launchSingleTop = true } },
                         onQueue = { navController.navigate("queue") { launchSingleTop = true } },
-                        onActivateTts = { navController.navigate("generator/from/${Uri.encode(book.id)}") { launchSingleTop = true } },
                         onSwitchEdition = { pairedId -> navController.navigate("book/${Uri.encode(pairedId)}") { launchSingleTop = true } })
                 }
                 }
