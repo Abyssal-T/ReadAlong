@@ -91,8 +91,17 @@ class ReadingViewModel(val bookId: String, val database: ReadAlongDatabase, priv
     fun retryAlignment() = action { imported?.retry(bookId) }
     fun setAlignmentAudioChapterRange(first: Int, last: Int) = action {
         require(first >= 1 && last >= first) { "Enter a valid inclusive audiobook chapter range." }
-        database.bookDao().putMetadata(com.example.readalong.data.local.LibraryMetadataEntity("epub_audio_chapter_range:$bookId", "$first:$last"))
-        imported?.retry(bookId)
+        val key = "epub_audio_chapter_range:$bookId"
+        val value = "$first:$last"
+        val changed = database.bookDao().metadata(key) != value
+        database.bookDao().putMetadata(com.example.readalong.data.local.LibraryMetadataEntity(key, value))
+        if (changed && database.processingDao().find(bookId)?.planJson != null) {
+            // The range changes the actual audio plan, not just EPUB matching. Rebuild from
+            // the selected chapter boundary so old full-book checkpoints cannot be reused.
+            processing.rebuild(bookId)
+        } else {
+            imported?.retry(bookId)
+        }
     }
     fun createWithSource(align: Boolean, uri: android.net.Uri?, onStarted: () -> Unit) = action {
         mutableImportBusy.value = true
