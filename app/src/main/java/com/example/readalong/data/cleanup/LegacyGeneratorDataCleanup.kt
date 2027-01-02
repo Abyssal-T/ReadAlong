@@ -7,9 +7,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * One-time, idempotent removal of private files that belonged exclusively to the retired
+ * Idempotent removal of private files that belonged exclusively to the retired
  * audiobook-generation feature. User books, imported EPUBs, generated reading editions,
- * audiobook media, progress, and the current speech-recognition model are never touched.
+ * exported M4B files, audiobook media, progress, and the current speech-recognition model are never touched.
  */
 object LegacyGeneratorDataCleanup {
     suspend fun run(context: Context) = withContext(Dispatchers.IO) {
