@@ -102,8 +102,8 @@ class TranscriptionPlanTest {
     }
 
     @Test fun storyChapterNumberRangeCanSelectMiddleOfLongerAudiobook() {
-        val file = AudioFileEntity("file", "book", "content://audio", "book.m4b", 0, 900_000L, null)
-        val chapters = (1..300).map { number ->
+        val file = AudioFileEntity("file", "book", "content://audio", "book.m4b", 0, 1_200_000L, null)
+        val chapters = (1..400).map { number ->
             AudioChapterEntity("c$number", "file", "Chapter $number - Title", number - 1,
                 (number - 1) * 3_000L, number * 3_000L)
         }
