@@ -85,6 +85,34 @@ class TranscriptionPlanTest {
         assertEquals(0L, plan.last().fileStartMs)
     }
 
+    @Test fun storyChapterNumbersResolveAgainstEmbeddedTitlesNotListPositions() {
+        val file = AudioFileEntity("file", "book", "content://audio", "book.m4b", 0, 600_000L, null)
+        val chapters = (200..354).mapIndexed { index, number ->
+            AudioChapterEntity("c$number", "file", "Chapter $number - Story title $number", index,
+                index * 3_000L, (index + 1) * 3_000L)
+        }
+        val selected = com.example.readalong.data.processing.AudioChapterRange.resolve(chapters, 200, 354)
+        assertEquals(155, selected.size)
+        assertEquals("c200", selected.first().id)
+        assertEquals("c354", selected.last().id)
+        val plan = TranscriptionPlan.buildAudioInputs("book", listOf(file), chapters, "200:354")
+        assertEquals(155, plan.map { it.chapterId }.distinct().size)
+        assertEquals(0L, plan.first().startMs)
+        assertEquals(465_000L, plan.last().endMs)
+    }
+
+    @Test fun storyChapterNumberRangeCanSelectMiddleOfLongerAudiobook() {
+        val file = AudioFileEntity("file", "book", "content://audio", "book.m4b", 0, 900_000L, null)
+        val chapters = (1..300).map { number ->
+            AudioChapterEntity("c$number", "file", "Chapter $number - Title", number - 1,
+                (number - 1) * 3_000L, number * 3_000L)
+        }
+        val selected = com.example.readalong.data.processing.AudioChapterRange.resolve(chapters, 200, 354)
+        assertEquals(155, selected.size)
+        assertEquals("c200", selected.first().id)
+        assertEquals("c354", selected.last().id)
+    }
+
     @Test fun invalidOrUnavailableSelectedRangeFailsClosed() {
         val file = AudioFileEntity("file", "book", "content://audio", "book.m4b", 0, 60_000L, null)
         val chapters = listOf(AudioChapterEntity("c1", "file", "One", 0, 0, 30_000))
