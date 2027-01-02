@@ -631,11 +631,11 @@ class ImportedEpubRepository(private val context: Context, private val database:
             val firstChapter = parts.getOrNull(0)?.toIntOrNull() ?: error("Invalid audiobook chapter range.")
             val lastChapter = parts.getOrNull(1)?.toIntOrNull() ?: error("Invalid audiobook chapter range.")
             val audioChapters = database.mediaDao().chapters(bookId)
-            require(firstChapter >= 1 && lastChapter >= firstChapter && lastChapter <= audioChapters.size) {
-                "The audiobook has ${audioChapters.size} indexed chapters; the selected range is $firstChapter–$lastChapter."
-            }
-            val firstAudioChapter = audioChapters[firstChapter - 1]
-            val lastChapterEntity = audioChapters[lastChapter - 1]
+            val selectedAudioChapters = com.example.readalong.data.processing.AudioChapterRange.resolve(
+                audioChapters, firstChapter, lastChapter
+            )
+            val firstAudioChapter = selectedAudioChapters.first()
+            val lastChapterEntity = selectedAudioChapters.last()
             val rangeStartMs = firstAudioChapter.startMs
             val rangeEndMs = lastChapterEntity.endMs
                 ?: audioChapters.getOrNull(lastChapter)?.startMs
