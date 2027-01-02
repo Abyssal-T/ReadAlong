@@ -138,7 +138,15 @@ class AudiobookTranscriptionService : Service() {
                                 var previousTime = began
                                 val budget = com.example.readalong.domain.transcription.TranscriptionBatch()
                                 val language = app.appPreferences.preferences.first().transcriptionLanguage
-                                val engine = WhistleTranscriptionEngine(app, app.speechModel, job.engineId, connection, language) { message -> status(book, workId, "PROCESSING", message) }
+                                val keywordHeadings = app.database.importedEpubDao().find(book)?.let { edition ->
+                                    app.database.importedEpubDao().chapterSummaryBlocks(book, edition.editionId).map { it.text }
+                                }.orEmpty()
+                                val keywords = WhistleKeywords.fromHeadings(keywordHeadings)
+                                val engine = WhistleTranscriptionEngine(
+                                    app, app.speechModel, job.engineId, connection, language,
+                                    onProgress = { message -> status(book, workId, "PROCESSING", message) },
+                                    keywords = keywords,
+                                )
                                 ProcessingRunner(app.database, app.generatedEpub).run(book, workId, engine, com.example.readalong.domain.transcription.TranscriptionBatch.MAX_UNITS) {
                                     try { app.importedEpub.requestAlignment(book) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
                                     val now = android.os.SystemClock.elapsedRealtime()
