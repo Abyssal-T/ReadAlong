@@ -39,6 +39,12 @@ class ProcessingRunner(private val database: ReadAlongDatabase, private val epub
             // any already completed audio again. Normally this is a cheap revision check.
             if (initial.completedUnits > 0) epub.refreshReading(bookId)
             val chapterEnds = units.withIndex().groupBy { it.value.chapterId }.mapValues { (_, entries) -> entries.last().index }
+            val whistleKeywords = if (engine is com.example.readalong.data.transcription.WhistleTranscriptionEngine) {
+                database.importedEpubDao().find(bookId)?.let { edition ->
+                    database.importedEpubDao().chapterSummaryBlocks(bookId, edition.editionId)
+                        .asSequence().map { it.text }.let(com.example.readalong.data.transcription.WhistleKeywords::fromHeadings)
+                }.orEmpty()
+            } else ""
             var processed = 0
             require((book.isDemo && engine.id == "sample-v1") || (!book.isDemo && engine.id == initial.engineId))
             if (initial.completedUnits == 0 && engine.id == com.example.readalong.data.transcription.SpeechModelStore.ID) {
