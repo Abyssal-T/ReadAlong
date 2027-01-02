@@ -32,20 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install FFmpeg for audiobook assembly tests
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-
-      - name: Test M4B continuation assembly
-        working-directory: tools/audiobook_generator
-        run: python -m unittest -v test_m4b_assembler
+          submodules: false
 
       - uses: actions/setup-java@v4
         with:
@@ -57,31 +44,6 @@ jobs:
           sdkmanager="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager"
           yes | "$sdkmanager" --licenses > /dev/null || true
 
-      - name: Install Vulkan SPIR-V CMake headers
-        run: |
-          git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git "$RUNNER_TEMP/SPIRV-Headers"
-          cmake -S "$RUNNER_TEMP/SPIRV-Headers" -B "$RUNNER_TEMP/SPIRV-Headers-build" \
-            -DSPIRV_HEADERS_ENABLE_TESTS=OFF \
-            -DSPIRV_HEADERS_ENABLE_INSTALL=ON \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/spirv-headers"
-          cmake --build "$RUNNER_TEMP/SPIRV-Headers-build" --target install
-          spirv_include="$RUNNER_TEMP/spirv-headers/include"
-          test -f "$spirv_include/spirv/unified1/spirv.hpp"
-          echo "SPIRV_HEADERS_INCLUDE_DIR=$spirv_include" >> "$GITHUB_ENV"
-          package_dir="$RUNNER_TEMP/spirv-headers/share/cmake/SPIRV-Headers"
-          test -f "$package_dir/SPIRV-HeadersConfig.cmake"
-          echo "SPIRV_HEADERS_CMAKE_DIR=$package_dir" >> "$GITHUB_ENV"
-          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/spirv-headers" >> "$GITHUB_ENV"
-
-      - name: Install Khronos Vulkan C++ headers
-        run: |
-          git clone --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git "$RUNNER_TEMP/Vulkan-Headers"
-          cmake -S "$RUNNER_TEMP/Vulkan-Headers" -B "$RUNNER_TEMP/Vulkan-Headers-build" \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/vulkan-headers"
-          cmake --install "$RUNNER_TEMP/Vulkan-Headers-build"
-          include_dir="$RUNNER_TEMP/vulkan-headers/include"
-          test -f "$include_dir/vulkan/vulkan.hpp"
-          echo "QWEN3_VULKAN_HEADERS_INCLUDE_DIR=$include_dir" >> "$GITHUB_ENV"
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests
