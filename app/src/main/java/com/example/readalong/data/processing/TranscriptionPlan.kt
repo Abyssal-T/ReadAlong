@@ -12,6 +12,14 @@ import com.example.readalong.domain.transcription.TranscriptionInput
 object AudioChapterRange {
     private val leadingNumber = Regex("""(?i)^\s*(?:(?:chapter|ch\.?|part|book)\s*[-#: ]?\s*(\d+)\b|(\d+)(?=\s*[-.:)]|\s*$))""")
 
+    fun numberedBounds(chapters: List<AudioChapterEntity>): Pair<Int, Int>? {
+        val numbers = chapters.mapNotNull { chapter ->
+            leadingNumber.find(chapter.title.trim())?.groupValues?.drop(1)
+                ?.firstOrNull { it.isNotBlank() }?.toIntOrNull()
+        }
+        return if (numbers.size == chapters.size && numbers.isNotEmpty()) numbers.minOrNull()!! to numbers.maxOrNull()!! else null
+    }
+
     fun resolve(chapters: List<AudioChapterEntity>, first: Int, last: Int): List<AudioChapterEntity> {
         require(first >= 1 && last >= first) { "Enter a valid inclusive chapter range." }
         val numbered = chapters.map { chapter ->
