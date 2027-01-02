@@ -39,8 +39,8 @@ object TranscriptionPlan {
         if (!rangeSetting.isNullOrBlank()) {
             val parts = rangeSetting.split(':')
             require(parts.size == 2) { "Invalid audiobook chapter range." }
-            val first = parts[0].toIntOrNull() ?: error("Invalid audiobook chapter range.")
-            val last = parts[1].toIntOrNull() ?: error("Invalid audiobook chapter range.")
+            val first = requireNotNull(parts[0].toIntOrNull()) { "Invalid audiobook chapter range." }
+            val last = requireNotNull(parts[1].toIntOrNull()) { "Invalid audiobook chapter range." }
             require(first >= 1 && last >= first && last <= chapters.size) {
                 "The audiobook has ${chapters.size} indexed chapters; the selected range is $first–$last."
             }
