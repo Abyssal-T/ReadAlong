@@ -726,9 +726,12 @@ class ImportedEpubRepository(private val context: Context, private val database:
                             windowTokens += speechTokenCounts[scanEnd]
                             scanEnd++
                         }
+                        val matchStarted = android.os.SystemClock.elapsedRealtime()
                         val candidate = aligner.align(epubBlocks, segments.subList(scanStart, scanEnd)) {
                             alignmentJob?.ensureActive()
                         }
+                        android.util.Log.d("ReadAlongPerf",
+                            "epub_alignment_group_ms=${android.os.SystemClock.elapsedRealtime() - matchStarted}; exact_text=${candidate.exactTextMatch}; epub_tokens=$epubTokenCount; transcript_window_tokens=$windowTokens; matched_segments=${candidate.matchedSegments}")
                         if (candidate.matchedSegments > 0) {
                             selected = candidate
                             break
