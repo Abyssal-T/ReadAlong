@@ -10,7 +10,7 @@ import com.example.readalong.domain.transcription.TranscriptionInput
  * win over the audiobook list position. Positional selection is retained for unnumbered titles.
  */
 object AudioChapterRange {
-    private val leadingNumber = Regex("(?i)^\\\\s*(?:(?:chapter|ch\\\\.?|part|book)\\\\s*[-#:]?\\\\s*(\\\\d+)\\\\b|(\\\\d+)\\\\s*[-.:)] )".replace("[-.:)] ", "[-.:)]"))
+    private val leadingNumber = Regex("""(?i)^\s*(?:(?:chapter|ch\.?|part|book)\s*[-#: ]?\s*(\d+)\b|(\d+)(?=\s*[-.:)]|\s*$))""")
 
     fun resolve(chapters: List<AudioChapterEntity>, first: Int, last: Int): List<AudioChapterEntity> {
         require(first >= 1 && last >= first) { "Enter a valid inclusive chapter range." }
