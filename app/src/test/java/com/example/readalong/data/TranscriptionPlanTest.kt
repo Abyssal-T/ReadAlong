@@ -1,6 +1,8 @@
 package com.example.readalong.data
 
 import com.example.readalong.data.processing.TranscriptionPlan
+import com.example.readalong.data.local.AudioChapterEntity
+import com.example.readalong.data.local.AudioFileEntity
 import com.example.readalong.domain.transcription.TranscriptionInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,6 +47,52 @@ class TranscriptionPlanTest {
                 position = end
             }
             offset += length
+        }
+    }
+
+    @Test fun selectedAudiobookRangeBuildsOnlySelectedAudioChunks() {
+        val file = AudioFileEntity("file", "book", "content://audio", "book.m4b", 0, 120_000L, null)
+        val chapters = listOf(
+            AudioChapterEntity("c1", "file", "Opening", 0, 0, 30_000),
+            AudioChapterEntity("c2", "file", "Chapter 2", 1, 30_000, 60_000),
+            AudioChapterEntity("c3", "file", "Chapter 3", 2, 60_000, 90_000),
+            AudioChapterEntity("c4", "file", "Chapter 4", 3, 90_000, 120_000),
+        )
+        val plan = TranscriptionPlan.buildAudioInputs("book", listOf(file), chapters, "2:3")
+        assertEquals(listOf("c2", "c3"), plan.map { it.chapterId }.distinct())
+        assertEquals(2, plan.size)
+        assertEquals(30_000L, plan.first().startMs)
+        assertEquals(90_000L, plan.last().endMs)
+        assertTrue(plan.all { it.endMs - it.startMs <= TranscriptionPlan.CHUNK_MS })
+    }
+
+    @Test fun selectedRangeCrossesFilesUsingBookWideTimeline() {
+        val files = listOf(
+            AudioFileEntity("f1", "book", "content://one", "one.m4b", 0, 60_000L, null),
+            AudioFileEntity("f2", "book", "content://two", "two.m4b", 1, 60_000L, null),
+        )
+        val chapters = listOf(
+            AudioChapterEntity("c1", "f1", "One", 0, 0, 30_000),
+            AudioChapterEntity("c2", "f1", "Two", 1, 30_000, 60_000),
+            AudioChapterEntity("c3", "f2", "Three", 2, 0, 30_000),
+            AudioChapterEntity("c4", "f2", "Four", 3, 30_000, 60_000),
+        )
+        val plan = TranscriptionPlan.buildAudioInputs("book", files, chapters, "2:3")
+        assertEquals(listOf("c2", "c3"), plan.map { it.chapterId }.distinct())
+        assertEquals(30_000L, plan.first().startMs)
+        assertEquals(90_000L, plan.last().endMs)
+        assertEquals("content://two", plan.last().audioUri)
+        assertEquals(0L, plan.last().fileStartMs)
+    }
+
+    @Test fun invalidOrUnavailableSelectedRangeFailsClosed() {
+        val file = AudioFileEntity("file", "book", "content://audio", "book.m4b", 0, 60_000L, null)
+        val chapters = listOf(AudioChapterEntity("c1", "file", "One", 0, 0, 30_000))
+        for (range in listOf("0:1", "2:1", "1:2", "1", "abc:1")) {
+            try {
+                TranscriptionPlan.buildAudioInputs("book", listOf(file), chapters, range)
+                throw AssertionError("Expected invalid range to fail: $range")
+            } catch (_: IllegalArgumentException) { }
         }
     }
 
