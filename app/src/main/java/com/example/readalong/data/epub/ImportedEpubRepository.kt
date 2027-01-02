@@ -694,31 +694,35 @@ class ImportedEpubRepository(private val context: Context, private val database:
             if (page.isEmpty()) break
             blockOffset += page.size
 
-            val groups = mutableListOf<List<ImportedEpubBlockEntity>>()
+            val groups = mutableListOf<Pair<List<ImportedEpubBlockEntity>, Int>>()
             var current = mutableListOf<ImportedEpubBlockEntity>()
             var currentTokens = 0
             page.forEach { row ->
                 val count = tokenPattern.findAll(row.text).count()
                 if (current.isNotEmpty() && currentTokens + count > 60_000) {
-                    groups += current
+                    groups += current.toList() to currentTokens
                     current = mutableListOf()
                     currentTokens = 0
                 }
                 current += row
                 currentTokens += count
             }
-            if (current.isNotEmpty()) groups += current
+            if (current.isNotEmpty()) groups += current.toList() to currentTokens
 
-            for (rows in groups) {
+            for ((rows, epubTokenCount) in groups) {
                 coroutineContext.ensureActive()
                 val epubBlocks = rows.map { it.toBlock() }
                 var selected: com.example.readalong.domain.alignment.AlignmentResult? = null
+                // Exact-text editions usually align in the first small window. Keep a bounded
+                // look-ahead proportional to this EPUB group instead of repeatedly tokenizing
+                // a quarter-million transcript words for every 60k-word EPUB group.
+                val windowTokenLimit = (epubTokenCount.toLong() * 2L + 4_000L).coerceIn(16_000L, 128_000L).toInt()
                 if (segments.isNotEmpty()) {
                     var scanStart = speechCursor
                     while (scanStart < segments.size) {
                         var scanEnd = scanStart
                         var windowTokens = 0
-                        while (scanEnd < segments.size && (scanEnd == scanStart || windowTokens < 250_000)) {
+                        while (scanEnd < segments.size && (scanEnd == scanStart || windowTokens < windowTokenLimit)) {
                             windowTokens += speechTokenCounts[scanEnd]
                             scanEnd++
                         }
