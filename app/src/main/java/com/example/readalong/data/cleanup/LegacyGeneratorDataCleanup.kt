@@ -28,6 +28,14 @@ object LegacyGeneratorDataCleanup {
             }
         }
 
+        // Retire durable workers whose implementation no longer ships in this edition.
+        val workManager = androidx.work.WorkManager.getInstance(app)
+        listOf(
+            "readalong-generator-job-recovery",
+            "readalong-generator-job-recovery-now",
+        ).forEach { workManager.cancelUniqueWork(it).result.get() }
+        workManager.cancelAllWorkByTag("readalong-generator-continuation").result.get()
+
         // This database held only generator projects/jobs; it is separate from readalong.db.
         if (!app.deleteDatabase("audiobook-generator.db")) {
             Log.w("ReadAlong", "Could not remove retired generator database.")
