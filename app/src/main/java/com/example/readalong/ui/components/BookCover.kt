@@ -46,7 +46,8 @@ fun BookCover(book: Book, modifier: Modifier = Modifier, large: Boolean = false,
     val palette = remember(book.title, book.author) { placeholderPalette(book) }
     val ink = palette.accent
     BoxWithConstraints(
-        modifier.aspectRatio(1f).clip(RoundedCornerShape(if (large) 20.dp else 12.dp))
+        // Keep library tiles at a traditional book-cover ratio instead of forcing artwork into squares.
+        modifier.aspectRatio(2f / 3f).clip(RoundedCornerShape(if (large) 20.dp else 12.dp))
             .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(palette.preview, palette.background))).clearAndSetSemantics { },
     ) {
         val small = maxWidth < 110.dp
@@ -67,6 +68,6 @@ fun BookCover(book: Book, modifier: Modifier = Modifier, large: Boolean = false,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, letterSpacing = .4.sp) }
                 }
             }
-        } else AsyncImage(model = localCover, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else AsyncImage(model = localCover, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
     }
 }
