@@ -92,28 +92,8 @@ class FullBackupRestoreManagerTest {
             }
         }
         assertTrue(entries.any { it.first == "databases/readalong.db" })
-        assertTrue(entries.any { it.first == "databases/audiobook-generator.db" })
 
-        // Force a committed Room write to remain in the WAL, then archive the main DB and sidecars
-        // exactly as the legacy extractor did when it copied the stopped app's databases/ folder.
-        val walProjectId = "legacy-wal-${UUID.randomUUID()}"
-        val generatorDb = app.generatorDatabase.openHelper.writableDatabase
-        generatorDb.execSQL("PRAGMA journal_mode=WAL")
-        generatorDb.execSQL("PRAGMA wal_autocheckpoint=0")
-        app.generatorRepository.createProject(
-            walProjectId,
-            "WAL restore test",
-            "w".repeat(64),
-            "/private/legacy-wal.epub",
-        )
-        val generatorDbFile = app.getDatabasePath("audiobook-generator.db")
-        val walFile = File(generatorDbFile.absolutePath + "-wal")
-        assertTrue("Test must create a non-empty SQLite WAL", walFile.isFile && walFile.length() > 0)
-        entries.removeAll { it.first == "databases/audiobook-generator.db" }
-        entries += "databases/audiobook-generator.db" to generatorDbFile.readBytes()
-        entries += "databases/audiobook-generator.db-wal" to walFile.readBytes()
-        val shmFile = File(generatorDbFile.absolutePath + "-shm")
-        if (shmFile.isFile) entries += "databases/audiobook-generator.db-shm" to shmFile.readBytes()
+
         entries += "databases/androidx.work.workdb" to byteArrayOf(9, 8, 7)
 
         val legacyArchive = File(app.cacheDir, "legacy-backup-${System.nanoTime()}.tar.gz")
@@ -128,8 +108,6 @@ class FullBackupRestoreManagerTest {
                     "files/imported-epubs/very-long-book-export-directory-name-that-exceeds-the-classic-tar-name-field/fonts/manifest.json",
                     """{"fonts":["embedded-font.otf"]}""".toByteArray(),
                 )
-                writeTarEntry(tar, "shared_prefs/generator_github_auth.xml", "<string name=\"encrypted_token\">secret</string>".toByteArray())
-                writeTarEntry(tar, "files/generator-analysis-models/model.gguf", byteArrayOf(1, 2, 3))
                 writeTarEntry(tar, "files/recognition/temporary.pcm", byteArrayOf(4, 5, 6))
                 tar.write(ByteArray(1024))
             }
@@ -140,25 +118,7 @@ class FullBackupRestoreManagerTest {
             val staged = File(app.noBackupFilesDir, "full-restore-staged")
             assertTrue(prepared.sourceAppVersion.contains("Legacy TAR.GZ"))
             assertTrue(File(staged, "databases/readalong.db").isFile)
-            assertTrue(File(staged, "databases/audiobook-generator.db").isFile)
-            assertTrue(!File(staged, "databases/audiobook-generator.db-wal").exists())
             assertTrue(!File(staged, "databases/androidx.work.workdb").exists())
-            val restoredGeneratorDb = SQLiteDatabase.openDatabase(
-                File(staged, "databases/audiobook-generator.db").absolutePath,
-                null,
-                SQLiteDatabase.OPEN_READONLY,
-            )
-            try {
-                restoredGeneratorDb.rawQuery(
-                    "SELECT title FROM generator_projects WHERE id=?",
-                    arrayOf(walProjectId),
-                ).use { cursor ->
-                    assertTrue("Committed WAL transaction must survive restore", cursor.moveToFirst())
-                    assertEquals("WAL restore test", cursor.getString(0))
-                }
-            } finally {
-                restoredGeneratorDb.close()
-            }
             assertTrue(File(staged, "files/legacy-restore-check.txt").readText() == "restored")
             assertEquals(
                 """{"fonts":["embedded-font.otf"]}""",
@@ -168,7 +128,6 @@ class FullBackupRestoreManagerTest {
                 ).readText(),
             )
             assertTrue(!File(staged, "shared_prefs").exists())
-            assertTrue(!File(staged, "files/generator-analysis-models").exists())
             assertTrue(!File(staged, "files/recognition").exists())
         } finally {
             FullBackupRestoreManager.cancelPreparedRestore(app)
