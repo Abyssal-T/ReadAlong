@@ -1,6 +1,7 @@
 package com.example.readalong.data.backup
 
 import android.content.Context
+import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.os.StatFs
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -587,6 +588,101 @@ object FullBackupRestoreManager {
             }
         }
         writeSynced(File(rollback, "backup-state.json"), JSONObject().put("database_files", databaseNames).toString())
+    }
+
+    fun scheduleRestore(context: Context) {
+        check(stageRoot(context).isDirectory) { "No validated full backup is staged for restore." }
+        committedMarker(context).delete()
+        File(context.noBackupFilesDir, "full-restore-error.txt").delete()
+        writeSynced(pendingMarker(context), System.currentTimeMillis().toString())
+    }
+
+    suspend fun cancelPreparedRestore(context: Context) = withContext(Dispatchers.IO) {
+        pendingMarker(context).delete()
+        stageRoot(context).deleteRecursively()
+    }
+
+    /** Must run before the reader Room database is opened in Application.onCreate. */
+    fun restorePending(context: Context): FullBackupRestoreOutcome? {
+        val marker = pendingMarker(context)
+        val committed = committedMarker(context)
+        val committedIsValid = committed.isFile &&
+            committed.length() in 40L..64L &&
+            runCatching { RestoreCommitMarker.isValid(committed.readText()) }.getOrDefault(false)
+        if (!marker.isFile) {
+            committed.delete()
+            return null
+        }
+        if (committed.isFile && !committedIsValid) committed.delete()
+        val staged = stageRoot(context)
+        val rollback = rollbackRoot(context)
+        val inProgress = File(rollback, "restore-in-progress")
+        try {
+            if (committedIsValid) {
+                rollback.deleteRecursively()
+                staged.deleteRecursively()
+                marker.delete()
+                committed.delete()
+                File(context.noBackupFilesDir, "full-restore-error.txt").delete()
+                return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
+            }
+            if (inProgress.isFile) {
+                restoreRollback(context, rollback)
+                rollback.deleteRecursively()
+            } else rollback.deleteRecursively()
+
+            val stagedReadalongDatabase = File(staged, "databases/$READALONG_DB")
+            require(stagedReadalongDatabase.isFile) { "The staged full backup is incomplete." }
+            validateDatabase(stagedReadalongDatabase, MAX_READALONG_DB_VERSION)
+
+            val stagedFilesToCopy = mutableListOf<Pair<String, File>>()
+            val stagedFilesRoot = File(staged, "files")
+            if (stagedFilesRoot.isDirectory) collectFiles(stagedFilesRoot, stagedFilesRoot, stagedFilesToCopy)
+            var stagedCopyBytes = stagedReadalongDatabase.length()
+            stagedFilesToCopy.forEach { (_, file) -> stagedCopyBytes = Math.addExact(stagedCopyBytes, file.length()) }
+            val requiredFreeBytes = Math.addExact(Math.addExact(requiredRollbackBytes(context), stagedCopyBytes), MIN_FREE_RESERVE)
+            require(StatFs(context.noBackupFilesDir.absolutePath).availableBytes >= requiredFreeBytes) {
+                "Not enough free storage to apply the backup and preserve a rollback snapshot. Free more space and retry."
+            }
+
+            backupCurrentState(context, rollback)
+            writeSynced(inProgress, "restore-started")
+            deleteSafeFiles(context.filesDir)
+            if (stagedFilesRoot.exists()) copySafeFiles(stagedFilesRoot, context.filesDir)
+
+            val target = context.getDatabasePath(READALONG_DB)
+            target.parentFile?.mkdirs()
+            listOf("-wal", "-shm", "-journal").forEach { File(target.absolutePath + it).delete() }
+            target.delete()
+            stagedReadalongDatabase.copyTo(target, overwrite = true)
+            syncFile(target)
+
+            writeSynced(File(context.filesDir, "full-restore-complete.txt"),
+                "Restored at ${System.currentTimeMillis()} from ReadAlong full backup.")
+            FileOutputStream(committed).use { output ->
+                output.write(RestoreCommitMarker.encode(System.currentTimeMillis()).toByteArray(Charsets.UTF_8))
+                output.fd.sync()
+            }
+            rollback.deleteRecursively()
+            staged.deleteRecursively()
+            marker.delete()
+            committed.delete()
+            File(context.noBackupFilesDir, "full-restore-error.txt").delete()
+            return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
+        } catch (failure: Exception) {
+            val rolledBack = if (inProgress.isFile) runCatching { restoreRollback(context, rollback) }.isSuccess else true
+            if (rolledBack) {
+                rollback.deleteRecursively()
+                marker.delete()
+            } else writeSynced(marker, "rollback-retry")
+            val message = if (rolledBack) {
+                failure.message ?: "Restore failed; the previous app data was restored."
+            } else {
+                "Restore failed and automatic rollback could not be verified. Rollback data was retained for another recovery attempt. Keep the original backup file."
+            }
+            runCatching { writeSynced(File(context.noBackupFilesDir, "full-restore-error.txt"), message) }
+            return FullBackupRestoreOutcome(false, message)
+        }
     }
 
     private fun restoreRollback(context: Context, rollback: File) {
