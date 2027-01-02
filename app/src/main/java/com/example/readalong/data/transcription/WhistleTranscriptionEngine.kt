@@ -55,7 +55,7 @@ class WhistleTranscriptionEngine(private val context: Context, private val store
                         model, pcm, backend = store.spec(id).backend,
                         language = TranscriptionLanguages.forEngine(language),
                         cpuThreads = (context.applicationContext as? com.example.readalong.ReadAlongApplication)
-                            ?.appPreferences?.preferences?.first()?.generatorCpuThreads ?: 0,
+                            ?.appPreferences?.preferences?.first()?.transcriptionCpuThreads ?: 0,
                         onProgress = { updates.trySend(it) },
                     ) }
                     finally { updates.close(); reporter.join() }
