@@ -89,6 +89,11 @@ class ReadingViewModel(val bookId: String, val database: ReadAlongDatabase, priv
     fun chooseEdition(value: String, position: Long) = action { imported?.preference(bookId, value); openReader(position) }
     fun removeEpub(position: Long) = action { imported?.remove(bookId); openReader(position) }
     fun retryAlignment() = action { imported?.retry(bookId) }
+    fun setAlignmentAudioChapterRange(first: Int, last: Int) = action {
+        require(first >= 1 && last >= first) { "Enter a valid inclusive audiobook chapter range." }
+        database.bookDao().putMetadata(com.example.readalong.data.local.LibraryMetadataEntity("epub_audio_chapter_range:$bookId", "$first:$last"))
+        imported?.retry(bookId)
+    }
     fun createWithSource(align: Boolean, uri: android.net.Uri?, onStarted: () -> Unit) = action {
         mutableImportBusy.value = true
         try {
