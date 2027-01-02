@@ -9,6 +9,19 @@ import org.junit.Test
 class EpubAlignmentTest {
     private fun block(i: Int, text: String, spine: Int = 0) = EpubBlock(i, spine, "chapter$spine.xhtml#p$i", text)
     private fun segment(i: Int, text: String) = TranscriptSegment("s$i", "book", "audio", i * 10_000L, i * 10_000L + 8_000, text)
+    @Test fun exactEpubTextInsideTranscriptUsesItsUniqueContinuousRun() {
+        val first = "The silver lantern rested beside the narrow wooden bridge."
+        val second = "Beyond the river the morning train crossed the quiet valley."
+        val intro = "This recording is presented by the publisher."
+        val result = EpubAligner().align(
+            listOf(block(0, first), block(1, second)),
+            listOf(segment(0, intro), segment(1, first), segment(2, second)),
+        )
+        assertEquals(listOf("s1", "s2"), result.blocks.map { it.anchors.single().id })
+        assertEquals(2, result.matchedSegments)
+        assertEquals(1f, result.blocks.minOf { it.confidence })
+    }
+
     @Test fun openingQuestionJoinedToAnnouncementRecoversWithoutChangingLaterAnchors() {
         val opening = "What is beyond this door?"
         val next = "A distant voice reached me through the thick stone wall."
