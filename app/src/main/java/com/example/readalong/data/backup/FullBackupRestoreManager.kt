@@ -1,12 +1,10 @@
 package com.example.readalong.data.backup
 
 import android.content.Context
-import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.os.StatFs
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.readalong.ReadAlongApplication
-import com.example.readalong.data.generator.GENERATOR_DATABASE_SCHEMA_VERSION
 import com.example.readalong.data.local.READALONG_DATABASE_SCHEMA_VERSION
 import java.io.File
 import java.io.FileInputStream
@@ -49,7 +47,6 @@ object FullBackupRestoreManager {
     private const val MAX_MANIFEST_BYTES = 16L * 1024 * 1024
     private const val MIN_FREE_RESERVE = 1024L * 1024 * 1024
     private const val READALONG_DB = "readalong.db"
-    private const val GENERATOR_DB = "audiobook-generator.db"
 
     private fun stageRoot(context: Context) = File(context.noBackupFilesDir, "full-restore-staged")
     private fun pendingMarker(context: Context) = File(context.noBackupFilesDir, "full-restore.pending")
@@ -64,14 +61,10 @@ object FullBackupRestoreManager {
             }
             try {
                 val readalongSnapshot = File(snapshotRoot, READALONG_DB)
-                val generatorSnapshot = File(snapshotRoot, GENERATOR_DB)
                 snapshotDatabase(app.database.openHelper.writableDatabase, readalongSnapshot)
-                snapshotDatabase(app.generatorDatabase.openHelper.writableDatabase, generatorSnapshot)
-                sanitizeGeneratorDiagnosticSnapshot(generatorSnapshot)
 
                 val files = mutableListOf<Pair<String, File>>()
                 files += "databases/$READALONG_DB" to readalongSnapshot
-                files += "databases/$GENERATOR_DB" to generatorSnapshot
                 collectFiles(app.filesDir, app.filesDir, files)
                 // External document-provider grants are not restored by Android. Snapshot every
                 // referenced audiobook into app-owned backup media and rewrite only the backup DB
@@ -130,7 +123,6 @@ object FullBackupRestoreManager {
                         .put("created_at", createdAt)
                         .put("app_version", versionName)
                         .put("readalong_db_version", dbVersion(readalongSnapshot))
-                        .put("generator_db_version", dbVersion(generatorSnapshot))
                         .put("external_media_note", "Referenced audiobook audio is included in the backup and restored into ReadAlong storage. Other external documents may need to be selected again.")
                         .put("credentials_note", "Encrypted cloud credentials and Android Keystore keys are not exported. Re-enter provider credentials after restoring on another device.")
                         .put("files", manifestFiles)
@@ -180,7 +172,7 @@ object FullBackupRestoreManager {
                         totalBytes = Math.addExact(totalBytes, bytes)
                         require(totalBytes <= MAX_TOTAL_BYTES) { "Backup expands beyond the 20 GB limit." }
                     }
-                    require(expected.containsKey("databases/$READALONG_DB") && expected.containsKey("databases/$GENERATOR_DB")) {
+                    require(expected.containsKey("databases/$READALONG_DB")) {
                         "Backup is missing one of the required ReadAlong databases."
                     }
                     require(StatFs(context.noBackupFilesDir.absolutePath).availableBytes >= totalBytes + MIN_FREE_RESERVE) {
@@ -227,11 +219,8 @@ object FullBackupRestoreManager {
                         }
                     }
                     val readalongDatabase = File(staged, "databases/$READALONG_DB")
-                    val generatorDatabase = File(staged, "databases/$GENERATOR_DB")
                     validateDatabase(readalongDatabase, MAX_READALONG_DB_VERSION)
-                    validateDatabase(generatorDatabase, MAX_GENERATOR_DB_VERSION)
-                    require(manifest.optInt("readalong_db_version", -1) == dbVersion(readalongDatabase) &&
-                        manifest.optInt("generator_db_version", -1) == dbVersion(generatorDatabase)) {
+                    require(manifest.optInt("readalong_db_version", -1) == dbVersion(readalongDatabase)) {
                         "Backup database version metadata does not match the database files."
                     }
                     FullBackupRestoreSummary(
@@ -333,13 +322,9 @@ object FullBackupRestoreManager {
         val restoredFiles = linkedMapOf<String, File>()
         val databaseEntries = setOf(
             "databases/$READALONG_DB",
-            "databases/$GENERATOR_DB",
             "databases/$READALONG_DB-wal",
             "databases/$READALONG_DB-shm",
             "databases/$READALONG_DB-journal",
-            "databases/$GENERATOR_DB-wal",
-            "databases/$GENERATOR_DB-shm",
-            "databases/$GENERATOR_DB-journal",
         )
         var expandedBytes = 0L
         var entryCount = 0
@@ -476,18 +461,10 @@ object FullBackupRestoreManager {
         }
 
         val readalongDatabase = File(staged, "databases/$READALONG_DB")
-        val generatorDatabase = File(staged, "databases/$GENERATOR_DB")
         require(readalongDatabase.isFile) { "Legacy backup is missing databases/$READALONG_DB." }
-        var createdGeneratorDatabase = false
-        if (!generatorDatabase.isFile) {
-            createEmptyGeneratorDatabase(context, generatorDatabase)
-            createdGeneratorDatabase = true
-        }
         checkpointLegacyDatabase(readalongDatabase)
-        checkpointLegacyDatabase(generatorDatabase)
 
         restoredFiles["databases/$READALONG_DB"] = readalongDatabase
-        restoredFiles["databases/$GENERATOR_DB"] = generatorDatabase
         val manifestFiles = JSONArray()
         var restoredBytes = 0L
         restoredFiles.toSortedMap().forEach { (path, file) ->
@@ -500,12 +477,10 @@ object FullBackupRestoreManager {
                 .put("sha256", sha256(file)))
         }
         validateDatabase(readalongDatabase, MAX_READALONG_DB_VERSION)
-        validateDatabase(generatorDatabase, MAX_GENERATOR_DB_VERSION)
 
         val createdAt = archive.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
         val sourceVersion = buildString {
             append("Legacy TAR.GZ backup; SharedPreferences and device-bound credentials excluded")
-            if (createdGeneratorDatabase) append("; generator database initialized empty")
         }
         val manifest = JSONObject()
             .put("format", FORMAT)
@@ -513,7 +488,6 @@ object FullBackupRestoreManager {
             .put("created_at", createdAt)
             .put("app_version", sourceVersion)
             .put("readalong_db_version", dbVersion(readalongDatabase))
-            .put("generator_db_version", dbVersion(generatorDatabase))
             .put("external_media_note", "Audio and documents stored outside ReadAlong's private app storage are references only and may need to be selected again after restore.")
             .put("credentials_note", "Legacy SharedPreferences and Android Keystore keys are not restored. Re-enter cloud credentials after restoring.")
             .put("files", manifestFiles)
@@ -578,154 +552,12 @@ object FullBackupRestoreManager {
         }
     }
 
-    private fun createEmptyGeneratorDatabase(context: Context, destination: File) {
-        val temporaryName = "legacy-generator-bootstrap-${System.nanoTime()}.db"
-        val database = androidx.room.Room.databaseBuilder(
-            context,
-            com.example.readalong.data.generator.GeneratorDatabase::class.java,
-            temporaryName,
-        ).build()
-        try {
-            database.openHelper.writableDatabase
-        } finally {
-            database.close()
-        }
-        val generated = context.getDatabasePath(temporaryName)
-        check(generated.isFile) { "Could not initialize an empty audiobook generator database." }
-        checkpointLegacyDatabase(generated)
-        destination.parentFile?.mkdirs()
-        generated.copyTo(destination, overwrite = true)
-        generated.delete()
-        listOf("-wal", "-shm", "-journal").forEach { suffix ->
-            File(generated.absolutePath + suffix).delete()
-        }
-    }
-
-    fun scheduleRestore(context: Context) {
-        check(stageRoot(context).isDirectory) { "No validated full backup is staged for restore." }
-        committedMarker(context).delete()
-        File(context.noBackupFilesDir, "full-restore-error.txt").delete()
-        writeSynced(pendingMarker(context), System.currentTimeMillis().toString())
-        FileOutputStream(pendingMarker(context), true).use { it.fd.sync() }
-    }
-
-    suspend fun cancelPreparedRestore(context: Context) = withContext(Dispatchers.IO) {
-        pendingMarker(context).delete()
-        stageRoot(context).deleteRecursively()
-    }
-
-    /** Must run before either Room database is opened in Application.onCreate. */
-    fun restorePending(context: Context): FullBackupRestoreOutcome? {
-        val marker = pendingMarker(context)
-        val committed = committedMarker(context)
-        val committedIsValid = committed.isFile &&
-            committed.length() in 40L..64L &&
-            runCatching { RestoreCommitMarker.isValid(committed.readText()) }.getOrDefault(false)
-        if (!marker.isFile) {
-            committed.delete()
-            return null
-        }
-        if (committed.isFile && !committedIsValid) committed.delete()
-        val staged = stageRoot(context)
-        val rollback = rollbackRoot(context)
-        val inProgress = File(rollback, "restore-in-progress")
-        try {
-            if (committedIsValid) {
-                rollback.deleteRecursively()
-                staged.deleteRecursively()
-                marker.delete()
-                committed.delete()
-                File(context.noBackupFilesDir, "full-restore-error.txt").delete()
-                return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
-            }
-            if (inProgress.isFile) {
-                restoreRollback(context, rollback)
-                rollback.deleteRecursively()
-            } else {
-                rollback.deleteRecursively()
-            }
-            val stagedReadalongDatabase = File(staged, "databases/$READALONG_DB")
-            val stagedGeneratorDatabase = File(staged, "databases/$GENERATOR_DB")
-            require(stagedReadalongDatabase.isFile && stagedGeneratorDatabase.isFile) {
-                "The staged full backup is incomplete."
-            }
-            // Recheck the staged databases immediately before replacing live data. This protects
-            // against corruption or modification between preparation and the scheduled restore.
-            validateDatabase(stagedReadalongDatabase, MAX_READALONG_DB_VERSION)
-            validateDatabase(stagedGeneratorDatabase, MAX_GENERATOR_DB_VERSION)
-
-            // Rollback must be fully writable before the first destructive operation. Preparation
-            // reserves space for the incoming archive, but the current installation may be larger.
-            val rollbackBytes = requiredRollbackBytes(context)
-            val stagedFilesToCopy = mutableListOf<Pair<String, File>>()
-            val stagedFilesRoot = File(staged, "files")
-            if (stagedFilesRoot.isDirectory) collectFiles(stagedFilesRoot, stagedFilesRoot, stagedFilesToCopy)
-            var stagedCopyBytes = Math.addExact(stagedReadalongDatabase.length(), stagedGeneratorDatabase.length())
-            stagedFilesToCopy.forEach { (_, file) ->
-                stagedCopyBytes = Math.addExact(stagedCopyBytes, file.length())
-            }
-            // The staged archive already occupies storage. Applying it duplicates those bytes into
-            // live app storage while the rollback snapshot also remains present.
-            val requiredFreeBytes = Math.addExact(Math.addExact(rollbackBytes, stagedCopyBytes), MIN_FREE_RESERVE)
-            require(StatFs(context.noBackupFilesDir.absolutePath).availableBytes >= requiredFreeBytes) {
-                "Not enough free storage to apply the backup and preserve a rollback snapshot. Free more space and retry."
-            }
-            backupCurrentState(context, rollback)
-            writeSynced(inProgress, "restore-started")
-
-            deleteSafeFiles(context.filesDir)
-            val stagedFiles = File(staged, "files")
-            if (stagedFiles.exists()) copySafeFiles(stagedFiles, context.filesDir)
-
-            listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
-                val target = context.getDatabasePath(name)
-                target.parentFile?.mkdirs()
-                File(target.absolutePath + "-wal").delete()
-                File(target.absolutePath + "-shm").delete()
-                File(target.absolutePath + "-journal").delete()
-                target.delete()
-                File(staged, "databases/$name").copyTo(target, overwrite = true)
-                syncFile(target)
-            }
-
-            writeSynced(
-                File(context.filesDir, "full-restore-complete.txt"),
-                "Restored at ${System.currentTimeMillis()} from ReadAlong full backup.",
-            )
-            FileOutputStream(committed).use { output ->
-                output.write(RestoreCommitMarker.encode(System.currentTimeMillis()).toByteArray(Charsets.UTF_8))
-                output.fd.sync()
-            }
-            rollback.deleteRecursively()
-            staged.deleteRecursively()
-            marker.delete()
-            committed.delete()
-            File(context.noBackupFilesDir, "full-restore-error.txt").delete()
-            return FullBackupRestoreOutcome(true, "Full backup restored successfully.")
-        } catch (failure: Exception) {
-            val rolledBack = if (inProgress.isFile) runCatching { restoreRollback(context, rollback) }.isSuccess else true
-            if (rolledBack) {
-                rollback.deleteRecursively()
-                marker.delete()
-            } else {
-                writeSynced(marker, "rollback-retry")
-            }
-            val message = if (rolledBack) {
-                failure.message ?: "Restore failed; the previous app data was restored."
-            } else {
-                "Restore failed and automatic rollback could not be verified. Rollback data was retained for another recovery attempt. Keep the original backup file."
-            }
-            runCatching { writeSynced(File(context.noBackupFilesDir, "full-restore-error.txt"), message) }
-            return FullBackupRestoreOutcome(false, message)
-        }
-    }
-
     private fun requiredRollbackBytes(context: Context): Long {
         val files = mutableListOf<Pair<String, File>>()
         collectFiles(context.filesDir, context.filesDir, files)
         var total = 0L
         files.forEach { (_, file) -> total = Math.addExact(total, file.length()) }
-        listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
+        listOf(READALONG_DB).forEach { name ->
             val database = context.getDatabasePath(name)
             listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
                 val file = File(database.absolutePath + suffix)
@@ -742,7 +574,7 @@ object FullBackupRestoreManager {
         check(rollbackFiles.mkdirs() && rollbackDatabases.mkdirs()) { "Could not create restore rollback storage." }
         copySafeFiles(context.filesDir, rollbackFiles)
         val databaseNames = JSONArray()
-        listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
+        listOf(READALONG_DB).forEach { name ->
             val target = context.getDatabasePath(name)
             listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
                 val current = File(target.absolutePath + suffix)
@@ -766,7 +598,7 @@ object FullBackupRestoreManager {
 
         val databaseNames = stateFile.readText().let { JSONObject(it).optJSONArray("database_files") ?: JSONArray() }
             .let { array -> (0 until array.length()).map { array.getString(it) }.toSet() }
-        listOf(READALONG_DB, GENERATOR_DB).forEach { name ->
+        listOf(READALONG_DB).forEach { name ->
             val target = context.getDatabasePath(name)
             listOf("", "-wal", "-shm", "-journal").forEach { suffix ->
                 val targetFile = File(target.absolutePath + suffix)
@@ -820,49 +652,6 @@ object FullBackupRestoreManager {
         }
     }
 
-    /** Sanitize only diagnostic columns in the backup copy; never modify the live database or book text. */
-    private fun sanitizeGeneratorDiagnosticSnapshot(snapshot: File) {
-        val database = SQLiteDatabase.openDatabase(snapshot.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
-        try {
-            database.beginTransaction()
-            try {
-                val eventRows = mutableListOf<Triple<String, String, String?>>()
-                database.rawQuery("SELECT id, message, detailsJson FROM generator_events", null).use { cursor ->
-                    while (cursor.moveToNext()) {
-                        eventRows += Triple(
-                            cursor.getString(0),
-                            cursor.getString(1),
-                            if (cursor.isNull(2)) null else cursor.getString(2),
-                        )
-                    }
-                }
-                eventRows.forEach { (id, message, details) ->
-                    val values = ContentValues().apply {
-                        put("message", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(message))
-                        if (details != null) put("detailsJson", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(details))
-                    }
-                    database.update("generator_events", values, "id=?", arrayOf(id))
-                }
-
-                val jobRows = mutableListOf<Pair<String, String>>()
-                database.rawQuery("SELECT id, lastError FROM generator_jobs WHERE lastError IS NOT NULL", null).use { cursor ->
-                    while (cursor.moveToNext()) jobRows += cursor.getString(0) to cursor.getString(1)
-                }
-                jobRows.forEach { (id, error) ->
-                    val values = ContentValues().apply {
-                        put("lastError", com.example.readalong.data.diagnostics.CrashDiagnostics.redactPortable(error).take(2_000))
-                    }
-                    database.update("generator_jobs", values, "id=?", arrayOf(id))
-                }
-                database.setTransactionSuccessful()
-            } finally {
-                database.endTransaction()
-            }
-        } finally {
-            database.close()
-        }
-    }
-
     private fun snapshotDatabase(database: SupportSQLiteDatabase, destination: File) {
         destination.delete()
         val version = database.query("SELECT sqlite_version()").use { cursor ->
@@ -894,7 +683,7 @@ object FullBackupRestoreManager {
         require(path.isNotBlank() && !path.startsWith('/') && '\\' !in path && path.split('/').none { it == ".." || it == "." || it.isBlank() }) {
             "Backup contains an unsafe file path."
         }
-        require(path.startsWith("files/") || path == "databases/$READALONG_DB" || path == "databases/$GENERATOR_DB") {
+        require(path.startsWith("files/") || path == "databases/$READALONG_DB") {
             "Backup contains an unsupported file location."
         }
     }
@@ -961,9 +750,8 @@ object FullBackupRestoreManager {
         return 0
     }
 
-    private val EXCLUDED_DIRECTORIES = setOf("qwen3-tts-models", "generator-analysis-models", "recognition")
-    private val RESTORE_PRESERVED_DIRECTORIES = setOf("qwen3-tts-models", "generator-analysis-models")
+    private val EXCLUDED_DIRECTORIES = setOf("recognition")
+    private val RESTORE_PRESERVED_DIRECTORIES = setOf("recognition")
     private val EXCLUDED_FILES = setOf("debug-log.txt", "last-crash.txt", "background-failures.txt", "full-restore-complete.txt")
     private const val MAX_READALONG_DB_VERSION = READALONG_DATABASE_SCHEMA_VERSION
-    private const val MAX_GENERATOR_DB_VERSION = GENERATOR_DATABASE_SCHEMA_VERSION
 }
