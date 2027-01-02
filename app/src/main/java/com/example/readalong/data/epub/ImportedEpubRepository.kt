@@ -625,6 +625,7 @@ class ImportedEpubRepository(private val context: Context, private val database:
         // The range is indexed against the embedded audiobook chapter order (the same
         // numbering VLC displays), not against EPUB spine/chapter numbering.
         val rangeSetting = database.bookDao().metadata("epub_audio_chapter_range:$bookId")
+        var epubOrdinalRange: IntRange? = null
         val segments = if (rangeSetting.isNullOrBlank()) allSegments else {
             val parts = rangeSetting.split(':')
             val firstChapter = parts.getOrNull(0)?.toIntOrNull() ?: error("Invalid audiobook chapter range.")
@@ -633,13 +634,41 @@ class ImportedEpubRepository(private val context: Context, private val database:
             require(firstChapter >= 1 && lastChapter >= firstChapter && lastChapter <= audioChapters.size) {
                 "The audiobook has ${audioChapters.size} indexed chapters; the selected range is $firstChapter–$lastChapter."
             }
-            val rangeStartMs = audioChapters[firstChapter - 1].startMs
+            val firstAudioChapter = audioChapters[firstChapter - 1]
             val lastChapterEntity = audioChapters[lastChapter - 1]
+            val rangeStartMs = firstAudioChapter.startMs
             val rangeEndMs = lastChapterEntity.endMs
                 ?: audioChapters.getOrNull(lastChapter)?.startMs
                 ?: database.bookDao().findBook(bookId)?.durationMs
                 ?: Long.MAX_VALUE
             require(rangeEndMs > rangeStartMs) { "The selected audiobook chapter range has invalid timestamps." }
+            // Locate the same named chapter boundaries in the EPUB. Without both boundaries
+            // we refuse to search the entire EPUB, because reused sentences can create false
+            // matches in unrelated chapters.
+            fun titleKey(value: String): String = value.trim()
+                .replace(Regex("(?i)^(chapter|ch\\.?|part|book)\\s*\\d+\\s*[:.\\-–—]*"), "")
+                .replace(Regex("(?i)^\\d+\\s*[:.\\-–—]*"), "")
+                .lowercase(java.util.Locale.ROOT)
+                .filter { it.isLetterOrDigit() }
+            fun findHeading(title: String, headings: List<ImportedEpubChapterSummaryBlock>): Int? {
+                val raw = title.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+                val key = titleKey(title)
+                val candidates = headings.mapNotNull { heading ->
+                    val headingRaw = heading.text.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+                    val headingKey = titleKey(heading.text)
+                    val matches = (raw.length >= 6 && (headingRaw == raw || headingRaw.contains(raw) || raw.contains(headingRaw))) ||
+                        (key.length >= 6 && (headingKey == key || headingKey.contains(key) || key.contains(headingKey)))
+                    if (matches) heading.ordinal else null
+                }
+                return candidates.singleOrNull()
+            }
+            val headings = dao.chapterSummaryBlocks(bookId, initial.editionId)
+            val epubStart = findHeading(firstAudioChapter.title, headings)
+                ?: error("Could not uniquely locate audiobook chapter $firstChapter (${firstAudioChapter.title}) in the EPUB. Matching was stopped to prevent false chapter matches.")
+            val epubEnd = findHeading(lastChapterEntity.title, headings)
+                ?: error("Could not uniquely locate audiobook chapter $lastChapter (${lastChapterEntity.title}) in the EPUB. Matching was stopped to prevent false chapter matches.")
+            require(epubEnd >= epubStart) { "The selected audiobook chapter titles appear in a different order in the EPUB." }
+            epubOrdinalRange = epubStart..epubEnd
             allSegments.filter { it.endMs > rangeStartMs && it.startMs < rangeEndMs }
         }
         val tokenPattern = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
@@ -707,17 +736,20 @@ class ImportedEpubRepository(private val context: Context, private val database:
 
         val aligner = EpubAligner()
         val alignmentJob = coroutineContext[Job]
-        var blockOffset = 0
+        var blockOffset = epubOrdinalRange?.first ?: 0
         while (true) {
             coroutineContext.ensureActive()
             val page = dao.blockPage(bookId, initial.editionId, 200, blockOffset)
             if (page.isEmpty()) break
             blockOffset += page.size
+            if (epubOrdinalRange != null && page.first().ordinal > epubOrdinalRange.last) break
+            val scopedPage = if (epubOrdinalRange == null) page else page.filter { it.ordinal in epubOrdinalRange }
+            if (scopedPage.isEmpty()) continue
 
             val groups = mutableListOf<Pair<List<ImportedEpubBlockEntity>, Int>>()
             var current = mutableListOf<ImportedEpubBlockEntity>()
             var currentTokens = 0
-            page.forEach { row ->
+            scopedPage.forEach { row ->
                 val count = tokenPattern.findAll(row.text).count()
                 if (current.isNotEmpty() && currentTokens + count > 60_000) {
                     groups += current.toList() to currentTokens
