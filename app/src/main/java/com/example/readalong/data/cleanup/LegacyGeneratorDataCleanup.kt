@@ -14,6 +14,14 @@ import java.io.File
 object LegacyGeneratorDataCleanup {
     suspend fun run(context: Context) = withContext(Dispatchers.IO) {
         val app = context.applicationContext
+        // Retire durable workers whose implementation no longer ships in this edition.
+        val workManager = androidx.work.WorkManager.getInstance(app)
+        listOf(
+            "readalong-generator-job-recovery",
+            "readalong-generator-job-recovery-now",
+        ).forEach { workManager.cancelUniqueWork(it).result.get() }
+        workManager.cancelAllWorkByTag("readalong-generator-continuation").result.get()
+
         val disposableDirectories = listOf(
             File(app.filesDir, "qwen3-tts-models"),
             File(app.filesDir, "generator-analysis-models"),
@@ -30,14 +38,6 @@ object LegacyGeneratorDataCleanup {
                 Log.w("ReadAlong", "Could not completely remove retired generator cache: ${directory.name}")
             }
         }
-
-        // Retire durable workers whose implementation no longer ships in this edition.
-        val workManager = androidx.work.WorkManager.getInstance(app)
-        listOf(
-            "readalong-generator-job-recovery",
-            "readalong-generator-job-recovery-now",
-        ).forEach { workManager.cancelUniqueWork(it).result.get() }
-        workManager.cancelAllWorkByTag("readalong-generator-continuation").result.get()
 
         // This database held only generator projects/jobs; it is separate from readalong.db.
         if (!app.deleteDatabase("audiobook-generator.db")) {
