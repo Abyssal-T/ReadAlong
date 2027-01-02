@@ -17,6 +17,9 @@ fun EpubEditionControls(model: ReadingViewModel, position: Long, compact: Boolea
     val busy by model.importBusy.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::addEpub) }
     var confirmRemoval by remember { mutableStateOf(false) }
+    var chapterStart by remember(edition?.editionId) { mutableStateOf("200") }
+    var chapterEnd by remember(edition?.editionId) { mutableStateOf("354") }
+    var rangeError by remember { mutableStateOf<String?>(null) }
     // Compact (the player's More panel): right-aligned, and only once an EPUB exists; the bar itself offers adding one.
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = if (compact) androidx.compose.ui.Alignment.End else androidx.compose.ui.Alignment.Start) {
         if (!compact) Text(tr("EPUB"), style = MaterialTheme.typography.titleSmall)
@@ -33,6 +36,19 @@ fun EpubEditionControls(model: ReadingViewModel, position: Long, compact: Boolea
             TextButton(onClick = { model.chooseEdition("EPUB", position) }) { Text(if (epub.useForReading()) "● Show my EPUB's text" else "Show my EPUB's text") }
             TextButton(onClick = { model.chooseEdition("GENERATED", position) }) { Text(if (epub.preference == "GENERATED") "● Show the text made from the audio" else "Show the text made from the audio") }
             Text(tr("Parts of the EPUB that don't match the audio exactly use the nearest timing."), style = MaterialTheme.typography.bodyMedium)
+            Text(tr("Limit matching to audiobook chapters"), style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = chapterStart, onValueChange = { chapterStart = it.filter(Char::isDigit).take(6); rangeError = null }, modifier = Modifier.weight(1f), singleLine = true, label = { Text(tr("First chapter")) })
+                OutlinedTextField(value = chapterEnd, onValueChange = { chapterEnd = it.filter(Char::isDigit).take(6); rangeError = null }, modifier = Modifier.weight(1f), singleLine = true, label = { Text(tr("Last chapter")) })
+            }
+            Text(tr("Uses embedded audiobook chapter order and timestamps, not EPUB chapter numbers."), style = MaterialTheme.typography.bodySmall)
+            rangeError?.let { Text(tr(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            TextButton(enabled = !busy && chapterStart.isNotBlank() && chapterEnd.isNotBlank(), onClick = {
+                val first = chapterStart.toIntOrNull()
+                val last = chapterEnd.toIntOrNull()
+                if (first == null || last == null || first < 1 || last < first) rangeError = "Enter a valid inclusive chapter range."
+                else { model.setAlignmentAudioChapterRange(first, last); rangeError = null }
+            }) { Text(tr("Match only these audiobook chapters")) }
             if (epub.state == "FAILED" || epub.state == "UNUSABLE") TextButton(onClick = model::retryAlignment) { Text(tr("Try matching again")) }
             TextButton(onClick = { confirmRemoval = true }) { Text(tr("Remove my EPUB")) }
         }
