@@ -40,5 +40,8 @@ object LegacyGeneratorDataCleanup {
             File(app.applicationInfo.dataDir, "shared_prefs/generator_github_auth.xml").delete()
             File(app.applicationInfo.dataDir, "shared_prefs/generator_github_auth.xml.bak").delete()
         }
+
+        // Migrate the CPU-thread preference to its reader-only name and drop all retired AI keys.
+        com.example.readalong.data.preferences.AppPreferencesStore(app).update { it }
     }
 }
