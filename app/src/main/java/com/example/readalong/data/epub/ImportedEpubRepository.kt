@@ -636,17 +636,24 @@ class ImportedEpubRepository(private val context: Context, private val database:
             )
             val firstAudioChapter = selectedAudioChapters.first()
             val lastChapterEntity = selectedAudioChapters.last()
-            val rangeStartMs = firstAudioChapter.startMs
+            val audioFiles = database.mediaDao().audioFiles(bookId)
+            fun fileOffset(fileId: String): Long {
+                var offset = 0L
+                for (file in audioFiles) {
+                    if (file.id == fileId) return offset
+                    offset += requireNotNull(file.durationMs) { "An audiobook file length is unavailable; play it briefly and retry EPUB matching." }
+                }
+                error("An embedded audiobook chapter refers to a missing audio file.")
+            }
+            val firstOffset = fileOffset(firstAudioChapter.fileId)
+            val lastOffset = fileOffset(lastChapterEntity.fileId)
+            val lastFile = audioFiles.single { it.id == lastChapterEntity.fileId }
             val lastAudioIndex = audioChapters.indexOfFirst { it.id == lastChapterEntity.id }
-            val rangeEndMs = lastChapterEntity.endMs
+            val lastFileChapterEnd = lastChapterEntity.endMs
                 ?: audioChapters.getOrNull(lastAudioIndex + 1)?.takeIf { it.fileId == lastChapterEntity.fileId }?.startMs
-                ?: database.mediaDao().audioFiles(bookId).firstOrNull { it.id == lastChapterEntity.fileId }?.durationMs
-                    ?.let { duration -> audioChapters.filter { it.fileId == lastChapterEntity.fileId }.firstOrNull()?.let { first ->
-                        val precedingFiles = database.mediaDao().audioFiles(bookId).takeWhile { it.id != first.fileId }
-                        precedingFiles.sumOf { it.durationMs ?: 0L } + duration
-                    } }
-                ?: database.bookDao().findBook(bookId)?.durationMs
-                ?: Long.MAX_VALUE
+                ?: requireNotNull(lastFile.durationMs) { "The final audiobook chapter has no known end time." }
+            val rangeStartMs = firstOffset + firstAudioChapter.startMs
+            val rangeEndMs = lastOffset + lastFileChapterEnd
             require(rangeEndMs > rangeStartMs) { "The selected audiobook chapter range has invalid timestamps." }
             // Locate the same named chapter boundaries in the EPUB. Without both boundaries
             // we refuse to search the entire EPUB, because reused sentences can create false
